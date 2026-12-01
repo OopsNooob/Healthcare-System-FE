@@ -8,3 +8,7 @@ build/
 !.env.example
 .DS_Store
 *.log
+
+# Firebase credentials
+*-firebase-adminsdk-*.json
+google-services.json

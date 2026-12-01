@@ -1811,6 +1811,196 @@ export const API_ERROR_MESSAGES = {
     vi: 'Vui lòng nhập lý do ngừng ánh xạ (tối đa 300 ký tự).',
   },
 
+  // E4 Notification Campaigns, Push Devices & RTC Calling (PR #18)
+  NOTIFICATION_CAMPAIGNS_DISABLED: {
+    en: 'Notification campaigns are currently disabled.',
+    vi: 'Tính năng chiến dịch thông báo hiện đang tạm tắt.',
+  },
+  CAMPAIGN_NOT_FOUND: {
+    en: 'Notification campaign was not found.',
+    vi: 'Không tìm thấy chiến dịch thông báo.',
+  },
+  CAMPAIGN_DUPLICATE_RECIPIENT: {
+    en: 'Duplicate user IDs are not allowed in the campaign recipient list.',
+    vi: 'Danh sách người nhận không được chứa ID trùng lặp.',
+  },
+  CAMPAIGN_RECIPIENT_LIMIT: {
+    en: 'Selected recipients exceed the maximum campaign limit.',
+    vi: 'Số lượng người nhận vượt quá giới hạn cho phép của chiến dịch.',
+  },
+  CAMPAIGN_ROLE_NOT_ALLOWED: {
+    en: 'Only patient and doctor roles can be targeted by a campaign.',
+    vi: 'Chiến dịch chỉ hỗ trợ nhóm đối tượng bệnh nhân và bác sĩ.',
+  },
+  CAMPAIGN_SEGMENT_REQUIRED: {
+    en: 'Please select at least one target role for segment campaigns.',
+    vi: 'Vui lòng chọn ít nhất một nhóm vai trò cho chiến dịch theo phân khúc.',
+  },
+  CAMPAIGN_TARGET_MISMATCH: {
+    en: 'Campaign target filter does not match the selected target type.',
+    vi: 'Bộ lọc người nhận không khớp với loại đối tượng đã chọn.',
+  },
+  CAMPAIGN_REVISION_CONFLICT: {
+    en: 'Campaign was updated elsewhere. Please refresh and try again.',
+    vi: 'Chiến dịch vừa được cập nhật ở nơi khác. Vui lòng tải lại và thử lại.',
+  },
+  CAMPAIGN_STATUS_CONFLICT: {
+    en: 'This campaign can no longer be modified in its current status.',
+    vi: 'Không thể thao tác chiến dịch ở trạng thái hiện tại.',
+  },
+  CAMPAIGN_SCHEDULE_TOO_SOON: {
+    en: 'Scheduled time must be at least 1 minute in the future.',
+    vi: 'Thời gian lên lịch phải cách hiện tại ít nhất 1 phút.',
+  },
+  CAMPAIGN_COMMAND_CONFLICT: {
+    en: 'Another command with the same idempotency key already used a different payload.',
+    vi: 'Khóa idempotency đã được dùng cho một thao tác chiến dịch khác.',
+  },
+  CAMPAIGN_INVALID_CONTENT: {
+    en: 'Campaign title and message are required and must stay within length limits.',
+    vi: 'Tiêu đề và nội dung chiến dịch là bắt buộc và phải đúng độ dài quy định.',
+  },
+  CAMPAIGN_INVALID_SEVERITY: {
+    en: 'Please choose a valid campaign severity level.',
+    vi: 'Vui lòng chọn mức độ thông báo hợp lệ.',
+  },
+  CAMPAIGN_INVALID_REVISION: {
+    en: 'Invalid campaign ID or revision number.',
+    vi: 'Mã chiến dịch hoặc số phiên bản (revision) không hợp lệ.',
+  },
+  CAMPAIGN_INVALID_SCHEDULED_TIME: {
+    en: 'Scheduled date and time are invalid.',
+    vi: 'Thời gian lên lịch không hợp lệ.',
+  },
+  CAMPAIGN_INVALID_STATUS: {
+    en: 'Invalid campaign status filter.',
+    vi: 'Bộ lọc trạng thái chiến dịch không hợp lệ.',
+  },
+  DEVICE_ACCOUNT_NOT_ELIGIBLE: {
+    en: 'This account is not eligible to receive push notifications.',
+    vi: 'Tài khoản này chưa đủ điều kiện nhận thông báo đẩy.',
+  },
+  DEVICE_ACTIVE_SESSION_REQUIRED: {
+    en: 'An active login session is required to manage push devices.',
+    vi: 'Cần có phiên đăng nhập đang hoạt động để quản lý thiết bị nhận thông báo.',
+  },
+  DEVICE_TOKEN_INVALID: {
+    en: 'Push notification token is invalid.',
+    vi: 'Mã thiết bị (FCM token) không hợp lệ.',
+  },
+  DEVICE_VERSION_REQUIRED: {
+    en: 'Device version header is stale or missing. Please refresh the list.',
+    vi: 'Thiếu hoặc sai phiên bản thiết bị. Vui lòng tải lại danh sách.',
+  },
+  DEVICE_NOT_FOUND_OR_STALE_VERSION: {
+    en: 'Device was not found or its registration version changed. Reloaded list required.',
+    vi: 'Thiết bị không tồn tại hoặc phiên bản đã thay đổi. Vui lòng tải lại và xác nhận.',
+  },
+  FCM_TOKEN_INVALID: {
+    en: 'The push device token is no longer valid.',
+    vi: 'Token thông báo đẩy của thiết bị không còn hợp lệ.',
+  },
+  FCM_TEMPORARY_FAILURE: {
+    en: 'Push delivery service is temporarily unavailable.',
+    vi: 'Dịch vụ gửi thông báo đẩy (FCM) tạm thời gián đoạn.',
+  },
+  FCM_CONFIGURATION_MISSING: {
+    en: 'Push notification delivery is not configured on the server.',
+    vi: 'Máy chủ chưa cấu hình dịch vụ gửi thông báo đẩy (FCM).',
+  },
+  CALL_INVITATIONS_DISABLED: {
+    en: 'Call invitations are currently disabled.',
+    vi: 'Tính năng lời mời cuộc gọi hiện đang tạm tắt.',
+  },
+  CALL_NOT_AUTHORIZED: {
+    en: 'You are not authorized to participate in this consultation call.',
+    vi: 'Bạn không có quyền tham gia cuộc gọi cho phiên tư vấn này.',
+  },
+  CALL_PEER_UNAVAILABLE: {
+    en: 'The other participant is currently unavailable to receive calls.',
+    vi: 'Người nhận hiện không khả dụng để nhận cuộc gọi.',
+  },
+  CALL_ACTION_NOT_ALLOWED: {
+    en: 'This call action is not permitted for your role or current state.',
+    vi: 'Bạn không thể thực hiện thao tác cuộc gọi này ở trạng thái hiện tại.',
+  },
+  CALL_DEVICE_NOT_AUTHORIZED: {
+    en: 'This device or login session is not authorized for this call.',
+    vi: 'Thiết bị hoặc phiên đăng nhập này không được cấp quyền cho cuộc gọi.',
+  },
+  CALL_ALREADY_ACCEPTED: {
+    en: 'This call has already been accepted on another device or session.',
+    vi: 'Cuộc gọi đã được chấp nhận trên một thiết bị hoặc phiên khác.',
+  },
+  CALL_ALREADY_ACTIVE: {
+    en: 'An active call invitation already exists for this consultation.',
+    vi: 'Phiên tư vấn này đang có một lời mời cuộc gọi hoạt động.',
+  },
+  CALL_STATE_CHANGED: {
+    en: 'The call state has changed. Refreshing call status.',
+    vi: 'Trạng thái cuộc gọi vừa thay đổi. Đang đồng bộ lại.',
+  },
+  CALL_ACCEPTANCE_REQUIRED: {
+    en: 'The call invitation must be accepted before joining media.',
+    vi: 'Lời mời cuộc gọi cần được chấp nhận trước khi kết nối âm thanh/video.',
+  },
+  CALL_NOT_FOUND: {
+    en: 'Call invitation was not found.',
+    vi: 'Không tìm thấy lời mời cuộc gọi.',
+  },
+  CALL_INVITATION_EXPIRED: {
+    en: 'The call invitation has expired.',
+    vi: 'Lời mời cuộc gọi đã hết hạn.',
+  },
+  INVALID_CALL_ID: {
+    en: 'Invalid call or consultation ID.',
+    vi: 'Mã cuộc gọi hoặc mã phiên tư vấn không hợp lệ.',
+  },
+  INVALID_CALL_INVITATION_TIME: {
+    en: 'Invalid call invitation expiration timestamp.',
+    vi: 'Thời hạn lời mời cuộc gọi không hợp lệ.',
+  },
+  INVALID_CALL_INVITATION_TRANSITION: {
+    en: 'Call invitation cannot transition to the requested status.',
+    vi: 'Không thể chuyển trạng thái lời mời cuộc gọi theo yêu cầu.',
+  },
+  INVALID_IDEMPOTENCY_KEY: {
+    en: 'Invalid idempotency key format.',
+    vi: 'Định dạng khóa idempotency không hợp lệ.',
+  },
+  CALL_DISABLED: {
+    en: 'Consultation calling is currently disabled.',
+    vi: 'Tính năng gọi tư vấn hiện đang tạm tắt.',
+  },
+  CALL_RELAY_UNAVAILABLE: {
+    en: 'Call media relay server is temporarily unavailable.',
+    vi: 'Máy chủ chuyển tiếp cuộc gọi (TURN/ICE) tạm thời không khả dụng.',
+  },
+  CALL_RELAY_NOT_CONFIGURED: {
+    en: 'Call relay server is not configured on the server.',
+    vi: 'Máy chủ chưa cấu hình relay cho cuộc gọi WebRTC.',
+  },
+  CALL_DEVICE_BUSY: {
+    en: 'Your account already has an active device in this call.',
+    vi: 'Tài khoản của bạn đang tham gia cuộc gọi này trên một thiết bị khác.',
+  },
+  CALL_SESSION_EXPIRED: {
+    en: 'Your call signaling lease expired. Please rejoin the call.',
+    vi: 'Phiên tín hiệu cuộc gọi đã hết hạn. Vui lòng tham gia lại.',
+  },
+  CALL_PEER_NOT_CONNECTED: {
+    en: 'The other participant is not connected to the call yet.',
+    vi: 'Người kia chưa kết nối vào phòng gọi.',
+  },
+  CALL_BOTH_PARTICIPANTS_NOT_READY: {
+    en: 'Both participants must finish media setup before connecting.',
+    vi: 'Cả hai bên cần sẵn sàng thiết bị trước khi thiết lập kết nối.',
+  },
+  CALL_RATE_LIMITED: {
+    en: 'Too many call signaling requests. Please wait a moment.',
+    vi: 'Gửi tín hiệu cuộc gọi quá nhanh. Vui lòng đợi một lát.',
+  },
+
   // Generic / HTTP / Network fallbacks
   NETWORK_ERROR: {
     en: 'Unable to reach the server. Please check your internet connection.',
@@ -2244,6 +2434,53 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'explicit location consent is required.': 'EXPLICIT_LOCATION_CONSENT_REQUIRED',
   'choose either an area or a precise location.': 'CHOOSE_AREA_OR_LOCATION',
   'choose an area or provide a location.': 'INVALID_FACILITY_SEARCH',
+
+  // E4 Notification Campaigns, Push Devices & RTC Calling (PR #18)
+  'notification campaigns are disabled': 'NOTIFICATION_CAMPAIGNS_DISABLED',
+  'campaign not found': 'CAMPAIGN_NOT_FOUND',
+  'campaign must be scheduled at least one minute in the future':
+    'CAMPAIGN_SCHEDULE_TOO_SOON',
+  'idempotency key was already used for another request':
+    'CAMPAIGN_COMMAND_CONFLICT',
+  'invalid campaign content': 'CAMPAIGN_INVALID_CONTENT',
+  'invalid campaign severity': 'CAMPAIGN_INVALID_SEVERITY',
+  'invalid campaign revision': 'CAMPAIGN_INVALID_REVISION',
+  'invalid scheduled time': 'CAMPAIGN_INVALID_SCHEDULED_TIME',
+  'invalid campaign status': 'CAMPAIGN_INVALID_STATUS',
+  'invalid campaign id': 'INVALID_ID',
+  'pushenabled must be boolean': 'VALIDATION_ERROR',
+  'account cannot receive notifications': 'DEVICE_ACCOUNT_NOT_ELIGIBLE',
+  'an active session is required': 'DEVICE_ACTIVE_SESSION_REQUIRED',
+  'invalid device token': 'DEVICE_TOKEN_INVALID',
+  'invalid device id': 'INVALID_ID',
+  'a valid device version is required': 'DEVICE_VERSION_REQUIRED',
+  'device not found or version changed': 'DEVICE_NOT_FOUND_OR_STALE_VERSION',
+  'no notification change was provided': 'VALIDATION_ERROR',
+  'invalid notification recipient': 'INVALID_ID',
+  'invalid notification key': 'VALIDATION_ERROR',
+  'invalid notification id': 'INVALID_ID',
+  'consultation calling is disabled': 'CALL_DISABLED',
+  'account cannot join a consultation call': 'CALL_NOT_AUTHORIZED',
+  'consultation is not available for a call': 'CALL_STATE_CHANGED',
+  'consultation participant required': 'CALL_NOT_AUTHORIZED',
+  'call relay is unavailable': 'CALL_RELAY_UNAVAILABLE',
+  'call relay is not configured': 'CALL_RELAY_NOT_CONFIGURED',
+  'this account already has an active device in the call': 'CALL_DEVICE_BUSY',
+  'consultation call is unavailable': 'CALL_DISABLED',
+  'call session expired; join again': 'CALL_SESSION_EXPIRED',
+  'invalid call offer': 'VALIDATION_ERROR',
+  'invalid call answer': 'VALIDATION_ERROR',
+  'invalid ice candidate': 'VALIDATION_ERROR',
+  'join the call before sending a signal': 'CALL_SESSION_EXPIRED',
+  'call signal rate limit exceeded': 'CALL_RATE_LIMITED',
+  'both participants must be ready before the offer':
+    'CALL_BOTH_PARTICIPANTS_NOT_READY',
+  'the other participant is not connected': 'CALL_PEER_NOT_CONNECTED',
+  'call is not joined': 'CALL_SESSION_EXPIRED',
+  'active sign-in session required': 'CALL_DEVICE_NOT_AUTHORIZED',
+  'consultation call is not authorized': 'CALL_NOT_AUTHORIZED',
+  'join the accepted call first': 'CALL_ACCEPTANCE_REQUIRED',
+  'heartbeat rejected': 'CALL_SESSION_EXPIRED',
 };
 
 const PATTERN_MESSAGE_RULES: ReadonlyArray<{

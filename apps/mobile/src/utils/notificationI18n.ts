@@ -10,6 +10,7 @@ const METRIC_KEY_MAP: Record<string, { key: string; fallback: string }> = {
   'heart rate': { key: 'mobile.notif_metric_heart_rate', fallback: 'Heart Rate' },
   'blood glucose': { key: 'mobile.notif_metric_blood_glucose', fallback: 'Blood Glucose' },
   'o2 saturation': { key: 'mobile.notif_metric_o2_saturation', fallback: 'O2 Saturation' },
+  'oxygen saturation': { key: 'mobile.notif_metric_o2_saturation', fallback: 'O2 Saturation' },
   'blood oxygen': { key: 'mobile.notif_metric_o2_saturation', fallback: 'O2 Saturation' },
   spo2: { key: 'mobile.notif_metric_o2_saturation', fallback: 'O2 Saturation' },
   'body temperature': { key: 'mobile.notif_metric_body_temperature', fallback: 'Body Temperature' },
@@ -23,6 +24,7 @@ const METRIC_KEY_MAP: Record<string, { key: string; fallback: string }> = {
 };
 
 const STATUS_KEY_MAP: Record<string, { key: string; fallback: string }> = {
+  normal: { key: 'mobile.notif_status_normal', fallback: 'Normal' },
   'hypertensive crisis': {
     key: 'mobile.notif_status_hypertensive_crisis',
     fallback: 'Hypertensive Crisis',
@@ -83,17 +85,18 @@ const STATUS_KEY_MAP: Record<string, { key: string; fallback: string }> = {
 
 function translateMetricLabel(rawMetric: string, t: TranslateFn): string {
   const mapped = METRIC_KEY_MAP[rawMetric.trim().toLowerCase()];
-  return mapped ? t(mapped.key, { defaultValue: mapped.fallback }) : rawMetric.trim();
+  return mapped ? t(mapped.key, { defaultValue: mapped.fallback }).trim() : rawMetric.trim();
 }
 
 function translateStatusLabel(rawStatus: string, t: TranslateFn): string {
   const mapped = STATUS_KEY_MAP[rawStatus.trim().toLowerCase()];
-  return mapped ? t(mapped.key, { defaultValue: mapped.fallback }) : rawStatus.trim();
+  return mapped ? t(mapped.key, { defaultValue: mapped.fallback }).trim() : rawStatus.trim();
 }
 
 const EXACT_TEMPLATE_PAIRS: Array<{
   titleMatch: RegExp;
   messageMatch?: RegExp;
+  requireMessageMatch?: boolean;
   titleKey: string;
   titleFallback: string;
   messageKey: string;
@@ -116,68 +119,102 @@ const EXACT_TEMPLATE_PAIRS: Array<{
     messageFallback: 'Your consultation request has been declined.',
   },
   {
-    titleMatch: /^Cần chú ý sức khỏe ngay$/i,
+    titleMatch: /^(?:Immediate health attention needed|Cần chú ý sức khỏe ngay)$/i,
     titleKey: 'mobile.notif_care_alert_urgent_title',
-    titleFallback: 'Urgent Health Attention Needed',
+    titleFallback: 'Immediate health attention needed',
     messageKey: 'mobile.notif_care_alert_urgent_msg',
     messageFallback:
-      'A monitoring activity needs immediate attention. This is not a diagnosis. If you have severe symptoms or feel unsafe, contact emergency services or an appropriate local healthcare facility.',
+      'A monitoring activity needs immediate attention. This is not a diagnosis. If you have severe symptoms or feel unsafe, contact local emergency services or an appropriate healthcare facility.',
   },
   {
-    titleMatch: /^Có hoạt động theo dõi cần chú ý$/i,
+    titleMatch: /^(?:Monitoring activity needs attention|Có hoạt động theo dõi cần chú ý)$/i,
     titleKey: 'mobile.notif_care_alert_attention_title',
-    titleFallback: 'Monitoring Activity Needs Attention',
+    titleFallback: 'Monitoring activity needs attention',
     messageKey: 'mobile.notif_care_alert_attention_msg',
     messageFallback:
-      'A monitoring activity needs review. This is not a diagnosis. Check details in the app or contact a healthcare professional if you have concerning symptoms.',
+      'A monitoring activity needs review. This is not a diagnosis. See the details in the app or contact a healthcare professional if you have concerning symptoms.',
   },
   {
-    titleMatch: /^Nhắc nhiệm vụ theo dõi$/i,
+    titleMatch: /^Monitoring task reminder$/i,
+    messageMatch: /incomplete health monitoring task/i,
+    requireMessageMatch: true,
     titleKey: 'mobile.notif_care_task_reminder_title',
-    titleFallback: 'Care Task Reminder',
+    titleFallback: 'Monitoring task reminder',
+    messageKey: 'mobile.notif_care_task_incomplete_msg',
+    messageFallback: 'You have an incomplete health monitoring task. See the details in the app.',
+  },
+  {
+    titleMatch: /^(?:Monitoring task reminder|Nhắc nhiệm vụ theo dõi)$/i,
+    titleKey: 'mobile.notif_care_task_reminder_title',
+    titleFallback: 'Monitoring task reminder',
     messageKey: 'mobile.notif_care_task_reminder_msg',
-    messageFallback: 'You have a health monitoring task due. Please open the app to view details.',
+    messageFallback: 'You have a health monitoring task to complete. See the details in the app.',
   },
   {
-    titleMatch: /^Lịch tư vấn sắp tự hủy$/i,
+    titleMatch: /^(?:Consultation may be cancelled|Lịch tư vấn sắp tự hủy)$/i,
     titleKey: 'mobile.notif_consult_timeout_warning_title',
-    titleFallback: 'Consultation About to Auto-Cancel',
+    titleFallback: 'Consultation may be cancelled',
     messageKey: 'mobile.notif_consult_timeout_warning_msg',
-    messageFallback: 'Your waiting consultation will automatically cancel if it does not start soon.',
+    messageFallback: 'The waiting consultation will be cancelled automatically if it does not start in time.',
   },
   {
-    titleMatch: /^Lịch tư vấn được gia hạn chờ$/i,
+    titleMatch: /^(?:Consultation waiting time extended|Lịch tư vấn được gia hạn chờ)$/i,
     titleKey: 'mobile.notif_consult_timeout_extended_title',
-    titleFallback: 'Consultation Wait Extended',
+    titleFallback: 'Consultation waiting time extended',
     messageKey: 'mobile.notif_consult_timeout_extended_msg',
-    messageFallback: 'Waiting room activity was detected and the wait window was extended once.',
+    messageFallback: 'A waiting room connection was detected and the waiting time was extended once.',
   },
   {
-    titleMatch: /^Lịch tư vấn đã tự hủy$/i,
+    titleMatch: /^(?:Consultation cancelled automatically|Lịch tư vấn đã tự hủy)$/i,
     titleKey: 'mobile.notif_consult_timeout_cancelled_title',
-    titleFallback: 'Consultation Auto-Cancelled',
+    titleFallback: 'Consultation cancelled automatically',
     messageKey: 'mobile.notif_consult_timeout_cancelled_msg',
-    messageFallback:
-      'The unstarted consultation was automatically cancelled; any reserved quota has been released.',
+    messageFallback: 'The consultation was cancelled because it did not start; any reserved usage was returned.',
   },
   {
-    titleMatch: /^Cần rà soát lịch tư vấn$/i,
+    titleMatch: /^(?:Consultation review needed|Cần rà soát lịch tư vấn)$/i,
     titleKey: 'mobile.notif_consult_review_needed_title',
-    titleFallback: 'Consultation Review Needed',
+    titleFallback: 'Consultation review needed',
     messageKey: 'mobile.notif_consult_review_needed_msg',
-    messageFallback: 'This appointment has been open for over 24 hours without ending. Please review it.',
+    messageFallback: 'The appointment is over 24 hours old and has not ended. Please review it.',
+  },
+  {
+    titleMatch: /^Family support reminder$/i,
+    titleKey: 'mobile.notif_family_reminder_title',
+    titleFallback: 'Family support reminder',
+    messageKey: 'mobile.notif_family_reminder_msg',
+    messageFallback: 'The person you support has an incomplete monitoring task today.',
+  },
+  {
+    titleMatch: /^Family support update$/i,
+    titleKey: 'mobile.notif_family_update_title',
+    titleFallback: 'Family support update',
+    messageKey: 'mobile.notif_family_update_msg',
+    messageFallback: 'A general weekly update is available in the app.',
+  },
+  {
+    titleMatch: /^Health metric access$/i,
+    titleKey: 'mobile.notif_family_health_access_title',
+    titleFallback: 'Health metric access',
+    messageKey: 'mobile.notif_family_health_access_msg',
+    messageFallback: 'The person you support updated access to their health metrics.',
   },
 ];
 
 /**
- * Bidirectionally translates hardcoded backend notification templates (EN/VI DB rows)
- * into the active mobile app locale while preserving dynamic names, notes, and readings.
+ * Translates fixed backend system notification templates into the active mobile app locale
+ * while preserving user-written campaign broadcasts unchanged.
  */
 export function localizeNotificationContent(
   rawTitle: string,
   rawMessage: string,
-  t: TranslateFn
+  t: TranslateFn,
+  category?: string,
 ): LocalizedNotification {
+  if (category === 'campaign') {
+    return { title: rawTitle, message: rawMessage };
+  }
+
   const titleTrimmed = rawTitle.trim();
   const messageTrimmed = rawMessage.trim();
 
@@ -185,12 +222,20 @@ export function localizeNotificationContent(
     const localizedTitle = t('mobile.notif_consultation_request_title', {
       defaultValue: 'New Consultation Request',
     });
-    const msgMatch = messageTrimmed.match(
-      /^New consultation request from (.+?)\.\s*Note:\s*(.*?)\.?$/i
+    if (/^You have a new consultation request\.\s*Open the app to review it\.?$/i.test(messageTrimmed)) {
+      return {
+        title: localizedTitle,
+        message: t('mobile.notif_consultation_request_new_msg', {
+          defaultValue: 'You have a new consultation request. Open the app to review it.',
+        }),
+      };
+    }
+    const msgMatchWithNote = messageTrimmed.match(
+      /^New consultation request from (.+?)\.\s*Note:\s*(.*?)\.?$/i,
     );
-    if (msgMatch) {
-      const name = msgMatch[1].trim();
-      const note = msgMatch[2].trim();
+    if (msgMatchWithNote) {
+      const name = msgMatchWithNote[1].trim();
+      const note = msgMatchWithNote[2].trim();
       const localizedMessage = note
         ? t('mobile.notif_consultation_request_msg_with_note', {
             name,
@@ -203,6 +248,17 @@ export function localizeNotificationContent(
           });
       return { title: localizedTitle, message: localizedMessage };
     }
+    const msgMatchOnlyName = messageTrimmed.match(/^New consultation request from (.+?)\.?$/i);
+    if (msgMatchOnlyName) {
+      const name = msgMatchOnlyName[1].trim();
+      return {
+        title: localizedTitle,
+        message: t('mobile.notif_consultation_request_msg', {
+          name,
+          defaultValue: `New consultation request from ${name}.`,
+        }),
+      };
+    }
     return { title: localizedTitle, message: rawMessage };
   }
 
@@ -214,7 +270,7 @@ export function localizeNotificationContent(
       defaultValue: `Critical ${localizedMetric} Alert`,
     });
     const adviceMatch = messageTrimmed.match(
-      /^([^:]+):\s*(.+?)\s*\(([^)]+)\)\s*is outside the configured safe threshold\./i
+      /^([^:]+):\s*(.+?)\s*\(([^)]+)\)\s*is outside the configured safe threshold\./i,
     );
     if (adviceMatch) {
       const localizedStatus = translateStatusLabel(adviceMatch[1], t);
@@ -233,8 +289,9 @@ export function localizeNotificationContent(
 
   for (const pair of EXACT_TEMPLATE_PAIRS) {
     if (!pair.titleMatch.test(titleTrimmed)) continue;
-    const localizedTitle = t(pair.titleKey, { defaultValue: pair.titleFallback });
     const messageMatches = pair.messageMatch ? pair.messageMatch.test(messageTrimmed) : true;
+    if (pair.requireMessageMatch && !messageMatches) continue;
+    const localizedTitle = t(pair.titleKey, { defaultValue: pair.titleFallback });
     const localizedMessage = messageMatches
       ? t(pair.messageKey, { defaultValue: pair.messageFallback })
       : rawMessage;
@@ -243,4 +300,3 @@ export function localizeNotificationContent(
 
   return { title: rawTitle, message: rawMessage };
 }
-

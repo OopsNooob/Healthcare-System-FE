@@ -300,17 +300,29 @@ export const SOCKET_EVENTS = {
   consultations: {
     client: {
       consultationHeartbeat: 'consultation_heartbeat',
+      callJoin: 'call.v1.join',
+      callHeartbeat: 'call.v1.heartbeat',
+      callReady: 'call.v1.ready',
+      callOffer: 'call.v1.offer',
+      callAnswer: 'call.v1.answer',
+      callIce: 'call.v1.ice',
+      callLeave: 'call.v1.leave',
+      callEnd: 'call.v1.end',
     },
     server: {
       consultationChanged: 'consultation_changed',
       queueChanged: 'queue.v1.changed',
       queueCalled: 'queue.v1.called',
+      callSignal: 'call.v1.signal',
+      callInvitationChanged: 'call.invitation.v1.changed',
+      sessionRevoked: 'auth.session.revoked.v1',
     },
   },
   notifications: {
     server: {
       connected: 'connected',
       notifications: 'notifications',
+      notificationsV1: 'notifications.v1',
       consultationMessageNotification: 'consultation_message_notification',
       accountBanned: 'account_banned',
     },
@@ -340,12 +352,24 @@ export interface RealtimeEventPayloads {
   get_consultation_messages_error: FeTypes.RealtimeConsultationError;
   // /consultations
   consultation_heartbeat: FeTypes.ConsultationHeartbeatPayload;
+  'call.v1.join': FeTypes.RealtimeCallConsultationPayload;
+  'call.v1.heartbeat': FeTypes.RealtimeCallConsultationPayload;
+  'call.v1.ready': FeTypes.RealtimeCallConsultationPayload;
+  'call.v1.offer': FeTypes.RealtimeCallOfferPayload;
+  'call.v1.answer': FeTypes.RealtimeCallAnswerPayload;
+  'call.v1.ice': FeTypes.RealtimeCallIcePayload;
+  'call.v1.leave': FeTypes.RealtimeCallConsultationPayload;
+  'call.v1.end': FeTypes.RealtimeCallConsultationPayload;
   consultation_changed: FeTypes.RealtimeConsultationChanged;
   'queue.v1.changed': FeTypes.RealtimeQueueChanged;
   'queue.v1.called': FeTypes.RealtimeQueueCalled;
+  'call.v1.signal': FeTypes.RealtimeCallSignal;
+  'call.invitation.v1.changed': FeTypes.RtcCallInvitationChanged;
+  'auth.session.revoked.v1': FeTypes.RealtimeSessionRevoked;
   // /notifications
   connected: FeTypes.RealtimeNotificationConnected;
   notifications: FeTypes.RealtimeNotificationChanged;
+  'notifications.v1': FeTypes.RealtimeNotificationInboxHint;
   consultation_message_notification: FeTypes.RealtimeConsultationMessageNotification;
   account_banned: FeTypes.RealtimeAccountBanned;
   // /
@@ -1007,21 +1031,6 @@ export function createFeApiSdk(executor: ApiExecutor) {
           method: 'GET',
           path: '/notifications',
           isWrapper: true,
-          isMultipart: false,
-          requiresIdempotency: false,
-        },
-        input,
-        options,
-      );
-    },
-    /** POST /api/v1/notifications */
-    notificationsCreate(input: FeTypes.NotificationsCreateRequest, options?: RequestRuntimeOptions): Promise<FeTypes.NotificationsCreateResponse> {
-      return runEndpoint<FeTypes.NotificationsCreateRequest, FeTypes.NotificationsCreateResponse>(
-        executor,
-        {
-          method: 'POST',
-          path: '/notifications',
-          isWrapper: false,
           isMultipart: false,
           requiresIdempotency: false,
         },
@@ -4669,6 +4678,321 @@ export function createFeApiSdk(executor: ApiExecutor) {
           isWrapper: true,
           isMultipart: false,
           requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+
+    // ==================== NOTIFICATION DEVICES (PR #18) ====================
+
+    /** POST /api/v1/notifications/devices */
+    notificationDevicesRegister(
+      input: FeTypes.RegisterDeviceTokenRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.RegisterDeviceTokenResponse> {
+      return runEndpoint<FeTypes.RegisterDeviceTokenRequest, FeTypes.RegisterDeviceTokenResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/notifications/devices',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/notifications/devices */
+    notificationDevicesList(
+      input?: FeTypes.ListDeviceTokensRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.ListDeviceTokensResponse> {
+      return runEndpoint<FeTypes.ListDeviceTokensRequest, FeTypes.ListDeviceTokensResponse>(
+        executor,
+        {
+          method: 'GET',
+          path: '/notifications/devices',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** DELETE /api/v1/notifications/devices/{id} */
+    notificationDevicesRemove(
+      input: FeTypes.DeleteDeviceTokenRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.DeleteDeviceTokenResponse> {
+      return runEndpoint<FeTypes.DeleteDeviceTokenRequest, FeTypes.DeleteDeviceTokenResponse>(
+        executor,
+        {
+          method: 'DELETE',
+          path: '/notifications/devices/{id}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+
+    // ==================== ADMIN NOTIFICATION CAMPAIGNS (PR #18) ====================
+
+    /** POST /api/v1/admin/notification-campaigns */
+    adminNotificationCampaignsCreate(
+      input: WithFlexibleHeaders<FeTypes.CreateNotificationCampaignRequest>,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignResponse> {
+      return runEndpoint<
+        WithFlexibleHeaders<FeTypes.CreateNotificationCampaignRequest>,
+        FeTypes.NotificationCampaignResponse
+      >(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/notification-campaigns',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/admin/notification-campaigns */
+    adminNotificationCampaignsList(
+      input?: FeTypes.ListNotificationCampaignsRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignListResponse> {
+      return runEndpoint<
+        FeTypes.ListNotificationCampaignsRequest,
+        FeTypes.NotificationCampaignListResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/admin/notification-campaigns',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/admin/notification-campaigns/{id} */
+    adminNotificationCampaignsGet(
+      input: FeTypes.GetNotificationCampaignRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignResponse> {
+      return runEndpoint<
+        FeTypes.GetNotificationCampaignRequest,
+        FeTypes.NotificationCampaignResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/admin/notification-campaigns/{id}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** PATCH /api/v1/admin/notification-campaigns/{id} */
+    adminNotificationCampaignsUpdate(
+      input: WithFlexibleHeaders<FeTypes.UpdateNotificationCampaignRequest>,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignResponse> {
+      return runEndpoint<
+        WithFlexibleHeaders<FeTypes.UpdateNotificationCampaignRequest>,
+        FeTypes.NotificationCampaignResponse
+      >(
+        executor,
+        {
+          method: 'PATCH',
+          path: '/admin/notification-campaigns/{id}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/notification-campaigns/{id}/schedule */
+    adminNotificationCampaignsSchedule(
+      input: WithFlexibleHeaders<FeTypes.ScheduleNotificationCampaignRequest>,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignResponse> {
+      return runEndpoint<
+        WithFlexibleHeaders<FeTypes.ScheduleNotificationCampaignRequest>,
+        FeTypes.NotificationCampaignResponse
+      >(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/notification-campaigns/{id}/schedule',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/notification-campaigns/{id}/cancel */
+    adminNotificationCampaignsCancel(
+      input: WithFlexibleHeaders<FeTypes.CancelNotificationCampaignRequest>,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.NotificationCampaignResponse> {
+      return runEndpoint<
+        WithFlexibleHeaders<FeTypes.CancelNotificationCampaignRequest>,
+        FeTypes.NotificationCampaignResponse
+      >(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/notification-campaigns/{id}/cancel',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+
+    // ==================== RTC-01 ICE SERVERS & RTC-02 CALL INVITATIONS (PR #18) ====================
+
+    /** GET /api/v1/consultations/{id}/call/ice-servers */
+    consultationsGetCallIceServers(
+      input: FeTypes.GetConsultationCallIceServersRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.GetConsultationCallIceServersResponse> {
+      return runEndpoint<
+        FeTypes.GetConsultationCallIceServersRequest,
+        FeTypes.GetConsultationCallIceServersResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/consultations/{id}/call/ice-servers',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/consultations/{id}/call-invitations */
+    callInvitationsCreate(
+      input: WithFlexibleHeaders<FeTypes.CallInvitationsCreateApiRequest>,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.CallInvitationApiResponse> {
+      return runEndpoint<
+        WithFlexibleHeaders<FeTypes.CallInvitationsCreateApiRequest>,
+        FeTypes.CallInvitationApiResponse
+      >(
+        executor,
+        {
+          method: 'POST',
+          path: '/consultations/{id}/call-invitations',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/consultations/{id}/call-invitations/active */
+    callInvitationsGetActive(
+      input: FeTypes.CallInvitationsGetActiveApiRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.ActiveCallInvitationApiResponse> {
+      return runEndpoint<
+        FeTypes.CallInvitationsGetActiveApiRequest,
+        FeTypes.ActiveCallInvitationApiResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/consultations/{id}/call-invitations/active',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/consultations/{id}/call-invitations/{callId} */
+    callInvitationsGet(
+      input: FeTypes.CallInvitationsGetApiRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.CallInvitationApiResponse> {
+      return runEndpoint<
+        FeTypes.CallInvitationsGetApiRequest,
+        FeTypes.CallInvitationApiResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/consultations/{id}/call-invitations/{callId}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/call-invitations/{callId} */
+    callInvitationsGetFromPush(
+      input: FeTypes.CallInvitationsGetFromPushApiRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.CallInvitationApiResponse> {
+      return runEndpoint<
+        FeTypes.CallInvitationsGetFromPushApiRequest,
+        FeTypes.CallInvitationApiResponse
+      >(
+        executor,
+        {
+          method: 'GET',
+          path: '/call-invitations/{callId}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/consultations/{id}/call-invitations/{callId}/actions */
+    callInvitationsAct(
+      input: FeTypes.CallInvitationsActApiRequest,
+      options?: RequestRuntimeOptions,
+    ): Promise<FeTypes.CallInvitationApiResponse> {
+      return runEndpoint<
+        FeTypes.CallInvitationsActApiRequest,
+        FeTypes.CallInvitationApiResponse
+      >(
+        executor,
+        {
+          method: 'POST',
+          path: '/consultations/{id}/call-invitations/{callId}/actions',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
         },
         input,
         options,

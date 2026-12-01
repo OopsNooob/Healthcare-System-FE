@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -63,6 +63,7 @@ interface DoctorQueueEntry {
   patientId: string;
   patientName: string;
   mode: string;
+  sessionStatus: string;
   scheduledStartAt: string;
   queuePosition: number;
   isCurrent: boolean;
@@ -201,6 +202,7 @@ export default function DoctorHomeScreen() {
             patientId: String(p.id ?? ''),
             patientName: String(p.fullName ?? t('mobile.patient')),
             mode: String(entry.mode ?? 'scheduled'),
+            sessionStatus: String(entry.sessionStatus ?? 'waiting'),
             scheduledStartAt: String(entry.scheduledStartAt ?? ''),
             queuePosition: Number(entry.queuePosition ?? 1),
             isCurrent: Boolean(entry.isCurrent),
@@ -274,6 +276,8 @@ export default function DoctorHomeScreen() {
     }
   }, []);
 
+  const didMountFocusRef = useRef(false);
+
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
@@ -281,7 +285,12 @@ export default function DoctorHomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void refreshUnreadCount();
-    }, [refreshUnreadCount])
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void loadDashboard();
+    }, [loadDashboard, refreshUnreadCount])
   );
 
   useEffect(() => {
@@ -337,7 +346,7 @@ export default function DoctorHomeScreen() {
       });
       await loadDashboard();
       if (consultationId) {
-        router.push(`/(doctor)/video-call?consultationId=${consultationId}` as never);
+        router.push(`/(doctor)/chat/${consultationId}` as never);
       }
     } catch (err) {
       Toast.show({
@@ -753,7 +762,12 @@ export default function DoctorHomeScreen() {
                       key={entry.consultationId}
                       onPress={() =>
                         router.push(
-                          `/(doctor)/video-call?consultationId=${entry.consultationId}` as never
+                          (entry.sessionStatus === 'in_consultation' ||
+                          entry.sessionStatus === 'interrupted'
+                            ? `/call/doctor-video-call?consultationId=${entry.consultationId}&mode=video&isCaller=1&launchId=${Date.now()}`
+                            : entry.isCurrent
+                              ? `/(doctor)/chat/${entry.consultationId}`
+                              : '/(doctor)/consultations') as never
                         )
                       }
                       style={tw(

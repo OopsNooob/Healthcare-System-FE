@@ -19,6 +19,7 @@ import {
   Activity,
   Building2,
   ClipboardList,
+  Megaphone,
 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { UserAvatar } from "../components/ui/user-avatar";
@@ -104,6 +105,12 @@ const adminMenuItems = {
       label: "sidebar.aiKnowledgeBase",
       icon: BookOpen,
       path: "/ai-knowledge-base",
+    },
+    {
+      id: "notification_campaigns",
+      label: "sidebar.notificationCampaigns",
+      icon: Megaphone,
+      path: "/notification-campaigns",
     },
     {
       id: "premium_management",
@@ -272,7 +279,7 @@ export function Sidebar({
             type="button"
             onClick={() => setShrunk((prev) => !prev)}
             aria-label={shrunk ? "Expand sidebar" : "Collapse sidebar"}
-            className="cursor-pointer inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+            className="cursor-pointer inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             {shrunk ? (
               <PanelLeftOpen className="h-4 w-4" />

@@ -17,6 +17,7 @@ import { Profile } from "./features/profile/page/profile";
 import { MedicalFacilities } from "./features/medical-facilities/pages/medical-facilities";
 import { CareProgram } from "./features/care-program/pages/care-program";
 import { AuditLogs } from "./features/audit-logs/pages/audit-logs";
+import { NotificationCampaigns } from "./features/notification-campaigns/pages/notification-campaigns";
 import { useAuthStore } from "@repo/ui/store/useAuthStore";
 import { normalizeAdminRole, type AdminRole } from "@repo/ui/types/auth";
 import { useEffect, useState } from "react";
@@ -27,7 +28,6 @@ import { AboutUs } from "./features/shared/pages/about-us";
 import { Services } from "./features/shared/pages/services";
 import { Contact } from "./features/shared/pages/contact";
 import { AccountBannedModal } from "./components/AccountBannedModal";
-import { useNotificationSync } from "./hooks/useNotificationSync";
 import { useTranslation } from "react-i18next";
 
 const ADMIN_ALLOWED_PATHS: Record<AdminRole, string[]> = {
@@ -38,6 +38,7 @@ const ADMIN_ALLOWED_PATHS: Record<AdminRole, string[]> = {
     "/care-program",
     "/medical-facilities",
     "/ai-knowledge-base",
+    "/notification-campaigns",
     "/premium-management",
     "/appointments",
     "/violation-reports",
@@ -143,14 +144,10 @@ function ProtectedRoutes() {
     }
   }
 
-  return <Layout onLogout={logout} />;
+  return <Layout onLogout={logout} showNotifications={false} />;
 }
 
 function App() {
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const userId = useAuthStore((state) => state.user?.id);
-  useNotificationSync(isAuthenticated ? (userId ?? null) : null);
-
   const [hasHydrated, setHasHydrated] = useState(
     useAuthStore.persist.hasHydrated(),
   );
@@ -205,6 +202,7 @@ function App() {
             <Route path="/user-management" element={<UserManagement />} />
             <Route path="/doc-verification" element={<DocumentVerification />} />
             <Route path="/ai-knowledge-base" element={<AIManagement />} />
+            <Route path="/notification-campaigns" element={<NotificationCampaigns />} />
             <Route path="/premium-management" element={<PremiumManagement />} />
             <Route path="/appointments" element={<AppointmentManagement />} />
             <Route path="/violation-reports" element={<ViolationReport />} />

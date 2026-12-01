@@ -38,10 +38,30 @@ export function useSafeRouter() {
     }, 500);
   }, [router]);
 
+  const dismiss = useCallback((count?: number) => {
+    if (isNavigating.current) return;
+    isNavigating.current = true;
+    router.dismiss(count);
+    setTimeout(() => {
+      isNavigating.current = false;
+    }, 500);
+  }, [router]);
+
+  const dismissTo = useCallback((href: Parameters<typeof router.dismissTo>[0], options?: any) => {
+    if (isNavigating.current) return;
+    isNavigating.current = true;
+    router.dismissTo(href as any, options);
+    setTimeout(() => {
+      isNavigating.current = false;
+    }, 500);
+  }, [router]);
+
   return useMemo(() => ({
     ...router,
     push,
     replace,
-    back
-  }), [router, push, replace, back]);
+    back,
+    dismiss,
+    dismissTo,
+  }), [router, push, replace, back, dismiss, dismissTo]);
 }

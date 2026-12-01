@@ -37,9 +37,7 @@ export default function DoctorLayout() {
       <Tabs.Screen name="chat/[id]" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="profile" options={{ title: t('mobile.profile', "Profile"), tabBarIcon: ({ color }) => <User color={color} size={24} /> }} />
       
-      {/* Hide video-call, incoming-call and notifications from tabs */}
-      <Tabs.Screen name="video-call" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="incoming-call" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
+      {/* Hide notifications from tabs */}
       <Tabs.Screen name="notifications" options={{ href: null, headerShown: false }} />
     </Tabs>
   );

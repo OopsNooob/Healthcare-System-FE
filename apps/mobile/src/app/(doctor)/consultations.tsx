@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import {
@@ -329,6 +330,8 @@ export default function DoctorConsultationsScreen() {
     [activeTab, hydrateMissingPatientNames, statusFilter, t],
   );
 
+  const didMountFocusRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     setIsLoading(true);
@@ -339,6 +342,16 @@ export default function DoctorConsultationsScreen() {
       active = false;
     };
   }, [fetchData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void fetchData(1, false);
+    }, [fetchData]),
+  );
 
   useEffect(() => {
     if (token) {
@@ -408,7 +421,7 @@ export default function DoctorConsultationsScreen() {
       });
       await fetchData(1, false);
       if (calledId) {
-        router.push(`/(doctor)/video-call?consultationId=${calledId}`);
+        router.push(`/(doctor)/chat/${calledId}`);
       }
     } catch (err) {
       Toast.show({
@@ -768,7 +781,11 @@ export default function DoctorConsultationsScreen() {
           {/* Current Session Banner */}
           {currentSessionId && (
             <TouchableOpacity
-              onPress={() => router.push(`/(doctor)/video-call?consultationId=${currentSessionId}`)}
+              onPress={() =>
+                router.push(
+                  `/call/doctor-video-call?consultationId=${currentSessionId}&mode=video&isCaller=1&launchId=${Date.now()}`,
+                )
+              }
               style={tw(
                 'p-4 rounded-2xl bg-emerald-600 flex-row items-center justify-between',
               )}
@@ -854,7 +871,8 @@ export default function DoctorConsultationsScreen() {
                         </View>
                       </View>
 
-                      {entry.isCurrent || Boolean(entry.calledAt) ? (
+                      {entry.sessionStatus === 'in_consultation' ||
+                      entry.sessionStatus === 'interrupted' ? (
                         <View style={tw('flex-row items-center gap-2')}>
                           <TouchableOpacity
                             onPress={() => router.push(`/(doctor)/chat/${entry.consultationId}`)}
@@ -863,11 +881,43 @@ export default function DoctorConsultationsScreen() {
                             <MessageCircle size={15} color="#0d9488" />
                           </TouchableOpacity>
                           <TouchableOpacity
-                            onPress={() => router.push(`/(doctor)/video-call?consultationId=${entry.consultationId}`)}
+                            onPress={() =>
+                              router.push(
+                                `/call/doctor-video-call?consultationId=${entry.consultationId}&mode=video&isCaller=1&launchId=${Date.now()}`,
+                              )
+                            }
                             style={tw('px-3 py-2 rounded-lg bg-teal-600')}
                           >
                             <Text style={tw('text-xs font-bold text-white')}>
                               {t('mobile.join_now', 'Join')}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : entry.isCurrent || Boolean(entry.calledAt) ? (
+                        <View style={tw('flex-row items-center gap-2')}>
+                          <TouchableOpacity
+                            onPress={() => router.push(`/(doctor)/chat/${entry.consultationId}`)}
+                            style={tw('p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700')}
+                          >
+                            <MessageCircle size={15} color="#0d9488" />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            disabled={Boolean(busyActionKey)}
+                            onPress={() =>
+                              runAction(
+                                `start-${entry.consultationId}`,
+                                () =>
+                                  mobileApi.consultationsStart({
+                                    params: { id: entry.consultationId },
+                                  }),
+                                t('mobile.consultation_started', 'Consultation session started'),
+                              )
+                            }
+                            style={tw('px-3 py-2 rounded-lg bg-teal-600 flex-row items-center gap-1')}
+                          >
+                            <Play size={13} color="#ffffff" />
+                            <Text style={tw('text-xs font-bold text-white')}>
+                              {t('mobile.start_session', 'Start')}
                             </Text>
                           </TouchableOpacity>
                         </View>
@@ -1073,7 +1123,11 @@ export default function DoctorConsultationsScreen() {
 
                     {access.canVideoCall && (
                       <TouchableOpacity
-                        onPress={() => router.push(`/(doctor)/video-call?consultationId=${row.id}`)}
+                        onPress={() =>
+                          router.push(
+                            `/call/doctor-video-call?consultationId=${row.id}&mode=video&isCaller=1&launchId=${Date.now()}`,
+                          )
+                        }
                         style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600')}
                       >
                         <Video size={14} color="#ffffff" />

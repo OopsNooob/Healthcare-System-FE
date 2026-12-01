@@ -36,6 +36,10 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import {
+  clearCachedRegisteredDevice,
+  unregisterCurrentDevicePushToken,
+} from '@/services/pushNotifications';
 
 interface SecuritySessionsModalProps {
   visible: boolean;
@@ -254,6 +258,7 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
     if (isLoggingOut || isLoggingOutAll) return;
     setIsLoggingOut(true);
     try {
+      await unregisterCurrentDevicePushToken().catch(() => {});
       await logout();
       onClose();
       router.replace('/(auth)/login');
@@ -271,7 +276,9 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
   const handleLogoutAllDevices = async () => {
     if (isLoggingOut || isLoggingOutAll) return;
     try {
+      await unregisterCurrentDevicePushToken().catch(() => {});
       await logoutAll();
+      await clearCachedRegisteredDevice().catch(() => {});
       Toast.show({
         type: 'success',
         text1: t('mobile.success', 'Success'),

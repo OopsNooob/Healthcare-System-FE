@@ -2,7 +2,7 @@ import {
   normalizeCursorList,
   webAdminApi,
   type CursorPaginatedResult,
-  type NotificationsCreateRequest,
+  type FeTypes,
 } from "@/lib/api";
 
 export type NotificationType = "critical" | "warning" | "info" | "success";
@@ -12,31 +12,39 @@ export type NotificationItem = {
   title: string;
   message: string;
   type: NotificationType;
+  category?: string;
+  resourceType?: string;
+  resourceId?: string;
+  data?: Record<string, unknown>;
   isRead: boolean;
   createdAt: string;
-  readAt?: string;
+  readAt?: string | null;
 };
 
-type ApiNotificationItem = {
-  _id?: string;
+type ApiNotificationItem = Partial<FeTypes.NotificationInboxItem> & {
   id?: string;
-  title: string;
-  message: string;
-  type: NotificationType;
-  isRead: boolean;
-  createdAt: string;
-  readAt?: string;
+  type?: string;
 };
+
+function normalizeSeverity(raw: unknown): NotificationType {
+  const val = String(raw ?? "info").toLowerCase();
+  if (val === "critical" || val === "warning" || val === "success") return val;
+  return "info";
+}
 
 function mapNotification(item: ApiNotificationItem): NotificationItem {
   return {
     id: item._id ?? item.id ?? "",
-    title: item.title,
-    message: item.message,
-    type: item.type,
+    title: item.title ?? "",
+    message: item.message ?? "",
+    type: normalizeSeverity(item.severity ?? item.type),
+    category: item.category,
+    resourceType: item.resourceType,
+    resourceId: item.resourceId,
+    data: item.data,
     isRead: Boolean(item.isRead),
-    createdAt: item.createdAt,
-    readAt: item.readAt,
+    createdAt: item.createdAt ?? "",
+    readAt: item.readAt ?? null,
   };
 }
 
@@ -45,13 +53,22 @@ export async function getNotifications(query?: {
   limit?: number;
   cursor?: string;
   unreadOnly?: boolean;
-  type?: string;
+  severity?: FeTypes.NotificationSeverity;
 }): Promise<NotificationItem[]> {
-  const res = await webAdminApi.notificationsFindAll(
-    { query: query ?? {} },
-  );
-  const normalized = normalizeCursorList<ApiNotificationItem>(res);
-  return normalized.items.map(mapNotification);
+  const res = await webAdminApi.notificationsFindAll({
+    query: {
+      sortBy: "createdAt",
+      sortOrder: -1,
+      limit: 20,
+      ...(query ?? {}),
+    },
+  });
+  const dataObj = res?.data as Record<string, unknown> | undefined;
+  const rawList = Array.isArray(dataObj?.notifications)
+    ? dataObj.notifications
+    : res;
+  const normalized = normalizeCursorList<ApiNotificationItem>(rawList);
+  return normalized.items.map(mapNotification).filter((x) => x.id.length > 0);
 }
 
 export async function getNotificationsPage(query?: {
@@ -59,15 +76,24 @@ export async function getNotificationsPage(query?: {
   limit?: number;
   cursor?: string;
   unreadOnly?: boolean;
-  type?: string;
+  severity?: FeTypes.NotificationSeverity;
 }): Promise<CursorPaginatedResult<NotificationItem>> {
-  const res = await webAdminApi.notificationsFindAll(
-    { query: query ?? {} },
-  );
-  const normalized = normalizeCursorList<ApiNotificationItem>(res);
+  const res = await webAdminApi.notificationsFindAll({
+    query: {
+      sortBy: "createdAt",
+      sortOrder: -1,
+      limit: 20,
+      ...(query ?? {}),
+    },
+  });
+  const dataObj = res?.data as Record<string, unknown> | undefined;
+  const rawList = Array.isArray(dataObj?.notifications)
+    ? dataObj.notifications
+    : res;
+  const normalized = normalizeCursorList<ApiNotificationItem>(rawList);
   return {
     ...normalized,
-    items: normalized.items.map(mapNotification),
+    items: normalized.items.map(mapNotification).filter((x) => x.id.length > 0),
   };
 }
 
@@ -82,13 +108,6 @@ export async function getNotificationById(
   const res = await webAdminApi.notificationsFindOne({
     params: { id: notificationId },
   });
-  return mapNotification(res.data as ApiNotificationItem);
-}
-
-export async function createNotification(
-  payload: NotificationsCreateRequest,
-): Promise<NotificationItem> {
-  const res = await webAdminApi.notificationsCreate(payload);
   return mapNotification(res.data as ApiNotificationItem);
 }
 

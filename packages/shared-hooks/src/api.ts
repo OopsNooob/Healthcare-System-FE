@@ -282,6 +282,11 @@ export function resetSessionExpiredNotification(): void {
   hasNotifiedSessionExpired = false;
 }
 
+export async function triggerSessionRevoked(): Promise<void> {
+  await clearAuthStorage();
+  notifySessionExpired();
+}
+
 export function disconnectAllSockets(): void {
   for (const s of [socket, consultationsSocket, notificationsSocket, presenceSocket]) {
     s.auth = {};

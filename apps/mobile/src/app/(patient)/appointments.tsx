@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -379,9 +380,21 @@ export default function AppointmentsScreen() {
     [dateLocale, t],
   );
 
+  const didMountFocusRef = useRef(false);
+
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void loadData(true);
+    }, [loadData]),
+  );
 
   useEffect(() => {
     if (token) {
@@ -992,7 +1005,7 @@ export default function AppointmentsScreen() {
                               <TouchableOpacity
                                 onPress={() =>
                                   router.push(
-                                    `/(patient)/video-call?consultationId=${apt.id}&doctorId=${apt.doctorId}`,
+                                    `/call/patient-video-call?consultationId=${apt.id}&doctorId=${apt.doctorId}&mode=video&isCaller=1&launchId=${Date.now()}`,
                                   )
                                 }
                                 style={tw('flex-1 bg-brand py-3.5 rounded-xl flex-row justify-center items-center')}
