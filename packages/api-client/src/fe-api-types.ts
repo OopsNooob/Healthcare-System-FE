@@ -1126,12 +1126,17 @@ export interface NotificationsDeleteResponse {
 }
 
 export interface RegisterDeviceTokenRequest {
-  body: { token: string; platform: "ios" | "android" | "web" };
+  body: {
+    token: string;
+    platform: "ios" | "android" | "web";
+    locale?: "vi" | "en";
+  };
 }
 
 export interface DeviceTokenResponse {
   id: string;
   platform: "ios" | "android" | "web";
+  locale?: "vi" | "en";
   lastSeenAt: string;
   version: string;
 }
@@ -1216,6 +1221,7 @@ export interface NotificationCampaign {
   startedAt: string | null;
   completedAt: string | null;
   totalRecipients: number;
+  estimatedRecipients?: number | null;
   stats: { processed: number; failed: number };
   failureReasonCode: string | null;
   revision: number;

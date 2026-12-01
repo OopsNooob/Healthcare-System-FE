@@ -7,6 +7,7 @@ import { Outlet, useLocation } from "react-router-dom";
 
 type LayoutProps = {
   onLogout?: () => Promise<void> | void;
+  showNotifications?: boolean;
   notifications?: Parameters<typeof TopHeader>[0]["notifications"];
   notificationsUnreadCount?: Parameters<typeof TopHeader>[0]["unreadCount"];
   notificationsLoading?: Parameters<typeof TopHeader>[0]["isLoading"];
@@ -26,6 +27,7 @@ type LayoutProps = {
 
 export function Layout({
   onLogout,
+  showNotifications = true,
   notifications,
   notificationsUnreadCount,
   notificationsLoading,
@@ -54,6 +56,7 @@ export function Layout({
       <Sidebar userRole={userRole} adminRole={adminRole} onLogout={onLogout} />
       <div className="flex-1 flex flex-col overflow-hidden">
         <TopHeader
+          showNotifications={showNotifications}
           notifications={notifications}
           unreadCount={notificationsUnreadCount}
           isLoading={notificationsLoading}

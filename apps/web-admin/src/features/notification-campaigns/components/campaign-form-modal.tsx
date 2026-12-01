@@ -37,6 +37,11 @@ function CampaignFormModalBody({
 }: CampaignFormModalProps) {
   const { t } = useTranslation();
 
+  const formatCandidateRole = (role: "patient" | "doctor") =>
+    role === "patient"
+      ? t("notificationCampaigns.rolePatientSingle", "Patient")
+      : t("notificationCampaigns.roleDoctorSingle", "Doctor");
+
   const [title, setTitle] = useState(editingCampaign?.title ?? "");
   const [message, setMessage] = useState(editingCampaign?.message ?? "");
   const [severity, setSeverity] = useState<FeTypes.NotificationSeverity>(
@@ -366,7 +371,10 @@ function CampaignFormModalBody({
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#84cc16]"
               >
                 <option value="all">
-                  {t("notificationCampaigns.targetAll", "All active users")}
+                  {t(
+                    "notificationCampaigns.targetAll",
+                    "All active patients & approved doctors",
+                  )}
                 </option>
                 <option value="segment">
                   {t("notificationCampaigns.targetSegment", "By user role")}
@@ -380,6 +388,13 @@ function CampaignFormModalBody({
               </select>
             </div>
           </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t(
+              "notificationCampaigns.audienceEligibilityHint",
+              "Admin accounts, banned accounts, and unapproved doctors are automatically excluded.",
+            )}
+          </p>
 
           {targetType === "segment" && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-4">
@@ -443,7 +458,9 @@ function CampaignFormModalBody({
                         className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200"
                       >
                         <span className="max-w-44 truncate">
-                          {matched ? `${matched.fullName} (${matched.role})` : uid}
+                          {matched
+                            ? `${matched.fullName} (${formatCandidateRole(matched.role)})`
+                            : uid}
                         </span>
                         <button
                           type="button"
@@ -547,7 +564,7 @@ function CampaignFormModalBody({
                         >
                           {checked
                             ? t("notificationCampaigns.selectedTag", "Added")
-                            : u.role}
+                            : formatCandidateRole(u.role)}
                         </span>
                       </button>
                     );

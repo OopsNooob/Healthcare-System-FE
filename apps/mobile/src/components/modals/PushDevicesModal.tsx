@@ -123,7 +123,7 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
         text1: t('mobile.push_devices_unavailable_title', 'Native Push Unavailable'),
         text2: t(
           'mobile.push_devices_unavailable_desc',
-          'FCM push registration requires a native Android/iOS build with Firebase configured.',
+          'Push alerts require a native Android or iOS app build.',
         ),
       });
       return;
@@ -241,9 +241,9 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
   };
 
   const platformLabel = (platform: FeTypes.DeviceTokenResponse['platform']) => {
-    if (platform === 'android') return 'Android (FCM)';
-    if (platform === 'ios') return 'iOS (APNs / FCM)';
-    return 'Web Push';
+    if (platform === 'android') return t('mobile.push_devices_platform_android', 'Android');
+    if (platform === 'ios') return t('mobile.push_devices_platform_ios', 'iPhone / iPad');
+    return t('mobile.push_devices_platform_web', 'Web browser');
   };
 
   return (
@@ -330,8 +330,8 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
                     )}
                   >
                     {nativePushReady
-                      ? t('mobile.push_devices_native_ready', 'FCM Native Ready')
-                      : t('mobile.push_devices_native_missing', 'Build Required')}
+                      ? t('mobile.push_devices_native_ready', 'Push alerts ready')
+                      : t('mobile.push_devices_native_missing', 'Unsupported build')}
                   </Text>
                 </View>
               </View>
@@ -340,11 +340,11 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
                 {nativePushReady
                   ? t(
                       'mobile.push_devices_sync_hint',
-                      'Tap below to refresh push permissions and sync this device token with the backend.',
+                      'Tap below to grant notification permissions and sync this device with the server.',
                     )
                   : t(
                       'mobile.push_devices_unavailable_desc',
-                      'FCM push registration requires a native Android/iOS build with Firebase configured.',
+                      'Push alerts require a native Android or iOS app build.',
                     )}
               </Text>
 

@@ -34,6 +34,7 @@ type SocketNotificationPayload = {
     id?: string;
     title?: string;
     message?: string;
+    category?: string;
     isRead?: boolean;
     createdAt?: string;
     severity?: NotificationType;
@@ -231,6 +232,7 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
           title: notification.title || "",
           message: notification.message || "",
           type: notification.severity || notification.type || "info",
+          category: notification.category,
           isRead: Boolean(notification.isRead),
           createdAt: notification.createdAt || new Date().toISOString(),
         };

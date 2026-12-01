@@ -125,10 +125,22 @@ export function CampaignDetailModal({
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t("notificationCampaigns.recipientsProcessed", "Recipients")}
+                {campaign.status === "draft" || campaign.status === "scheduled"
+                  ? t(
+                      "notificationCampaigns.estimatedRecipientsLabel",
+                      "Estimated recipients",
+                    )
+                  : t("notificationCampaigns.recipientsProcessed", "Recipients")}
               </p>
               <p className="mt-1 font-semibold text-slate-900 dark:text-slate-100">
-                {campaign.totalRecipients}
+                {campaign.status === "draft" || campaign.status === "scheduled"
+                  ? typeof campaign.estimatedRecipients === "number"
+                    ? `~${campaign.estimatedRecipients}`
+                    : "—"
+                  : campaign.status === "cancelled" &&
+                      campaign.totalRecipients === 0
+                    ? t("notificationCampaigns.progressNotSent", "Not sent")
+                    : campaign.totalRecipients}
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
@@ -150,10 +162,15 @@ export function CampaignDetailModal({
           </div>
 
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {t(
-              "notificationCampaigns.totalRecipientsNote",
-              "Note: Total recipients shows the count processed up to the worker checkpoint until the campaign completes.",
-            )}
+            {campaign.status === "draft" || campaign.status === "scheduled"
+              ? t(
+                  "notificationCampaigns.estimatedRecipientsNote",
+                  "Note: Estimated recipients reflects currently eligible accounts matching the target filter and is finalized when the campaign starts sending.",
+                )
+              : t(
+                  "notificationCampaigns.totalRecipientsNote",
+                  "Note: Total recipients shows the count processed up to the worker checkpoint until the campaign completes.",
+                )}
           </p>
 
           {campaign.failureReasonCode && (
@@ -172,9 +189,20 @@ export function CampaignDetailModal({
                 {t("notificationCampaigns.fieldTargetType", "Target")}:
               </span>{" "}
               {campaign.targetType === "all"
-                ? t("notificationCampaigns.targetAll", "All active users")
+                ? t(
+                    "notificationCampaigns.targetAll",
+                    "All active patients & approved doctors",
+                  )
                 : campaign.targetType === "segment"
-                  ? (campaign.targetFilter?.roles ?? []).join(", ")
+                  ? (campaign.targetFilter?.roles ?? [])
+                      .map((role) =>
+                        role === "patient"
+                          ? t("notificationCampaigns.rolePatient", "Patients")
+                          : role === "doctor"
+                            ? t("notificationCampaigns.roleDoctor", "Approved Doctors")
+                            : role,
+                      )
+                      .join(", ")
                   : `${campaign.targetFilter?.userIds?.length ?? 0} ${t(
                       "notificationCampaigns.usersUnit",
                       "users",

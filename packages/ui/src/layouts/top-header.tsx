@@ -21,6 +21,7 @@ type NotificationItem = {
 };
 
 type TopHeaderProps = {
+  showNotifications?: boolean;
   notifications?: NotificationItem[];
   unreadCount?: number;
   isLoading?: boolean;
@@ -42,6 +43,7 @@ function formatNotificationTime(createdAt: string | undefined, locale: string) {
 }
 
 export function TopHeader({
+  showNotifications = true,
   notifications = [],
   unreadCount,
   isLoading = false,
@@ -117,7 +119,8 @@ export function TopHeader({
         <ThemeLanguageToggle />
 
         {/* Notification */}
-        <div className="relative">
+        {showNotifications && (
+          <div className="relative">
           <button
             type="button"
             onClick={handleToggleNotificationDropdown}
@@ -264,10 +267,11 @@ export function TopHeader({
               )}
             </div>
           )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {selectedNotification && (
+      {showNotifications && selectedNotification && (
         <NotificationDetailCard
           id={selectedNotification.id}
           title={selectedNotification.title}

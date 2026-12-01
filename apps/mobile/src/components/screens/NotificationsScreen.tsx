@@ -503,7 +503,12 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
 
   const renderItem = ({ item }: { item: NotificationViewItem }) => {
     const isBusy = busyItemId === item.id;
-    const localized = localizeNotificationContent(item.title, item.message, t);
+    const localized = localizeNotificationContent(
+      item.title,
+      item.message,
+      t,
+      item.category,
+    );
     return (
       <TouchableOpacity
         activeOpacity={0.8}

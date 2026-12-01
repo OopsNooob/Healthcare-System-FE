@@ -71,7 +71,10 @@ import {
   PushDevicesModal,
   SecuritySessionsModal,
 } from '@/components/modals';
-import { unregisterCurrentDevicePushToken } from '@/services/pushNotifications';
+import {
+  syncCurrentDevicePushToken,
+  unregisterCurrentDevicePushToken,
+} from '@/services/pushNotifications';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 type SubscriptionItem = FeTypes.PatientBillingReadSubscriptionsResponse['items'][number];
@@ -327,6 +330,7 @@ export default function PatientProfileScreen() {
   const handleLanguageChange = async (lang: 'en' | 'vi') => {
     await AsyncStorage.setItem('app_language', lang).catch(() => {});
     await i18n.changeLanguage(lang);
+    void syncCurrentDevicePushToken({ requestPermission: false, locale: lang });
   };
 
   const handleLogout = () => {

@@ -11,7 +11,7 @@ export type CampaignSelectableUser = {
   id: string;
   fullName: string;
   email: string;
-  role: "patient" | "doctor" | "admin";
+  role: "patient" | "doctor";
   accountStatus: string;
 };
 
@@ -162,17 +162,25 @@ export const notificationCampaignsService = {
       );
       for (const raw of normalized.items) {
         const id = String(raw._id ?? raw.id ?? "").trim();
-        const role = String(raw.role ?? "patient") as
-          | "patient"
-          | "doctor"
-          | "admin";
-        if (!id || role === "admin") continue;
+        const role = String(raw.role ?? "").toLowerCase();
+        const accountStatus = String(raw.accountStatus ?? "active").toLowerCase();
+        if (!id || accountStatus !== "active") continue;
+        if (role !== "patient" && role !== "doctor") continue;
+        if (role === "doctor") {
+          const doctorProfile = raw.doctorProfile as
+            | { verificationStatus?: unknown }
+            | undefined;
+          const verificationStatus = String(
+            doctorProfile?.verificationStatus ?? raw.verificationStatus ?? "",
+          ).toLowerCase();
+          if (verificationStatus !== "approved") continue;
+        }
         collected.set(id, {
           id,
           fullName: String(raw.fullName ?? raw.email ?? id),
           email: String(raw.email ?? ""),
           role,
-          accountStatus: String(raw.accountStatus ?? "active"),
+          accountStatus,
         });
       }
       totalPages = Math.max(1, normalized.totalPages);

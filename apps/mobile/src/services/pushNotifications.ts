@@ -16,6 +16,7 @@ import {
 import { PermissionsAndroid, Platform } from 'react-native';
 import { extractApiErrorContext } from '@healthcare/api-client';
 import { mobileApi, type FeTypes } from '@repo/shared-hooks';
+import i18n from '@/i18n';
 
 const PUSH_DEVICE_CACHE_KEY = 'push_device_registration_v1';
 
@@ -132,11 +133,22 @@ export async function requestPushNotificationPermission(): Promise<boolean> {
   }
 }
 
+async function resolveDeviceLocale(explicit?: 'vi' | 'en'): Promise<'vi' | 'en'> {
+  if (explicit === 'vi' || explicit === 'en') return explicit;
+  const saved = await AsyncStorage.getItem('app_language').catch(() => null);
+  const raw = (saved || i18n.language || 'vi').toLowerCase();
+  return raw.startsWith('en') ? 'en' : 'vi';
+}
+
 export async function syncCurrentDevicePushToken(opts?: {
   requestPermission?: boolean;
+  locale?: 'vi' | 'en';
 }): Promise<FeTypes.DeviceTokenResponse | null> {
   if (syncInFlight) {
-    return syncInFlight;
+    if (!opts?.locale) {
+      return syncInFlight;
+    }
+    await syncInFlight.catch(() => null);
   }
 
   const run = async (): Promise<FeTypes.DeviceTokenResponse | null> => {
@@ -159,10 +171,12 @@ export async function syncCurrentDevicePushToken(opts?: {
       }
 
       const platform: 'ios' | 'android' = Platform.OS === 'ios' ? 'ios' : 'android';
+      const locale = await resolveDeviceLocale(opts?.locale);
       const res = await mobileApi.notificationDevicesRegister({
         body: {
           token: fcmToken,
           platform,
+          locale,
         },
       });
 
@@ -255,7 +269,11 @@ function dispatchRemoteMessage(
   const rawType = typeof data.type === 'string' ? data.type : '';
   const callId = typeof data.callId === 'string' ? data.callId.trim() : '';
 
-  if (rawType === 'consultation_call_state.v1' && callId) {
+  if (
+    (rawType === 'consultation_call_state.v1' ||
+      rawType === 'consultation_call_invitation.v1') &&
+    callId
+  ) {
     emitPushEvent({
       kind: 'call_state',
       callId,

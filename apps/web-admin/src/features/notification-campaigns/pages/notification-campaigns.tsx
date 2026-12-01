@@ -354,9 +354,26 @@ export function NotificationCampaigns() {
 
                       <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">
                         {item.targetType === "all"
-                          ? t("notificationCampaigns.targetAll", "All")
+                          ? t(
+                              "notificationCampaigns.targetAll",
+                              "All active patients & approved doctors",
+                            )
                           : item.targetType === "segment"
-                            ? (item.targetFilter?.roles ?? []).join(", ")
+                            ? (item.targetFilter?.roles ?? [])
+                                .map((role) =>
+                                  role === "patient"
+                                    ? t(
+                                        "notificationCampaigns.rolePatient",
+                                        "Patients",
+                                      )
+                                    : role === "doctor"
+                                      ? t(
+                                          "notificationCampaigns.roleDoctor",
+                                          "Approved Doctors",
+                                        )
+                                      : role,
+                                )
+                                .join(", ")
                             : `${item.targetFilter?.userIds?.length ?? 0} ${t(
                                 "notificationCampaigns.usersUnit",
                                 "users",
@@ -377,12 +394,36 @@ export function NotificationCampaigns() {
                       </td>
 
                       <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                        {item.stats?.processed ?? 0} / {item.totalRecipients}
-                        {(item.stats?.failed ?? 0) > 0 && (
-                          <span className="ml-1.5 text-rose-600 dark:text-rose-400">
-                            ({item.stats.failed}{" "}
-                            {t("notificationCampaigns.failedUnit", "err")})
+                        {item.status === "draft" ||
+                        item.status === "scheduled" ? (
+                          <div>
+                            <span>
+                              0 /{" "}
+                              {typeof item.estimatedRecipients === "number"
+                                ? `~${item.estimatedRecipients}`
+                                : "—"}
+                            </span>
+                            {typeof item.estimatedRecipients === "number" && (
+                              <span className="ml-1 text-[11px] text-slate-400 dark:text-slate-500">
+                                ({t("notificationCampaigns.estimatedLabel", "est.")})
+                              </span>
+                            )}
+                          </div>
+                        ) : item.status === "cancelled" &&
+                          item.totalRecipients === 0 ? (
+                          <span className="text-slate-400 dark:text-slate-500">
+                            {t("notificationCampaigns.progressNotSent", "Not sent")}
                           </span>
+                        ) : (
+                          <>
+                            {item.stats?.processed ?? 0} / {item.totalRecipients}
+                            {(item.stats?.failed ?? 0) > 0 && (
+                              <span className="ml-1.5 text-rose-600 dark:text-rose-400">
+                                ({item.stats.failed}{" "}
+                                {t("notificationCampaigns.failedUnit", "err")})
+                              </span>
+                            )}
+                          </>
                         )}
                       </td>
 
