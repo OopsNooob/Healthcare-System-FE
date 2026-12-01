@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { RTCView } from 'react-native-webrtc';
@@ -28,7 +28,6 @@ import {
   FileText,
   LineChart,
   Lock,
-  MessageCircle,
   Mic,
   MicOff,
   Phone,
@@ -85,6 +84,7 @@ export default function DoctorVideoCallScreen() {
     consultationId?: string;
     id?: string;
     callId?: string;
+    launchId?: string;
     mode?: string;
     isCaller?: string;
   }>();
@@ -96,6 +96,13 @@ export default function DoctorVideoCallScreen() {
   const { isDark } = useThemeContext();
   const router = useSafeRouter();
   const token = useSharedAuthStore((s) => s.token);
+
+  const [isFocused, setIsFocused] = useState(false);
+  const [focusCycle, setFocusCycle] = useState(0);
+  const isFocusedRef = useRef(false);
+  isFocusedRef.current = isFocused;
+  const hasAutoClosedRef = useRef(false);
+  const endedToastShownRef = useRef(false);
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -127,6 +134,43 @@ export default function DoctorVideoCallScreen() {
   const [isEndingCall, setIsEndingCall] = useState(false);
   const [isCompleteModalVisible, setIsCompleteModalVisible] = useState(false);
 
+  useFocusEffect(
+    useCallback(() => {
+      isFocusedRef.current = true;
+      hasAutoClosedRef.current = false;
+      endedToastShownRef.current = false;
+      setIsFocused(true);
+      setIsLoaded(false);
+      setIsLoading(true);
+      setLoadError(null);
+      setMode('');
+      setSessionStatus('');
+      setRequestStatus('');
+      setQueueJoinedAt(null);
+      setCalledAt(null);
+      setIsNotesModalVisible(false);
+      setIsCompleteModalVisible(false);
+      setIsAiSummaryVisible(false);
+      setIsChartVisible(false);
+      setIsAlertsVisible(false);
+      setFocusCycle((c) => c + 1);
+
+      return () => {
+        isFocusedRef.current = false;
+        setIsFocused(false);
+        setIsLoaded(false);
+      };
+    }, []),
+  );
+
+  const exitToSafeScreen = useCallback(() => {
+    if (router.canDismiss()) {
+      router.dismiss();
+    } else {
+      router.replace('/(doctor)/consultations');
+    }
+  }, [router]);
+
   const loadCallContext = useCallback(async () => {
     if (!consultationId) {
       setLoadError(t('mobile.missing_consultation_id', 'Missing consultation identifier'));
@@ -138,6 +182,7 @@ export default function DoctorVideoCallScreen() {
       const consultRes = await mobileApi.consultationsFindOne({
         params: { id: consultationId },
       });
+      if (!isFocusedRef.current) return;
       const raw = (consultRes?.data ?? consultRes) as RawRecord;
       if (!raw || typeof raw !== 'object') {
         setLoadError(t('mobile.consultation_not_found', 'Consultation not found'));
@@ -153,6 +198,7 @@ export default function DoctorVideoCallScreen() {
         resolvedPatientId = rawPatient;
         try {
           const profRes = await mobileApi.usersFindProfile({ params: { id: rawPatient } });
+          if (!isFocusedRef.current) return;
           const prof = ((profRes as unknown as { data?: RawRecord })?.data ?? profRes) as RawRecord;
           const full =
             (typeof prof?.fullName === 'string' && prof.fullName.trim()) ||
@@ -182,6 +228,7 @@ export default function DoctorVideoCallScreen() {
         }
       }
 
+      if (!isFocusedRef.current) return;
       setPatientId(resolvedPatientId);
       setPatientName(resolvedName);
       setPatientAvatar(resolvedAvatar);
@@ -207,6 +254,8 @@ export default function DoctorVideoCallScreen() {
             .careAlertInbox({ query: { limit: 20, status: 'open' } })
             .catch(() => null),
         ]);
+
+        if (!isFocusedRef.current) return;
 
         if (metricsRes) {
           const items = normalizePaginatedList<RawRecord>(metricsRes).items;
@@ -239,6 +288,7 @@ export default function DoctorVideoCallScreen() {
         }
       }
     } catch (err) {
+      if (!isFocusedRef.current) return;
       setLoadError(extractApiErrorMessage(err));
     }
   }, [consultationId, t]);
@@ -255,25 +305,31 @@ export default function DoctorVideoCallScreen() {
   const call = useConsultationCall({
     consultationId,
     initialCallId: params.callId,
+    launchId: params.launchId,
     initialMode,
     role: 'doctor',
     isCallerParam,
-    enabled: Boolean(consultationId && isVideoAllowed && !loadError),
+    enabled: Boolean(isFocused && consultationId && isVideoAllowed && !loadError),
+    active: isFocused,
   });
 
+  const cancelCallRef = useRef(call.cancelOrEndCall);
+  cancelCallRef.current = call.cancelOrEndCall;
+
   useEffect(() => {
+    if (!isFocused) return;
     let active = true;
     setIsLoading(true);
     loadCallContext().finally(() => {
-      if (active) setIsLoading(false);
+      if (active && isFocusedRef.current) setIsLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [loadCallContext]);
+  }, [focusCycle, isFocused, loadCallContext]);
 
   useEffect(() => {
-    if (!consultationId) return;
+    if (!isFocused || !consultationId) return;
     if (token) {
       void connectConsultationsSocket(token);
     }
@@ -285,15 +341,33 @@ export default function DoctorVideoCallScreen() {
     }, 15000);
 
     const onConsultationChanged = (event: unknown) => {
+      if (!isFocusedRef.current || hasAutoClosedRef.current) return;
       if (!event || typeof event !== 'object') {
         void loadCallContext();
         return;
       }
       const e = event as RawRecord;
       const cid = String(e.consultationId ?? e._id ?? e.id ?? '');
-      if (!cid || cid === consultationId) {
-        void loadCallContext();
+      if (cid && cid !== consultationId) return;
+      const act = String(e.action ?? '');
+      const ses = String(e.sessionStatus ?? '');
+      const req = String(e.requestStatus ?? '');
+      if (
+        ['completed', 'cancelled', 'no_show', 'declined', 'expired'].includes(act) ||
+        ['completed', 'no_show'].includes(ses) ||
+        ['cancelled', 'declined', 'expired'].includes(req)
+      ) {
+        hasAutoClosedRef.current = true;
+        endedToastShownRef.current = true;
+        void cancelCallRef.current();
+        Toast.show({
+          type: 'info',
+          text1: t('mobile.consultation_ended', 'Consultation ended'),
+        });
+        router.dismissTo('/(doctor)/consultations');
+        return;
       }
+      void loadCallContext();
     };
 
     consultationsSocket.on(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationChanged);
@@ -303,7 +377,36 @@ export default function DoctorVideoCallScreen() {
       consultationsSocket.off(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationChanged);
       consultationsSocket.off(SOCKET_EVENTS.QUEUE_CALLED, onConsultationChanged);
     };
-  }, [access.isInConsultation, consultationId, isVideoAllowed, loadCallContext, token]);
+  }, [access.isInConsultation, consultationId, isFocused, isVideoAllowed, loadCallContext, router, t, token]);
+
+  useEffect(() => {
+    if (!isFocused || call.phase !== 'ended') return;
+    if (!endedToastShownRef.current) {
+      endedToastShownRef.current = true;
+      Toast.show({
+        type: 'info',
+        text1: call.endReason || t('mobile.call_ended', 'Call ended'),
+      });
+    }
+    if (isNotesModalVisible || isCompleteModalVisible || hasAutoClosedRef.current) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!hasAutoClosedRef.current && isFocusedRef.current) {
+        hasAutoClosedRef.current = true;
+        exitToSafeScreen();
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [
+    call.endReason,
+    call.phase,
+    exitToSafeScreen,
+    isCompleteModalVisible,
+    isFocused,
+    isNotesModalVisible,
+    t,
+  ]);
 
   const handleStartSession = useCallback(async () => {
     if (!consultationId || isStartingSession) return;
@@ -352,16 +455,21 @@ export default function DoctorVideoCallScreen() {
     } finally {
       setIsSavingNotes(false);
     }
-  }, [clinicalNotes, consultationId, isSavingNotes, sessionStatus, t]);
+  }, [clinicalNotes, consultationId, isSavingNotes, requestStatus, sessionStatus, t]);
 
   const handleLeaveCall = useCallback(async () => {
+    if (call.isBusyAction) return;
+    hasAutoClosedRef.current = true;
+    endedToastShownRef.current = true;
     await call.cancelOrEndCall();
-    router.back('/(doctor)/consultations');
-  }, [call, router]);
+    exitToSafeScreen();
+  }, [call, exitToSafeScreen]);
 
   const handleConfirmCompleteSession = useCallback(async () => {
     if (!consultationId || isEndingCall || sessionStatus !== 'in_consultation') return;
     setIsEndingCall(true);
+    hasAutoClosedRef.current = true;
+    endedToastShownRef.current = true;
     try {
       await call.cancelOrEndCall();
       await mobileApi.consultationsComplete({
@@ -373,8 +481,9 @@ export default function DoctorVideoCallScreen() {
         type: 'success',
         text1: t('mobile.consultation_completed', 'Consultation marked as completed'),
       });
-      router.back('/(doctor)/consultations');
+      router.dismissTo('/(doctor)/consultations');
     } catch (err) {
+      hasAutoClosedRef.current = false;
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
     } finally {
       setIsEndingCall(false);
@@ -384,25 +493,30 @@ export default function DoctorVideoCallScreen() {
   const canStart = isLoaded && access.canStart;
   const isClosed = access.isClosed;
   const lockedReasonMessage =
-    access.chatLockReason === 'pending'
+    access.callLockReason === 'waiting_start'
       ? t(
-          'mobile.chat_locked_pending_doctor',
-          'Accept this consultation request before messaging or video calling the patient.',
+          'mobile.call_locked_waiting_start_doctor',
+          'Start the consultation session before placing a video or audio call.',
         )
-      : access.chatLockReason === 'scheduled_not_checked_in'
+      : access.chatLockReason === 'pending'
         ? t(
-            'mobile.chat_locked_scheduled_not_checked_in_doctor',
-            'This scheduled appointment is confirmed, but the patient has not checked in yet. Chat and video unlock after check-in and calling the patient.',
+            'mobile.chat_locked_pending_doctor',
+            'Accept this consultation request before messaging or video calling the patient.',
           )
-        : access.chatLockReason === 'scheduled_waiting_call'
+        : access.chatLockReason === 'scheduled_not_checked_in'
           ? t(
-              'mobile.chat_locked_scheduled_waiting_call_doctor',
-              'The patient has checked into the waiting queue. Use Call Next in the queue to unlock chat and the video room.',
+              'mobile.chat_locked_scheduled_not_checked_in_doctor',
+              'This scheduled appointment is confirmed, but the patient has not checked in yet. Chat and video unlock after check-in and calling the patient.',
             )
-          : t(
-              'mobile.chat_locked_closed',
-              'This consultation has ended or was cancelled. History is read-only.',
-            );
+          : access.chatLockReason === 'scheduled_waiting_call'
+            ? t(
+                'mobile.chat_locked_scheduled_waiting_call_doctor',
+                'The patient has checked into the waiting queue. Use Call Next in the queue to unlock chat and the video room.',
+              )
+            : t(
+                'mobile.chat_locked_closed',
+                'This consultation has ended or was cancelled. History is read-only.',
+              );
 
   const showRemoteVideoStream =
     call.callMode === 'video' && call.hasRemoteVideo && Boolean(call.remoteStreamUrl);
@@ -458,7 +572,13 @@ export default function DoctorVideoCallScreen() {
       {/* Top Overlay */}
       <View style={tw('px-4 pt-2 pb-3 flex-row items-center justify-between')}>
         <TouchableOpacity
-          onPress={() => router.back('/(doctor)/consultations')}
+          onPress={() => {
+            if (isVideoAllowed && call.phase !== 'ended' && call.phase !== 'error' && call.phase !== 'idle') {
+              void handleLeaveCall();
+            } else {
+              exitToSafeScreen();
+            }
+          }}
           style={tw('p-2.5 rounded-full bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700')}
         >
           <ChevronDown size={20} color={twInstance.color('text-slate-800 dark:text-white')} />
@@ -552,13 +672,31 @@ export default function DoctorVideoCallScreen() {
           <Text style={tw('text-xs text-slate-600 dark:text-slate-300 mt-2 text-center leading-5')}>
             {lockedReasonMessage}
           </Text>
-          <TouchableOpacity
-            onPress={() => router.back('/(doctor)/consultations')}
-            style={tw('mt-6 px-5 py-2.5 rounded-xl bg-teal-600 flex-row items-center gap-2')}
-          >
-            <ArrowLeft size={16} color="#ffffff" />
-            <Text style={tw('text-sm font-bold text-white')}>{t('mobile.back', 'Back')}</Text>
-          </TouchableOpacity>
+          <View style={tw('mt-6 flex-row flex-wrap items-center justify-center gap-3')}>
+            {canStart && (
+              <TouchableOpacity
+                disabled={isStartingSession}
+                onPress={handleStartSession}
+                style={tw('px-5 py-2.5 rounded-xl bg-emerald-600 flex-row items-center gap-2')}
+              >
+                {isStartingSession ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Play size={16} color="#ffffff" />
+                )}
+                <Text style={tw('text-sm font-bold text-white')}>
+                  {t('mobile.start_consultation_now', 'Start Consultation Session')}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={exitToSafeScreen}
+              style={tw('px-5 py-2.5 rounded-xl bg-teal-600 flex-row items-center gap-2')}
+            >
+              <ArrowLeft size={16} color="#ffffff" />
+              <Text style={tw('text-sm font-bold text-white')}>{t('mobile.back', 'Back')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ) : (
         <View style={tw('flex-1 justify-between px-4 pb-4')}>
@@ -585,27 +723,29 @@ export default function DoctorVideoCallScreen() {
             {call.callMode === 'video' ? (
               <View
                 style={tw(
-                  'absolute top-3 right-3 w-24 h-32 rounded-2xl overflow-hidden border-2 border-white/25 bg-slate-800 items-center justify-center z-10 shadow-xl',
+                  'absolute top-3 right-3 w-24 h-32 bg-white/30 p-0.5 items-center justify-center z-10',
                 )}
               >
-                {showLocalPipStream ? (
-                  <RTCView
-                    streamURL={call.localStreamUrl ?? undefined}
-                    mirror
-                    objectFit="cover"
-                    zOrder={1}
-                    style={tw('w-full h-full')}
-                  />
-                ) : (
-                  <View style={tw('items-center px-1.5')}>
-                    <VideoOff size={18} color="#94a3b8" />
-                    <Text style={tw('text-[9px] text-slate-300 mt-1 text-center')}>
-                      {!call.isCaller && !call.isCalleeCameraConfirmed
-                        ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
-                        : t('mobile.camera_off', 'Camera off')}
-                    </Text>
-                  </View>
-                )}
+                <View style={tw('w-full h-full bg-slate-800 items-center justify-center')}>
+                  {showLocalPipStream ? (
+                    <RTCView
+                      streamURL={call.localStreamUrl ?? undefined}
+                      mirror
+                      objectFit="cover"
+                      zOrder={1}
+                      style={tw('w-full h-full')}
+                    />
+                  ) : (
+                    <View style={tw('items-center px-1.5')}>
+                      <VideoOff size={18} color="#94a3b8" />
+                      <Text style={tw('text-[9px] text-slate-300 mt-1 text-center')}>
+                        {!call.isCaller && !call.isCalleeCameraConfirmed
+                          ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
+                          : t('mobile.camera_off', 'Camera off')}
+                      </Text>
+                    </View>
+                  )}
+                </View>
               </View>
             ) : null}
 
@@ -704,18 +844,23 @@ export default function DoctorVideoCallScreen() {
               </TouchableOpacity>
             )}
 
-            {!call.isCaller && call.callMode === 'video' && !call.isCalleeCameraConfirmed && (
-              <TouchableOpacity
-                disabled={call.isBusyAction}
-                onPress={() => void call.toggleCamera()}
-                style={tw('mt-3 px-4 py-2 rounded-full bg-teal-600 flex-row items-center gap-1.5 z-10')}
-              >
-                <Video size={14} color="#ffffff" />
-                <Text style={tw('text-xs font-bold text-white')}>
-                  {t('mobile.call_enable_my_camera', 'Turn On My Camera')}
-                </Text>
-              </TouchableOpacity>
-            )}
+            {call.phase !== 'ended' &&
+              call.phase !== 'error' &&
+              call.phase !== 'idle' &&
+              !call.isCaller &&
+              call.callMode === 'video' &&
+              !call.isCalleeCameraConfirmed && (
+                <TouchableOpacity
+                  disabled={call.isBusyAction}
+                  onPress={() => void call.toggleCamera()}
+                  style={tw('mt-3 px-4 py-2 rounded-full bg-teal-600 flex-row items-center gap-1.5 z-10')}
+                >
+                  <Video size={14} color="#ffffff" />
+                  <Text style={tw('text-xs font-bold text-white')}>
+                    {t('mobile.call_enable_my_camera', 'Turn On My Camera')}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
             {/* Quick Clinical Tools Row */}
             <View style={tw('flex-row flex-wrap justify-center gap-2 mt-5 z-10')}>
@@ -774,67 +919,79 @@ export default function DoctorVideoCallScreen() {
           </View>
 
           {/* Bottom Controls */}
-          <View style={tw('mt-4 px-4 py-3.5 rounded-3xl bg-slate-900 border border-slate-800 flex-row items-center justify-around')}>
-            <TouchableOpacity
-              disabled={call.isBusyAction}
-              onPress={call.toggleMute}
-              style={tw(
-                `w-12 h-12 rounded-full items-center justify-center ${
-                  call.isMuted ? 'bg-red-600' : 'bg-slate-800'
-                }`,
-              )}
-            >
-              {call.isMuted ? <MicOff size={20} color="#ffffff" /> : <Mic size={20} color="#ffffff" />}
-            </TouchableOpacity>
-
-            {call.callMode === 'video' ? (
+          {call.phase === 'ended' ? (
+            <View style={tw('mt-4 px-4 py-3.5 rounded-3xl bg-slate-900 border border-slate-800 flex-row items-center justify-between')}>
+              <View style={tw('flex-row items-center gap-2')}>
+                <ActivityIndicator size="small" color="#94a3b8" />
+                <Text style={tw('text-xs font-semibold text-slate-300')}>
+                  {t('mobile.call_closing_screen', 'Closing call room...')}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={exitToSafeScreen}
+                style={tw('px-4 py-2 rounded-full bg-slate-800 border border-slate-700')}
+              >
+                <Text style={tw('text-xs font-bold text-white')}>
+                  {t('mobile.close_room', 'Close Room')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={tw('mt-4 px-4 py-3.5 rounded-3xl bg-slate-900 border border-slate-800 flex-row items-center justify-around')}>
               <TouchableOpacity
                 disabled={call.isBusyAction}
-                onPress={() => void call.toggleCamera()}
+                onPress={call.toggleMute}
                 style={tw(
                   `w-12 h-12 rounded-full items-center justify-center ${
-                    call.isCameraOn ? 'bg-slate-800' : 'bg-red-600'
+                    call.isMuted ? 'bg-red-600' : 'bg-slate-800'
                   }`,
                 )}
               >
-                {call.isCameraOn ? <Video size={20} color="#ffffff" /> : <VideoOff size={20} color="#ffffff" />}
+                {call.isMuted ? <MicOff size={20} color="#ffffff" /> : <Mic size={20} color="#ffffff" />}
               </TouchableOpacity>
-            ) : null}
 
-            {call.callMode === 'video' && call.isCameraOn ? (
+              {call.callMode === 'video' ? (
+                <TouchableOpacity
+                  disabled={call.isBusyAction}
+                  onPress={() => void call.toggleCamera()}
+                  style={tw(
+                    `w-12 h-12 rounded-full items-center justify-center ${
+                      call.isCameraOn ? 'bg-slate-800' : 'bg-red-600'
+                    }`,
+                  )}
+                >
+                  {call.isCameraOn ? <Video size={20} color="#ffffff" /> : <VideoOff size={20} color="#ffffff" />}
+                </TouchableOpacity>
+              ) : null}
+
+              {call.callMode === 'video' && call.isCameraOn ? (
+                <TouchableOpacity
+                  disabled={call.isBusyAction}
+                  onPress={call.switchCamera}
+                  style={tw('w-12 h-12 rounded-full bg-slate-800 items-center justify-center')}
+                >
+                  <SwitchCamera size={19} color="#ffffff" />
+                </TouchableOpacity>
+              ) : null}
+
               <TouchableOpacity
                 disabled={call.isBusyAction}
-                onPress={call.switchCamera}
-                style={tw('w-12 h-12 rounded-full bg-slate-800 items-center justify-center')}
+                onPress={() => void handleLeaveCall()}
+                style={tw('px-5 h-12 rounded-full bg-red-600 flex-row items-center justify-center gap-2')}
               >
-                <SwitchCamera size={19} color="#ffffff" />
+                {call.isBusyAction ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <PhoneOff size={18} color="#ffffff" />
+                )}
+                <Text style={tw('text-xs font-bold text-white')}>
+                  {call.phase === 'ringing'
+                    ? t('mobile.call_cancel_btn', 'Cancel')
+                    : t('mobile.leave_call', 'Leave Call')}
+                </Text>
               </TouchableOpacity>
-            ) : null}
-
-            <TouchableOpacity
-              onPress={() => router.push(`/(doctor)/chat/${consultationId}`)}
-              style={tw('w-12 h-12 rounded-full bg-slate-800 items-center justify-center')}
-            >
-              <MessageCircle size={20} color="#5eead4" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              disabled={call.isBusyAction}
-              onPress={() => void handleLeaveCall()}
-              style={tw('px-5 h-12 rounded-full bg-red-600 flex-row items-center justify-center gap-2')}
-            >
-              {call.isBusyAction ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <PhoneOff size={18} color="#ffffff" />
-              )}
-              <Text style={tw('text-xs font-bold text-white')}>
-                {call.phase === 'ringing'
-                  ? t('mobile.call_cancel_btn', 'Cancel')
-                  : t('mobile.leave_call', 'Leave Call')}
-              </Text>
-            </TouchableOpacity>
-          </View>
+            </View>
+          )}
         </View>
       )}
 
@@ -1012,3 +1169,4 @@ export default function DoctorVideoCallScreen() {
     </SafeAreaView>
   );
 }
+

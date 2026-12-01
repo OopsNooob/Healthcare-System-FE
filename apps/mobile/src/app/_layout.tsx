@@ -247,7 +247,9 @@ function RootNavigator() {
         }
 
         const targetPath =
-          user.role === 'doctor' ? '/(doctor)/incoming-call' : '/(patient)/incoming-call';
+          user.role === 'doctor'
+            ? '/call/doctor-incoming-call'
+            : '/call/patient-incoming-call';
         router.push({
           pathname: targetPath,
           params: {
@@ -371,6 +373,22 @@ function RootNavigator() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(patient)" options={{ headerShown: false }} />
         <Stack.Screen name="(doctor)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="call/patient-incoming-call"
+          options={{ headerShown: false, animation: 'fade' }}
+        />
+        <Stack.Screen
+          name="call/patient-video-call"
+          options={{ headerShown: false, animation: 'fade' }}
+        />
+        <Stack.Screen
+          name="call/doctor-incoming-call"
+          options={{ headerShown: false, animation: 'fade' }}
+        />
+        <Stack.Screen
+          name="call/doctor-video-call"
+          options={{ headerShown: false, animation: 'fade' }}
+        />
         <Stack.Screen name="+not-found" />
       </Stack>
       <SessionExpiredModal

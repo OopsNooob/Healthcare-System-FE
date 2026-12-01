@@ -33,6 +33,7 @@ export interface ConsultationAccess {
   canMarkNoShow: boolean;
   canReview: boolean;
   chatLockReason: ConsultationLockReason | null;
+  callLockReason: ConsultationLockReason | 'waiting_start' | null;
 }
 
 function parseTimestampMs(value?: string | Date | null): number | null {
@@ -74,7 +75,8 @@ export function evaluateConsultationAccess(
     isAccepted &&
     !isClosed &&
     (isInConsultation || isInterrupted || (isWaiting && (!isScheduled || isCalled)));
-  const canVideoCall = canChat;
+  const canVideoCall =
+    isAccepted && !isClosed && (isInConsultation || isInterrupted);
   const canStart = isAccepted && isWaiting && (!isScheduled || isCalled);
   const canComplete = isAccepted && isInConsultation;
 
@@ -105,6 +107,17 @@ export function evaluateConsultationAccess(
     chatLockReason = 'closed';
   }
 
+  let callLockReason: ConsultationLockReason | 'waiting_start' | null = null;
+  if (!canVideoCall) {
+    if (chatLockReason !== null) {
+      callLockReason = chatLockReason;
+    } else if (isAccepted && !isClosed && isWaiting) {
+      callLockReason = 'waiting_start';
+    } else {
+      callLockReason = 'closed';
+    }
+  }
+
   return {
     isScheduled,
     isPending,
@@ -124,6 +137,7 @@ export function evaluateConsultationAccess(
     canMarkNoShow,
     canReview,
     chatLockReason,
+    callLockReason,
   };
 }
 

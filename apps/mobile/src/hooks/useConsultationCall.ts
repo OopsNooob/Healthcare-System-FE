@@ -44,22 +44,37 @@ export function unwrapCallInvitationResponse(
   return inv as FeTypes.RtcCallInvitation;
 }
 
+const consumedLaunchIds = new Set<string>();
+
+function markLaunchConsumed(launchId?: string) {
+  if (!launchId) return;
+  consumedLaunchIds.add(launchId);
+  if (consumedLaunchIds.size > 50) {
+    const first = consumedLaunchIds.values().next().value;
+    if (first) consumedLaunchIds.delete(first);
+  }
+}
+
 export interface UseConsultationCallOptions {
   consultationId: string;
   initialCallId?: string;
+  launchId?: string;
   initialMode?: FeTypes.RtcCallMode;
   role: 'patient' | 'doctor';
   isCallerParam?: boolean;
   enabled: boolean;
+  active: boolean;
 }
 
 export function useConsultationCall({
   consultationId,
   initialCallId,
+  launchId,
   initialMode = 'video',
   role,
   isCallerParam,
   enabled,
+  active,
 }: UseConsultationCallOptions) {
   const { t } = useTranslation();
   const token = useSharedAuthStore((s) => s.token);
@@ -90,8 +105,13 @@ export function useConsultationCall({
 
   const sessionRef = useRef<RtcCallSessionController | null>(null);
   const mountedRef = useRef(true);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const launchIdRef = useRef(launchId);
+  launchIdRef.current = launchId;
   const bootAttemptedKeyRef = useRef<string>('');
   const joiningRef = useRef(false);
+  const ringExpiryCheckedIdRef = useRef<string>('');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -105,30 +125,6 @@ export function useConsultationCall({
     };
   }, []);
 
-  // Countdown while ringing
-  useEffect(() => {
-    if (phase !== 'ringing' || !invitation?.expiresAt) return;
-    const updateRemaining = () => {
-      const diff = Math.max(
-        0,
-        Math.ceil((new Date(invitation.expiresAt).getTime() - Date.now()) / 1000),
-      );
-      setRemainingRingSeconds(diff);
-    };
-    updateRemaining();
-    const timer = setInterval(updateRemaining, 1000);
-    return () => clearInterval(timer);
-  }, [invitation?.expiresAt, phase]);
-
-  // Call timer while connected
-  useEffect(() => {
-    if (phase !== 'connected') return;
-    const timer = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [phase]);
-
   const stopActiveSession = useCallback(async (emitEnd: boolean) => {
     const s = sessionRef.current;
     sessionRef.current = null;
@@ -138,12 +134,121 @@ export function useConsultationCall({
     }
   }, []);
 
+  // Reset hook state & tear down active WebRTC media whenever screen loses focus in <Tabs>
+  useEffect(() => {
+    if (active) return;
+    bootAttemptedKeyRef.current = '';
+    ringExpiryCheckedIdRef.current = '';
+    void stopActiveSession(false);
+    setPhase('idle');
+    setInvitation(null);
+    setCallMode(initialMode);
+    setIsCaller(typeof isCallerParam === 'boolean' ? isCallerParam : true);
+    setLocalStreamUrl(null);
+    setRemoteStreamUrl(null);
+    setHasLocalVideo(false);
+    setHasRemoteVideo(false);
+    setIsMuted(false);
+    setIsCameraOn(
+      initialMode === 'video' && (typeof isCallerParam === 'boolean' ? isCallerParam : true),
+    );
+    setIsCalleeCameraConfirmed(
+      typeof isCallerParam === 'boolean' ? isCallerParam : true,
+    );
+    setRemainingRingSeconds(30);
+    setElapsedSeconds(0);
+    setErrorMessage(null);
+    setEndReason(null);
+    setIsBusyAction(false);
+  }, [active, initialMode, isCallerParam, stopActiveSession]);
+
+  // Countdown while ringing & reconcile with backend if countdown reaches 0s
+  useEffect(() => {
+    if (!active || !enabled || phase !== 'ringing' || !invitation?.expiresAt) return;
+    const expiresAtMs = new Date(invitation.expiresAt).getTime();
+    const invId = invitation.id;
+
+    const checkExpired = async () => {
+      if (!consultationId || !invId) return;
+      if (ringExpiryCheckedIdRef.current === invId) return;
+      ringExpiryCheckedIdRef.current = invId;
+      try {
+        const res = await mobileApi.callInvitationsGet({
+          params: { id: consultationId, callId: invId },
+        });
+        const latest = unwrapCallInvitationResponse(res);
+        if (!mountedRef.current || !activeRef.current) return;
+        if (latest && latest.status === 'ringing') {
+          setInvitation(latest);
+          setTimeout(() => {
+            if (ringExpiryCheckedIdRef.current === invId) {
+              ringExpiryCheckedIdRef.current = '';
+            }
+          }, 1500);
+          return;
+        }
+        void stopActiveSession(false);
+        markLaunchConsumed(launchIdRef.current);
+        if (latest) setInvitation(latest);
+        setEndReason(
+          t(
+            latest ? `mobile.call_status_${latest.status}` : 'mobile.call_status_expired',
+            { defaultValue: 'Call invitation expired.' },
+          ),
+        );
+        setPhase('ended');
+      } catch {
+        if (!mountedRef.current || !activeRef.current) return;
+        if (Date.now() >= expiresAtMs + 1500) {
+          void stopActiveSession(false);
+          markLaunchConsumed(launchIdRef.current);
+          setEndReason(t('mobile.call_status_expired', 'Call invitation expired.'));
+          setPhase('ended');
+        }
+      }
+    };
+
+    const updateRemaining = () => {
+      const diff = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+      setRemainingRingSeconds(diff);
+      if (diff === 0) {
+        void checkExpired();
+      }
+    };
+    updateRemaining();
+    const timer = setInterval(updateRemaining, 1000);
+    return () => clearInterval(timer);
+  }, [
+    active,
+    consultationId,
+    enabled,
+    invitation?.expiresAt,
+    invitation?.id,
+    phase,
+    stopActiveSession,
+    t,
+  ]);
+
+  // Call timer while connected
+  useEffect(() => {
+    if (!active || phase !== 'connected') return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [active, phase]);
+
   const startWebRtcMedia = useCallback(
     async (resolvedMode: FeTypes.RtcCallMode, resolvedIsCaller: boolean) => {
-      if (!consultationId || joiningRef.current || !mountedRef.current) return;
+      if (!consultationId || joiningRef.current || !mountedRef.current || !activeRef.current) return;
       joiningRef.current = true;
 
       await stopActiveSession(false);
+
+      if (!mountedRef.current || !activeRef.current) {
+        joiningRef.current = false;
+        return;
+      }
 
       const shouldStartCamera = resolvedMode === 'video' && resolvedIsCaller;
       setCallMode(resolvedMode);
@@ -166,6 +271,11 @@ export function useConsultationCall({
         // Primary ICE servers come from call.v1.join ack
       }
 
+      if (!mountedRef.current || !activeRef.current) {
+        joiningRef.current = false;
+        return;
+      }
+
       const controller = createRtcCallSession({
         consultationId,
         token: token ?? undefined,
@@ -175,31 +285,32 @@ export function useConsultationCall({
         fallbackIceServers: fallbackIce,
         callbacks: {
           onStateChange: (nextState) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             setPhase(nextState);
           },
           onLocalStream: (url, hasVid) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             setLocalStreamUrl(url);
             setHasLocalVideo(hasVid);
             setIsCameraOn(hasVid);
           },
           onRemoteStream: (url, hasVid) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             setRemoteStreamUrl(url);
             setHasRemoteVideo(hasVid);
           },
           onPeerLeft: () => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             Toast.show({
               type: 'info',
               text1: t('mobile.call_peer_left', 'The other participant temporarily left the call'),
             });
           },
           onRemoteEnd: (reason) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             sessionRef.current = null;
             joiningRef.current = false;
+            markLaunchConsumed(launchIdRef.current);
             setEndReason(
               reason === 'session_revoked'
                 ? t('mobile.call_ended_session_revoked', 'Call ended because the session expired')
@@ -208,7 +319,7 @@ export function useConsultationCall({
             setPhase('ended');
           },
           onError: (msg) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || !activeRef.current) return;
             setErrorMessage(msg);
             setPhase('error');
           },
@@ -219,8 +330,15 @@ export function useConsultationCall({
 
       try {
         await controller.start();
+        if (!mountedRef.current || !activeRef.current) {
+          if (sessionRef.current === controller) {
+            sessionRef.current = null;
+          }
+          void controller.end(false);
+          return;
+        }
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !activeRef.current) return;
         const msg = extractApiErrorMessage(err, 'mobile.call_join_failed');
         setErrorMessage(msg);
         setPhase('error');
@@ -244,18 +362,33 @@ export function useConsultationCall({
 
   const bootstrapCall = useCallback(
     async (forceRetry = false) => {
-      if (!enabled || !consultationId) return;
-      const bootKey = `${consultationId}:${initialCallId ?? 'auto'}:${role}`;
+      if (!active || !enabled || !consultationId) return;
+      const bootKey = `${consultationId}:${initialCallId ?? 'auto'}:${launchId ?? 'none'}:${role}`;
       if (!forceRetry && bootAttemptedKeyRef.current === bootKey) return;
       bootAttemptedKeyRef.current = bootKey;
 
+      ringExpiryCheckedIdRef.current = '';
+      setElapsedSeconds(0);
+      setRemainingRingSeconds(30);
+      setCallMode(initialMode);
+      setIsCaller(typeof isCallerParam === 'boolean' ? isCallerParam : true);
+      setInvitation(null);
       setErrorMessage(null);
       setEndReason(null);
+
+      if (launchId && consumedLaunchIds.has(launchId)) {
+        setEndReason(t('mobile.call_status_ended', 'Call has ended.'));
+        setPhase('ended');
+        return;
+      }
+
       setPhase('creating');
 
       if (token && !consultationsSocket.connected) {
         await connectConsultationsSocket(token).catch(() => {});
       }
+
+      if (!mountedRef.current || !activeRef.current) return;
 
       try {
         let inv: FeTypes.RtcCallInvitation | null = null;
@@ -269,14 +402,14 @@ export function useConsultationCall({
           inv = unwrapCallInvitationResponse(getRes);
         }
 
-        if (!inv) {
+        if (!inv && !initialCallId) {
           const activeRes = await mobileApi
             .callInvitationsGetActive({ params: { id: consultationId } })
             .catch(() => null);
           inv = unwrapCallInvitationResponse(activeRes);
         }
 
-        if (!inv && (isCallerParam ?? true)) {
+        if (!inv && !initialCallId && (isCallerParam ?? true)) {
           const createdRes = await mobileApi.callInvitationsCreate({
             params: { id: consultationId },
             headers: { 'Idempotency-Key': generateIdempotencyKey('call-invite') },
@@ -285,10 +418,10 @@ export function useConsultationCall({
           inv = unwrapCallInvitationResponse(createdRes);
         }
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !activeRef.current) return;
 
         if (!inv) {
-          // No active invitation and screen opened directly as callee or missing call
+          // No active invitation and screen opened directly as callee or stale callId
           setErrorMessage(t('mobile.call_not_active', 'No active call invitation found.'));
           setPhase('error');
           return;
@@ -307,6 +440,7 @@ export function useConsultationCall({
         } else if (inv.status === 'ringing') {
           setPhase('ringing');
         } else {
+          markLaunchConsumed(launchId);
           setEndReason(
             t(`mobile.call_status_${inv.status}`, {
               defaultValue: 'Call invitation is no longer active.',
@@ -315,7 +449,7 @@ export function useConsultationCall({
           setPhase('ended');
         }
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !activeRef.current) return;
         const ctx = extractApiErrorContext(err);
         if (ctx.code === 'CALL_INVITATIONS_DISABLED') {
           // Fallback to RTC-01 direct call join if RTC-02 is disabled on backend
@@ -327,12 +461,14 @@ export function useConsultationCall({
       }
     },
     [
+      active,
       consultationId,
       currentUserId,
       enabled,
       initialCallId,
       initialMode,
       isCallerParam,
+      launchId,
       role,
       startWebRtcMedia,
       t,
@@ -341,16 +477,16 @@ export function useConsultationCall({
   );
 
   useEffect(() => {
-    if (!enabled || !consultationId) return;
+    if (!active || !enabled || !consultationId) return;
     void bootstrapCall(false);
-  }, [bootstrapCall, consultationId, enabled]);
+  }, [active, bootstrapCall, consultationId, enabled]);
 
   // Listen to RTC-02 invitation state transitions on /consultations socket
   useEffect(() => {
-    if (!enabled || !consultationId) return;
+    if (!active || !enabled || !consultationId) return;
 
     const handleInvitationChanged = (evt: FeTypes.RtcCallInvitationChanged) => {
-      if (!evt || evt.consultationId !== consultationId) return;
+      if (!activeRef.current || !evt || evt.consultationId !== consultationId) return;
       if (invitation?.id && evt.callId !== invitation.id) return;
 
       setInvitation((prev) =>
@@ -374,6 +510,7 @@ export function useConsultationCall({
         evt.status === 'ended'
       ) {
         void stopActiveSession(false);
+        markLaunchConsumed(launchIdRef.current);
         setEndReason(
           t(`mobile.call_status_${evt.status}`, {
             defaultValue: 'Call has ended.',
@@ -393,6 +530,7 @@ export function useConsultationCall({
       sock.off(SOCKET_EVENTS.CALL_INVITATION_CHANGED, handleInvitationChanged);
     };
   }, [
+    active,
     callMode,
     consultationId,
     currentUserId,
@@ -455,15 +593,21 @@ export function useConsultationCall({
     setIsBusyAction(true);
     try {
       const wasJoined = Boolean(sessionRef.current?.isJoined());
-      if (phase === 'ringing' && invitation?.id) {
+      const socketConnected = consultationsSocket.connected;
+      const currentInv = invitation;
+      if (phase === 'ringing' && currentInv?.id && consultationId) {
         await mobileApi
           .callInvitationsAct({
-            params: { id: consultationId, callId: invitation.id },
+            params: { id: consultationId, callId: currentInv.id },
             body: { action: isCaller ? 'cancel' : 'reject' },
           })
           .catch((err) => {
             const ctx = extractApiErrorContext(err);
-            if (ctx.code !== 'CALL_STATE_CHANGED') {
+            if (
+              ctx.code !== 'CALL_STATE_CHANGED' &&
+              ctx.code !== 'CALL_INVITATION_EXPIRED' &&
+              ctx.code !== 'CALL_NOT_FOUND'
+            ) {
               throw err;
             }
           });
@@ -471,15 +615,28 @@ export function useConsultationCall({
       } else {
         // call.v1.end on backend already ends any linked RTC-02 invitation when callId is active
         await stopActiveSession(true);
-        if (!wasJoined && invitation?.id && invitation.status === 'accepted') {
+        if (
+          (!wasJoined || !socketConnected) &&
+          currentInv?.id &&
+          consultationId &&
+          (currentInv.status === 'accepted' || currentInv.status === 'ringing')
+        ) {
           await mobileApi
             .callInvitationsAct({
-              params: { id: consultationId, callId: invitation.id },
-              body: { action: 'end' },
+              params: { id: consultationId, callId: currentInv.id },
+              body: {
+                action:
+                  currentInv.status === 'accepted'
+                    ? 'end'
+                    : isCaller
+                      ? 'cancel'
+                      : 'reject',
+              },
             })
             .catch(() => {});
         }
       }
+      markLaunchConsumed(launchIdRef.current);
       setPhase('ended');
     } catch (err) {
       Toast.show({

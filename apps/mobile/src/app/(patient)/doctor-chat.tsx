@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ChevronLeft,
   Download,
@@ -350,10 +350,21 @@ export default function PatientDoctorChatScreen() {
 
   const loadInitialChatRef = useRef(loadInitialChat);
   loadInitialChatRef.current = loadInitialChat;
+  const didMountFocusRef = useRef(false);
 
   useEffect(() => {
     void loadInitialChat(false);
   }, [loadInitialChat]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void loadInitialChatRef.current(true);
+    }, []),
+  );
 
   useEffect(() => {
     if (!consultationId) return;
@@ -746,7 +757,7 @@ export default function PatientDoctorChatScreen() {
               <TouchableOpacity
                 onPress={() =>
                   router.push(
-                    `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1`,
+                    `/call/patient-video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1&launchId=${Date.now()}`,
                   )
                 }
                 style={tw(
@@ -758,7 +769,7 @@ export default function PatientDoctorChatScreen() {
               <TouchableOpacity
                 onPress={() =>
                   router.push(
-                    `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=audio&isCaller=1`,
+                    `/call/patient-video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=audio&isCaller=1&launchId=${Date.now()}`,
                   )
                 }
                 style={tw(
@@ -809,7 +820,7 @@ export default function PatientDoctorChatScreen() {
           <TouchableOpacity
             onPress={() =>
               router.push(
-                `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1`,
+                `/call/patient-video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1&launchId=${Date.now()}`,
               )
             }
             style={tw('bg-emerald-600 px-3 py-1.5 rounded-full flex-row items-center gap-1')}

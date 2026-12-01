@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { extractApiErrorContext } from '@healthcare/api-client';
@@ -75,31 +75,86 @@ export default function DoctorIncomingCallScreen() {
   );
   const [requestStatus, setRequestStatus] = useState('accepted');
   const [isBusy, setIsBusy] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [focusCycle, setFocusCycle] = useState(0);
 
+  const isFocusedRef = useRef(false);
+  isFocusedRef.current = isFocused;
   const dismissedRef = useRef(false);
+  const reconcilingExpiryRef = useRef(false);
 
-  const dismissBack = useCallback(() => {
+  const dismissCallScreen = useCallback(() => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
-    router.back('/(doctor)');
+    setIsBusy(false);
+    if (router.canDismiss()) {
+      router.dismiss();
+    } else {
+      router.replace('/(doctor)/consultations');
+    }
   }, [router]);
 
+  useFocusEffect(
+    useCallback(() => {
+      isFocusedRef.current = true;
+      dismissedRef.current = false;
+      reconcilingExpiryRef.current = false;
+      setIsBusy(false);
+      setIsFocused(true);
+      setFocusCycle((c) => c + 1);
+
+      return () => {
+        isFocusedRef.current = false;
+        reconcilingExpiryRef.current = false;
+        setIsFocused(false);
+        setIsBusy(false);
+        setExpiresAt(null);
+        setRemainingSeconds(30);
+      };
+    }, []),
+  );
+
   useEffect(() => {
+    if (!isFocused) return;
     let active = true;
+
+    const nextConsultationId = String(params.consultationId ?? params.id ?? '');
+    const nextCallId = String(params.callId ?? '');
+    const nextMode: FeTypes.RtcCallMode = params.mode === 'audio' ? 'audio' : 'video';
+
+    setConsultationId(nextConsultationId);
+    setCallId(nextCallId);
+    setCallMode(nextMode);
+    setExpiresAt(null);
+    setRemainingSeconds(30);
+    setPatientName(params.callerName || t('mobile.patient_fallback', 'Patient'));
+    setPatientAvatar(undefined);
+    setSubtitle(params.reason || t('mobile.incoming_consultation_request', 'Incoming consultation call'));
+    setRequestStatus('accepted');
+    reconcilingExpiryRef.current = false;
+
+    if (!nextCallId && !nextConsultationId) {
+      setIsLoading(false);
+      dismissCallScreen();
+      return;
+    }
+
+    setIsLoading(true);
+
     const hydrate = async () => {
       try {
         let inv: FeTypes.RtcCallInvitation | null = null;
-        let activeConsultationId = String(params.consultationId ?? params.id ?? '');
+        let activeConsultationId = nextConsultationId;
 
-        if (params.callId && (params.fromPush === '1' || !activeConsultationId)) {
+        if (nextCallId && (params.fromPush === '1' || !activeConsultationId)) {
           const res = await mobileApi
-            .callInvitationsGetFromPush({ params: { callId: params.callId } })
+            .callInvitationsGetFromPush({ params: { callId: nextCallId } })
             .catch(() => null);
           inv = unwrapCallInvitationResponse(res);
-        } else if (params.callId && activeConsultationId) {
+        } else if (nextCallId && activeConsultationId) {
           const res = await mobileApi
             .callInvitationsGet({
-              params: { id: activeConsultationId, callId: params.callId },
+              params: { id: activeConsultationId, callId: nextCallId },
             })
             .catch(() => null);
           inv = unwrapCallInvitationResponse(res);
@@ -110,7 +165,7 @@ export default function DoctorIncomingCallScreen() {
           inv = unwrapCallInvitationResponse(res);
         }
 
-        if (!active) return;
+        if (!active || !isFocusedRef.current) return;
 
         if (inv) {
           setCallId(inv.id);
@@ -127,12 +182,20 @@ export default function DoctorIncomingCallScreen() {
                 defaultValue: 'Call invitation is no longer ringing.',
               }),
             });
-            dismissBack();
+            dismissCallScreen();
             return;
           }
+        } else if (nextCallId) {
+          Toast.show({
+            type: 'info',
+            text1: t('mobile.call_status_ended', 'Call has ended.'),
+          });
+          dismissCallScreen();
+          return;
         }
 
         if (!activeConsultationId) {
+          dismissCallScreen();
           return;
         }
 
@@ -140,9 +203,18 @@ export default function DoctorIncomingCallScreen() {
           params: { id: activeConsultationId },
         });
         const raw = (res?.data ?? res) as RawRecord;
-        if (!active || !raw || typeof raw !== 'object') return;
+        if (!active || !isFocusedRef.current || !raw || typeof raw !== 'object') return;
 
-        setRequestStatus(String(raw.requestStatus ?? 'accepted'));
+        const nextReqStatus = String(raw.requestStatus ?? 'accepted');
+        setRequestStatus(nextReqStatus);
+        if (!inv && nextReqStatus !== 'pending') {
+          Toast.show({
+            type: 'info',
+            text1: t('mobile.call_status_ended', 'Call has ended.'),
+          });
+          dismissCallScreen();
+          return;
+        }
         if (typeof raw.reason === 'string' && raw.reason.trim()) {
           setSubtitle(raw.reason.trim());
         }
@@ -153,7 +225,7 @@ export default function DoctorIncomingCallScreen() {
             .usersFindProfile({ params: { id: rawPatient } })
             .catch(() => mobileApi.usersFindOne({ params: { id: rawPatient } }));
           const prof = ((profRes as unknown as { data?: RawRecord })?.data ?? profRes) as RawRecord;
-          if (!active) return;
+          if (!active || !isFocusedRef.current) return;
           const full =
             (typeof prof?.fullName === 'string' && prof.fullName.trim()) ||
             [prof?.firstName, prof?.lastName]
@@ -178,7 +250,10 @@ export default function DoctorIncomingCallScreen() {
           }
         }
       } catch {
-        // Keep query params if detail fetch fails
+        if (!active || !isFocusedRef.current) return;
+        if (nextCallId) {
+          dismissCallScreen();
+        }
       } finally {
         if (active) setIsLoading(false);
       }
@@ -187,25 +262,107 @@ export default function DoctorIncomingCallScreen() {
     return () => {
       active = false;
     };
-  }, [params.callId, params.consultationId, params.fromPush, params.id]);
+  }, [
+    dismissCallScreen,
+    focusCycle,
+    isFocused,
+    params.callId,
+    params.callerName,
+    params.consultationId,
+    params.fromPush,
+    params.id,
+    params.mode,
+    params.reason,
+    t,
+  ]);
 
   useEffect(() => {
-    if (!expiresAt) return;
+    if (!isFocused || !expiresAt) return;
+    let active = true;
+    const expiresAtMs = new Date(expiresAt).getTime();
+
+    const reconcileOnExpiry = async () => {
+      if (reconcilingExpiryRef.current) return;
+      reconcilingExpiryRef.current = true;
+      try {
+        let latest: FeTypes.RtcCallInvitation | null = null;
+        if (callId && (params.fromPush === '1' || !consultationId)) {
+          const res = await mobileApi
+            .callInvitationsGetFromPush({ params: { callId } })
+            .catch(() => null);
+          latest = unwrapCallInvitationResponse(res);
+        } else if (callId && consultationId) {
+          const res = await mobileApi
+            .callInvitationsGet({ params: { id: consultationId, callId } })
+            .catch(() => null);
+          latest = unwrapCallInvitationResponse(res);
+        } else if (consultationId) {
+          const res = await mobileApi
+            .callInvitationsGetActive({ params: { id: consultationId } })
+            .catch(() => null);
+          latest = unwrapCallInvitationResponse(res);
+        }
+
+        if (!active || !isFocusedRef.current || dismissedRef.current) return;
+
+        if (latest && latest.status === 'ringing') {
+          setExpiresAt(latest.expiresAt);
+          setTimeout(() => {
+            reconcilingExpiryRef.current = false;
+          }, 1500);
+          return;
+        }
+
+        Toast.show({
+          type: 'info',
+          text1: t(
+            latest ? `mobile.call_status_${latest.status}` : 'mobile.call_status_expired',
+            { defaultValue: 'Call invitation expired.' },
+          ),
+        });
+        dismissCallScreen();
+      } catch {
+        if (!active || !isFocusedRef.current || dismissedRef.current) return;
+        if (Date.now() >= expiresAtMs) {
+          Toast.show({
+            type: 'info',
+            text1: t('mobile.call_status_expired', 'Call invitation expired.'),
+          });
+          dismissCallScreen();
+        }
+      }
+    };
+
     const updateCountdown = () => {
-      const diff = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 1000));
+      const diff = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
       setRemainingSeconds(diff);
+      if (diff === 0) {
+        void reconcileOnExpiry();
+      }
     };
     updateCountdown();
     const timer = setInterval(updateCountdown, 1000);
-    return () => clearInterval(timer);
-  }, [expiresAt]);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [
+    callId,
+    consultationId,
+    dismissCallScreen,
+    expiresAt,
+    isFocused,
+    params.fromPush,
+    t,
+  ]);
 
   useEffect(() => {
+    if (!isFocused) return;
     if (token && !consultationsSocket.connected) {
       void connectConsultationsSocket(token).catch(() => {});
     }
     const handleChanged = (evt: FeTypes.RtcCallInvitationChanged) => {
-      if (!evt) return;
+      if (!isFocusedRef.current || dismissedRef.current || !evt) return;
       if (callId && evt.callId !== callId) return;
       if (consultationId && evt.consultationId !== consultationId) return;
       if (
@@ -221,7 +378,7 @@ export default function DoctorIncomingCallScreen() {
             defaultValue: 'Call invitation state changed.',
           }),
         });
-        dismissBack();
+        dismissCallScreen();
       }
     };
 
@@ -233,7 +390,7 @@ export default function DoctorIncomingCallScreen() {
     return () => {
       sock.off(SOCKET_EVENTS.CALL_INVITATION_CHANGED, handleChanged);
     };
-  }, [callId, consultationId, dismissBack, t, token]);
+  }, [callId, consultationId, dismissCallScreen, isFocused, t, token]);
 
   const handleDecline = useCallback(async () => {
     if (isBusy) return;
@@ -247,7 +404,11 @@ export default function DoctorIncomingCallScreen() {
           })
           .catch((err) => {
             const ctx = extractApiErrorContext(err);
-            if (ctx.code !== 'CALL_STATE_CHANGED' && ctx.code !== 'CALL_INVITATION_EXPIRED') {
+            if (
+              ctx.code !== 'CALL_STATE_CHANGED' &&
+              ctx.code !== 'CALL_INVITATION_EXPIRED' &&
+              ctx.code !== 'CALL_NOT_FOUND'
+            ) {
               throw err;
             }
           });
@@ -257,18 +418,17 @@ export default function DoctorIncomingCallScreen() {
           body: {},
         });
       }
-      dismissBack();
+      dismissCallScreen();
     } catch (err) {
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
       setIsBusy(false);
     }
-  }, [callId, consultationId, dismissBack, isBusy, requestStatus]);
+  }, [callId, consultationId, dismissCallScreen, isBusy, requestStatus]);
 
   const handleAccept = useCallback(async () => {
-    if (isBusy) return;
+    if (isBusy || isLoading) return;
     if (!consultationId) {
-      dismissedRef.current = true;
-      router.replace('/(doctor)/consultations');
+      dismissCallScreen();
       return;
     }
     setIsBusy(true);
@@ -286,8 +446,9 @@ export default function DoctorIncomingCallScreen() {
       }
 
       dismissedRef.current = true;
+      setIsBusy(false);
       router.replace({
-        pathname: '/(doctor)/video-call',
+        pathname: '/call/doctor-video-call',
         params: {
           consultationId,
           ...(callId ? { callId } : {}),
@@ -297,15 +458,25 @@ export default function DoctorIncomingCallScreen() {
       });
     } catch (err) {
       const ctx = extractApiErrorContext(err);
-      if (ctx.code === 'CALL_ALREADY_ACCEPTED' || ctx.code === 'CALL_INVITATION_EXPIRED') {
+      if (
+        [
+          'CALL_ALREADY_ACCEPTED',
+          'CALL_INVITATION_EXPIRED',
+          'CALL_STATE_CHANGED',
+          'CALL_NOT_FOUND',
+          'CALL_ACTION_NOT_ALLOWED',
+          'CALL_NOT_AUTHORIZED',
+        ].includes(ctx.code ?? '') ||
+        [403, 404, 409].includes(ctx.status ?? 0)
+      ) {
         Toast.show({ type: 'info', text1: extractApiErrorMessage(err) });
-        dismissBack();
+        dismissCallScreen();
         return;
       }
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
       setIsBusy(false);
     }
-  }, [callId, callMode, consultationId, dismissBack, isBusy, requestStatus, router]);
+  }, [callId, callMode, consultationId, dismissCallScreen, isBusy, isLoading, requestStatus, router]);
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950 justify-between px-6 py-10')}>
@@ -371,7 +542,11 @@ export default function DoctorIncomingCallScreen() {
         {Boolean(consultationId) && (
           <TouchableOpacity
             disabled={isBusy}
-            onPress={() => router.replace(`/(doctor)/chat/${consultationId}`)}
+            onPress={() => {
+              dismissedRef.current = true;
+              setIsBusy(false);
+              router.dismissTo(`/(doctor)/chat/${consultationId}`);
+            }}
             style={tw(
               'self-center flex-row items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mb-8',
             )}
@@ -389,8 +564,20 @@ export default function DoctorIncomingCallScreen() {
             onPress={() => void handleDecline()}
             style={tw(`items-center gap-2.5 ${isBusy ? 'opacity-50' : ''}`)}
           >
-            <View style={tw('w-16 h-16 rounded-full bg-red-600 items-center justify-center shadow-lg')}>
-              <PhoneOff size={26} color="#ffffff" />
+            <View
+              style={[
+                tw('w-[72px] h-[72px] bg-red-500/15 dark:bg-red-500/20 items-center justify-center'),
+                { borderRadius: 36 },
+              ]}
+            >
+              <View
+                style={[
+                  tw('w-16 h-16 bg-red-600 items-center justify-center'),
+                  { borderRadius: 32 },
+                ]}
+              >
+                <PhoneOff size={26} color="#ffffff" />
+              </View>
             </View>
             <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-300')}>
               {t('mobile.decline', 'Decline')}
@@ -402,14 +589,26 @@ export default function DoctorIncomingCallScreen() {
             onPress={() => void handleAccept()}
             style={tw(`items-center gap-2.5 ${isBusy || isLoading ? 'opacity-50' : ''}`)}
           >
-            <View style={tw('w-16 h-16 rounded-full bg-emerald-600 items-center justify-center shadow-lg')}>
-              {isBusy ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : callMode === 'audio' ? (
-                <Phone size={25} color="#ffffff" />
-              ) : (
-                <Video size={26} color="#ffffff" />
-              )}
+            <View
+              style={[
+                tw('w-[72px] h-[72px] bg-emerald-500/15 dark:bg-emerald-500/20 items-center justify-center'),
+                { borderRadius: 36 },
+              ]}
+            >
+              <View
+                style={[
+                  tw('w-16 h-16 bg-emerald-600 items-center justify-center'),
+                  { borderRadius: 32 },
+                ]}
+              >
+                {isBusy ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : callMode === 'audio' ? (
+                  <Phone size={25} color="#ffffff" />
+                ) : (
+                  <Video size={26} color="#ffffff" />
+                )}
+              </View>
             </View>
             <Text style={tw('text-xs font-bold text-slate-800 dark:text-slate-200')}>
               {t('mobile.accept_video', 'Accept Call')}
@@ -420,3 +619,4 @@ export default function DoctorIncomingCallScreen() {
     </SafeAreaView>
   );
 }
+

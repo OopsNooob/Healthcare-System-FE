@@ -164,6 +164,7 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
   let remoteDescriptionSet = false;
   let isMutedState = false;
   let hasCameraState = false;
+  let videoSendNegotiated = false;
   let pendingIceCandidates: Array<FeTypes.RealtimeCallIceCandidatePayload> = [];
 
   const cleanupResources = () => {
@@ -298,6 +299,25 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     }
   };
 
+  const renegotiate = async () => {
+    if (disposed || !pc || !joined || pc.signalingState !== 'stable') return;
+    try {
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: mode === 'video',
+      });
+      const sdp = typeof offer?.sdp === 'string' ? offer.sdp : '';
+      if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
+      await pc.setLocalDescription(new RTCSessionDescription({ type: 'offer', sdp }));
+      await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_OFFER, {
+        consultationId,
+        description: { type: 'offer', sdp },
+      });
+    } catch {
+      // Renegotiation is best-effort; the existing media session stays alive
+    }
+  };
+
   const handleOfferSignal = async (payload?: Record<string, unknown>) => {
     if (disposed || !pc) return;
     const desc = payload?.description as { type?: unknown; sdp?: unknown } | undefined;
@@ -305,7 +325,7 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
 
     try {
-      callbacks.onStateChange('connecting');
+      if (!remoteDescriptionSet) callbacks.onStateChange('connecting');
       await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }));
       remoteDescriptionSet = true;
       await flushPendingRemoteIce();
@@ -458,6 +478,7 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     }
 
     localStream = stream;
+    videoSendNegotiated = useVideoAtStart;
     emitLocalStreamSnapshot();
 
     (consultationsSocket as unknown as RawSocketLike).on(SOCKET_EVENTS.CALL_SIGNAL, onCallSignal);
@@ -522,9 +543,12 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
       if (evt.streams && evt.streams.length > 0) {
         remoteStream = evt.streams[0];
       } else if (evt.track) {
-        if (!remoteStream) remoteStream = new MediaStream([]);
-        const already = remoteStream.getTracks().some((t) => t.id === evt.track?.id);
-        if (!already) remoteStream.addTrack(evt.track);
+        const incoming = evt.track;
+        const existing = remoteStream
+          ? remoteStream.getTracks().filter((t) => t.id !== incoming.id)
+          : [];
+        // Rebuild the stream so the native renderer re-binds to the newly added track
+        remoteStream = new MediaStream([...existing, incoming]);
       }
 
       if (evt.track) {
@@ -663,6 +687,11 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
 
     hasCameraState = true;
     emitLocalStreamSnapshot();
+
+    if (!videoSendNegotiated) {
+      videoSendNegotiated = true;
+      await renegotiate();
+    }
     return true;
   };
 

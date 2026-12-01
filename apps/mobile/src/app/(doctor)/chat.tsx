@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
@@ -248,6 +249,8 @@ export default function DoctorChatListScreen() {
     }
   }, [t]);
 
+  const didMountFocusRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     setIsLoading(true);
@@ -258,6 +261,16 @@ export default function DoctorChatListScreen() {
       active = false;
     };
   }, [loadThreads]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void loadThreads();
+    }, [loadThreads]),
+  );
 
   useEffect(() => {
     connectSocket();
@@ -476,7 +489,11 @@ export default function DoctorChatListScreen() {
 
                 {evaluateConsultationAccess(item).canVideoCall && (
                   <TouchableOpacity
-                    onPress={() => router.push(`/(doctor)/video-call?consultationId=${item.consultationId}`)}
+                    onPress={() =>
+                      router.push(
+                        `/call/doctor-video-call?consultationId=${item.consultationId}&mode=video&isCaller=1&launchId=${Date.now()}`,
+                      )
+                    }
                     style={tw('p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60')}
                   >
                     <Video size={16} color="#0d9488" />

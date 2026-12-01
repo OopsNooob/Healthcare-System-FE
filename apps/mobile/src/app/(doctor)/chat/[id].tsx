@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import {
@@ -28,6 +28,7 @@ import {
   Image as ImageIcon,
   Paperclip,
   Phone,
+  Play,
   RefreshCw,
   Send,
   Trash2,
@@ -201,6 +202,7 @@ export default function DoctorChatSessionScreen() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isStartingSession, setIsStartingSession] = useState(false);
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -320,6 +322,8 @@ export default function DoctorChatSessionScreen() {
     }
   }, [consultationId, t]);
 
+  const didMountFocusRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     setIsLoading(true);
@@ -333,6 +337,16 @@ export default function DoctorChatSessionScreen() {
       active = false;
     };
   }, [loadSession]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!didMountFocusRef.current) {
+        didMountFocusRef.current = true;
+        return;
+      }
+      void loadSession();
+    }, [loadSession]),
+  );
 
   useEffect(() => {
     if (!consultationId) return;
@@ -401,6 +415,26 @@ export default function DoctorChatSessionScreen() {
     await loadSession();
     setIsRefreshing(false);
   }, [loadSession]);
+
+  const handleStartSession = useCallback(async () => {
+    if (!consultationId || isStartingSession) return;
+    setIsStartingSession(true);
+    try {
+      await mobileApi.consultationsStart({ params: { id: consultationId } });
+      setConsultationStatus((prev) => ({
+        ...prev,
+        sessionStatus: 'in_consultation',
+      }));
+      Toast.show({
+        type: 'success',
+        text1: t('mobile.consultation_started', 'Consultation session started'),
+      });
+    } catch (err) {
+      Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
+    } finally {
+      setIsStartingSession(false);
+    }
+  }, [consultationId, isStartingSession, t]);
 
   const handleLoadEarlier = useCallback(async () => {
     if (!consultationId || !nextCursor || isLoadingEarlier || !hasMoreMessages) return;
@@ -738,7 +772,9 @@ export default function DoctorChatSessionScreen() {
             <>
               <TouchableOpacity
                 onPress={() =>
-                  router.push(`/(doctor)/video-call?consultationId=${consultationId}&mode=video&isCaller=1`)
+                  router.push(
+                    `/call/doctor-video-call?consultationId=${consultationId}&mode=video&isCaller=1&launchId=${Date.now()}`,
+                  )
                 }
                 style={tw('p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800')}
               >
@@ -746,7 +782,9 @@ export default function DoctorChatSessionScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() =>
-                  router.push(`/(doctor)/video-call?consultationId=${consultationId}&mode=audio&isCaller=1`)
+                  router.push(
+                    `/call/doctor-video-call?consultationId=${consultationId}&mode=audio&isCaller=1&launchId=${Date.now()}`,
+                  )
                 }
                 style={tw('p-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800')}
               >
@@ -792,6 +830,39 @@ export default function DoctorChatSessionScreen() {
               ))}
             </ScrollView>
           )}
+        </View>
+      )}
+
+      {/* Start Session Banner when called/waiting */}
+      {isStatusLoaded && access.canStart && !canVideoCall && (
+        <View
+          style={tw(
+            'px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-900 flex-row items-center justify-between gap-3',
+          )}
+        >
+          <Text
+            style={tw('flex-1 text-xs font-semibold text-emerald-900 dark:text-emerald-200')}
+            numberOfLines={2}
+          >
+            {t(
+              'mobile.call_locked_waiting_start_doctor',
+              'Start the consultation session before placing a video or audio call.',
+            )}
+          </Text>
+          <TouchableOpacity
+            disabled={isStartingSession}
+            onPress={() => void handleStartSession()}
+            style={tw('px-3.5 py-2 rounded-xl bg-emerald-600 flex-row items-center gap-1.5')}
+          >
+            {isStartingSession ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Play size={13} color="#ffffff" />
+            )}
+            <Text style={tw('text-xs font-bold text-white')}>
+              {t('mobile.start_session', 'Start')}
+            </Text>
+          </TouchableOpacity>
         </View>
       )}
 

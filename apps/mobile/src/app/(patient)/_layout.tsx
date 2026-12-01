@@ -47,8 +47,6 @@ export default function PatientLayout() {
       <Tabs.Screen name="ai-chat/[id]" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="doctor-chat" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="notifications" options={{ href: null, headerShown: false }} />
-      <Tabs.Screen name="video-call" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
-      <Tabs.Screen name="incoming-call" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="baseline-assessment" options={{ href: null, headerShown: false, tabBarStyle: { display: 'none' } }} />
     </Tabs>
   );
