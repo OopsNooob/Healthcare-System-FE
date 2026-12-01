@@ -745,7 +745,9 @@ export default function PatientDoctorChatScreen() {
             <>
               <TouchableOpacity
                 onPress={() =>
-                  router.push(`/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}`)
+                  router.push(
+                    `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1`,
+                  )
                 }
                 style={tw(
                   'w-9 h-9 bg-emerald-50 dark:bg-emerald-950/40 rounded-full items-center justify-center',
@@ -755,7 +757,9 @@ export default function PatientDoctorChatScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() =>
-                  router.push(`/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}`)
+                  router.push(
+                    `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=audio&isCaller=1`,
+                  )
                 }
                 style={tw(
                   'w-9 h-9 bg-blue-50 dark:bg-blue-950/40 rounded-full items-center justify-center',
@@ -804,7 +808,9 @@ export default function PatientDoctorChatScreen() {
           </View>
           <TouchableOpacity
             onPress={() =>
-              router.push(`/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}`)
+              router.push(
+                `/(patient)/video-call?consultationId=${consultationId}&doctorId=${doctorId}&mode=video&isCaller=1`,
+              )
             }
             style={tw('bg-emerald-600 px-3 py-1.5 rounded-full flex-row items-center gap-1')}
           >

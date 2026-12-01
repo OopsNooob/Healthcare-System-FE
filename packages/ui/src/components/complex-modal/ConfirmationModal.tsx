@@ -26,18 +26,18 @@ export function ConfirmationModal({
 
   const variantStyles = {
     danger: {
-      icon: "text-red-600",
-      bg: "bg-red-50",
+      icon: "text-red-600 dark:text-red-400",
+      bg: "bg-red-50 dark:bg-red-950/50",
       confirmBtn: "bg-red-600 hover:bg-red-700 text-white",
     },
     warning: {
-      icon: "text-yellow-600",
-      bg: "bg-yellow-50",
+      icon: "text-yellow-600 dark:text-yellow-400",
+      bg: "bg-yellow-50 dark:bg-yellow-950/50",
       confirmBtn: "bg-yellow-600 hover:bg-yellow-700 text-white",
     },
     info: {
-      icon: "text-blue-600",
-      bg: "bg-blue-50",
+      icon: "text-blue-600 dark:text-blue-400",
+      bg: "bg-blue-50 dark:bg-blue-950/50",
       confirmBtn: "bg-blue-600 hover:bg-blue-700 text-white",
     },
   };
@@ -58,11 +58,11 @@ export function ConfirmationModal({
       />
 
       {/* Modal Content */}
-      <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-md mx-4">
+      <div className="relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-md mx-4">
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors"
+          className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -78,12 +78,12 @@ export function ConfirmationModal({
             </div>
 
             {/* Title */}
-            <h3 className="text-xl font-semibold text-gray-900 mb-2">
+            <h3 className="text-xl font-semibold text-gray-900 dark:text-slate-100 mb-2">
               {title}
             </h3>
 
             {/* Message */}
-            <p className="text-gray-600 mb-6">{message}</p>
+            <p className="text-gray-600 dark:text-slate-300 mb-6">{message}</p>
 
             {/* Buttons */}
             <div className="flex gap-3 w-full justify-center">

@@ -34,6 +34,19 @@ export const SOCKET_EVENTS = {
     RAW_SOCKET_EVENTS.consultations.server.consultationChanged,
   QUEUE_CHANGED: RAW_SOCKET_EVENTS.consultations.server.queueChanged,
   QUEUE_CALLED: RAW_SOCKET_EVENTS.consultations.server.queueCalled,
+  NOTIFICATIONS_V1: RAW_SOCKET_EVENTS.notifications.server.notificationsV1,
+  CALL_JOIN: RAW_SOCKET_EVENTS.consultations.client.callJoin,
+  CALL_HEARTBEAT: RAW_SOCKET_EVENTS.consultations.client.callHeartbeat,
+  CALL_READY: RAW_SOCKET_EVENTS.consultations.client.callReady,
+  CALL_OFFER: RAW_SOCKET_EVENTS.consultations.client.callOffer,
+  CALL_ANSWER: RAW_SOCKET_EVENTS.consultations.client.callAnswer,
+  CALL_ICE: RAW_SOCKET_EVENTS.consultations.client.callIce,
+  CALL_LEAVE: RAW_SOCKET_EVENTS.consultations.client.callLeave,
+  CALL_END: RAW_SOCKET_EVENTS.consultations.client.callEnd,
+  CALL_SIGNAL: RAW_SOCKET_EVENTS.consultations.server.callSignal,
+  CALL_INVITATION_CHANGED:
+    RAW_SOCKET_EVENTS.consultations.server.callInvitationChanged,
+  SESSION_REVOKED: RAW_SOCKET_EVENTS.consultations.server.sessionRevoked,
 } as const;
 export * from "./hooks/auth/useLogin";
 export * from "./hooks/auth/useLogout";

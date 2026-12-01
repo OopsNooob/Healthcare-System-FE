@@ -985,191 +985,289 @@ export interface AdminsDeleteResponse {
 
 // ==================== NOTIFICATIONS ====================
 
-/** GET /api/v1/notifications — input (Params/Query/Headers/Body theo tên field). */
+export type NotificationSeverity = "info" | "success" | "warning" | "critical";
+export type NotificationCategory =
+  | "appointment"
+  | "consultation_update"
+  | "patient_task_reminder"
+  | "campaign"
+  | "family_companion"
+  | "care_alert"
+  | "health_metric"
+  | "system";
+export type PushDeliveryStatus =
+  | "not_requested"
+  | "pending"
+  | "accepted"
+  | "partial"
+  | "failed"
+  | "skipped";
+export type CampaignStatus =
+  | "draft"
+  | "scheduled"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+export type CampaignTargetType = "individual" | "segment" | "all";
+export type CampaignRecipientRole = "patient" | "doctor";
+
+export interface NotificationInboxItem {
+  _id: string;
+  id?: string;
+  userId: string;
+  campaignId?: string | null;
+  severity: NotificationSeverity;
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  resourceType?: string;
+  resourceId?: string;
+  data?: Record<string, unknown>;
+  delivery?: {
+    push?: {
+      status: PushDeliveryStatus;
+      attemptedAt?: string;
+      acceptedAt?: string;
+      errorCode?: string;
+    };
+    email?: {
+      status: string;
+      attemptedAt?: string;
+      acceptedAt?: string;
+      errorCode?: string;
+    };
+  };
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /api/v1/notifications */
 export interface NotificationsFindAllRequest {
-  query: { page?: number;
-  limit?: number;
-  sortOrder?: -1 | 1;
-  cursor?: string;
-  type?: string;
-  unreadOnly?: boolean;
-  sortBy?: "createdAt";
+  query?: {
+    page?: number;
+    limit?: number;
+    sortOrder?: -1 | 1;
+    cursor?: string;
+    severity?: NotificationSeverity;
+    unreadOnly?: boolean;
+    sortBy?: "createdAt";
   };
 }
 
-/** GET /api/v1/notifications — response thành công theo return type thực tế. */
+/** GET /api/v1/notifications */
 export interface NotificationsFindAllResponse {
   statusCode: number;
   message: string;
-  data: { notifications: Array<{ userId: string;
-  type: "info" | "success" | "warning" | "critical";
-  title: string;
-  message: string;
-  isRead: boolean;
-  readAt?: string;
-  attachments?: Array<Record<string, unknown>>;
-  metadata?: { relatedEntityId?: string;
-  relatedEntityType?: string;
-  action?: string;
-  };
-  expiresAt?: string;
-  idempotencyKey?: string;
-  createdAt: string;
-  updatedAt: string;
-  }>;
-  hasNextPage: boolean;
-  nextCursor: null | string;
-  pagination: { total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-  };
+  data: {
+    notifications: NotificationInboxItem[];
+    hasNextPage: boolean;
+    nextCursor: string | null;
+    pagination: {
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+    };
   };
 }
 
-/** POST /api/v1/notifications — input (Params/Query/Headers/Body theo tên field). */
-export interface NotificationsCreateRequest {
-  userId: string;
-  type: "info" | "success" | "warning" | "critical";
-  title: string;
-  message: string;
-  idempotencyKey?: string;
-}
+/** PATCH /api/v1/notifications/mark-all-as-read */
+export interface NotificationsMarkAllAsReadRequest {}
 
-/** POST /api/v1/notifications — response thành công theo return type thực tế. */
-export interface NotificationsCreateResponse {
-  statusCode: number;
-  message: string;
-  data: { userId: string;
-  type: "info" | "success" | "warning" | "critical";
-  title: string;
-  message: string;
-  isRead: boolean;
-  readAt?: string;
-  attachments?: Array<{ url: string;
-  publicId: string;
-  fileName: string;
-  fileType: "image" | "document";
-  size: number;
-  uploadedAt: string;
-  }>;
-  metadata?: { relatedEntityId?: string;
-  relatedEntityType?: string;
-  action?: string;
-  };
-  expiresAt?: string;
-  idempotencyKey?: string;
-  createdAt: string;
-  updatedAt: string;
-  };
-}
-
-/** PATCH /api/v1/notifications/mark-all-as-read — input (Params/Query/Headers/Body theo tên field). */
-export interface NotificationsMarkAllAsReadRequest {
-  
-}
-
-/** PATCH /api/v1/notifications/mark-all-as-read — response thành công theo return type thực tế. */
 export interface NotificationsMarkAllAsReadResponse {
   statusCode: number;
   message: string;
-  data: { modifiedCount: number;
-  };
+  data: { modifiedCount: number };
 }
 
-/** GET /api/v1/notifications/unread/count — input (Params/Query/Headers/Body theo tên field). */
-export interface NotificationsCountUnreadRequest {
-  
-}
+/** GET /api/v1/notifications/unread/count */
+export interface NotificationsCountUnreadRequest {}
 
-/** GET /api/v1/notifications/unread/count — response thành công theo return type thực tế. */
 export interface NotificationsCountUnreadResponse {
   statusCode: number;
   message: string;
-  data: { unreadCount: number;
-  };
+  data: { unreadCount: number };
 }
 
-/** GET /api/v1/notifications/{id} — input (Params/Query/Headers/Body theo tên field). */
+/** GET /api/v1/notifications/{id} — đọc chi tiết cũng đánh dấu đã đọc. */
 export interface NotificationsFindOneRequest {
-  params: { id: string;
-  };
+  params: { id: string };
 }
 
-/** GET /api/v1/notifications/{id} — response thành công theo return type thực tế. */
 export interface NotificationsFindOneResponse {
   statusCode: number;
   message: string;
-  data: { userId: string;
-  type: "info" | "success" | "warning" | "critical";
-  title: string;
-  message: string;
-  isRead: boolean;
-  readAt?: string;
-  attachments?: Array<{ url: string;
-  publicId: string;
-  fileName: string;
-  fileType: "image" | "document";
-  size: number;
-  uploadedAt: string;
-  }>;
-  metadata?: { relatedEntityId?: string;
-  relatedEntityType?: string;
-  action?: string;
-  };
-  expiresAt?: string;
-  idempotencyKey?: string;
-  createdAt: string;
-  updatedAt: string;
-  };
+  data: NotificationInboxItem;
 }
 
-/** PATCH /api/v1/notifications/{id} — input (Params/Query/Headers/Body theo tên field). */
+/** PATCH /api/v1/notifications/{id} */
 export interface NotificationsUpdateRequest {
-  params: { id: string;
-  };
-  body: { read?: false | true;
-  };
+  params: { id: string };
+  body: { read: boolean };
 }
 
-/** PATCH /api/v1/notifications/{id} — response thành công theo return type thực tế. */
 export interface NotificationsUpdateResponse {
   statusCode: number;
   message: string;
-  data: { userId: string;
-  type: "info" | "success" | "warning" | "critical";
-  title: string;
-  message: string;
-  isRead: boolean;
-  readAt?: string;
-  attachments?: Array<{ url: string;
-  publicId: string;
-  fileName: string;
-  fileType: "image" | "document";
-  size: number;
-  uploadedAt: string;
-  }>;
-  metadata?: { relatedEntityId?: string;
-  relatedEntityType?: string;
-  action?: string;
-  };
-  expiresAt?: string;
-  idempotencyKey?: string;
-  createdAt: string;
-  updatedAt: string;
-  };
+  data: NotificationInboxItem;
 }
 
-/** DELETE /api/v1/notifications/{id} — input (Params/Query/Headers/Body theo tên field). */
+/** DELETE /api/v1/notifications/{id} */
 export interface NotificationsDeleteRequest {
-  params: { id: string;
-  };
+  params: { id: string };
 }
 
-/** DELETE /api/v1/notifications/{id} — response thành công theo return type thực tế. */
 export interface NotificationsDeleteResponse {
   statusCode: number;
   message: string;
+}
+
+export interface RegisterDeviceTokenRequest {
+  body: { token: string; platform: "ios" | "android" | "web" };
+}
+
+export interface DeviceTokenResponse {
+  id: string;
+  platform: "ios" | "android" | "web";
+  lastSeenAt: string;
+  version: string;
+}
+
+export interface RegisterDeviceTokenResponse {
+  statusCode: number;
+  message: string;
+  data: DeviceTokenResponse;
+}
+
+export interface ListDeviceTokensRequest {
+  query?: {
+    page?: number;
+    limit?: number;
+  };
+}
+
+export interface ListDeviceTokensResponse {
+  statusCode: number;
+  message: string;
+  data: DeviceTokenResponse[];
+  pagination: { page: number; limit: number; hasNextPage: boolean };
+}
+
+export interface DeleteDeviceTokenRequest {
+  params: { id: string };
+  headers: { "X-Device-Version": string };
+}
+
+export interface DeleteDeviceTokenResponse {
+  statusCode: number;
+  message: string;
+}
+
+export interface NotificationCampaignTargetFilter {
+  userIds?: string[];
+  roles?: CampaignRecipientRole[];
+}
+
+export interface CreateNotificationCampaignRequest {
+  headers: { "Idempotency-Key": string };
+  body: {
+    title: string;
+    message: string;
+    severity: NotificationSeverity;
+    targetType: CampaignTargetType;
+    targetFilter: NotificationCampaignTargetFilter;
+    pushEnabled: boolean;
+  };
+}
+
+export interface UpdateNotificationCampaignRequest
+  extends CreateNotificationCampaignRequest {
+  params: { id: string };
+  body: CreateNotificationCampaignRequest["body"] & {
+    expectedRevision: number;
+  };
+}
+
+export interface ScheduleNotificationCampaignRequest {
+  params: { id: string };
+  headers: { "Idempotency-Key": string };
+  body: { scheduledAt: string; expectedRevision: number };
+}
+
+export interface CancelNotificationCampaignRequest {
+  params: { id: string };
+  headers: { "Idempotency-Key": string };
+  body: { expectedRevision: number };
+}
+
+export interface NotificationCampaign {
+  id: string;
+  title: string;
+  message: string;
+  severity: NotificationSeverity;
+  targetType: CampaignTargetType;
+  targetFilter: NotificationCampaignTargetFilter;
+  pushEnabled: boolean;
+  status: CampaignStatus;
+  scheduledAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  totalRecipients: number;
+  stats: { processed: number; failed: number };
+  failureReasonCode: string | null;
+  revision: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotificationCampaignResponse {
+  statusCode: number;
+  message: string;
+  data: NotificationCampaign;
+}
+
+export interface NotificationCampaignListResponse {
+  statusCode: number;
+  message: string;
+  data: NotificationCampaign[];
+  pagination?: { page: number; limit: number; hasNextPage: boolean };
+}
+
+export interface ListNotificationCampaignsRequest {
+  query?: {
+    status?: CampaignStatus;
+    page?: number;
+    limit?: number;
+  };
+}
+
+export interface GetNotificationCampaignRequest {
+  params: { id: string };
+}
+
+export interface ConsultationIceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+/** GET /api/v1/consultations/{id}/call/ice-servers — credential TURN ngắn hạn hoặc Metered cấu hình sẵn. */
+export interface GetConsultationCallIceServersRequest {
+  params: { id: string };
+}
+
+export interface GetConsultationCallIceServersResponse {
+  statusCode: number;
+  message: string;
+  data: {
+    consultationId: string;
+    iceServers: ConsultationIceServer[];
+    expiresAt: string | null;
+  };
 }
 
 // ==================== PRESENCE ====================
@@ -5816,15 +5914,102 @@ export interface RealtimeQueueCalled {
 /** /notifications server→client notifications. */
 export interface RealtimeNotificationChanged {
   userId: string;
-  action: "send" | "mark_read" | "mark_all_read" | "deleted" | "care_alerts_invalidated";
+  action: "send" | "mark_read" | "mark_all_read" | "deleted" | "care_alerts_invalidated" | "care_alert_consultation_linked";
   notification?: { id: string;
   title: string;
   message: string;
   isRead: boolean;
   type?: string;
+  severity?: NotificationSeverity;
+  category?: NotificationCategory;
   createdAt?: string;
   readAt?: string;
   };
+  alertId?: string;
+  consultationId?: string;
+  revision?: number;
+}
+
+/** /notifications server→client notifications.v1 */
+export interface RealtimeNotificationInboxHint {
+  version: 1;
+  type: string;
+  action?: string;
+  notificationId?: string;
+  category?: string;
+}
+
+/** /consultations RTC-01 & RTC-02 realtime payloads */
+export interface RealtimeCallConsultationPayload {
+  consultationId: string;
+}
+
+export interface RealtimeCallJoinAck {
+  version: 1;
+  consultationId: string;
+  iceServers: ConsultationIceServer[];
+  relayCredentialExpiresAt: string | null;
+  peerReady?: boolean;
+}
+
+export interface RealtimeCallHeartbeatAck {
+  version: 1;
+  consultationId: string;
+  renewed: boolean;
+}
+
+export interface RealtimeCallOfferPayload {
+  consultationId: string;
+  description: {
+    type: "offer";
+    sdp: string;
+  };
+}
+
+export interface RealtimeCallAnswerPayload {
+  consultationId: string;
+  description: {
+    type: "answer";
+    sdp: string;
+  };
+}
+
+export interface RealtimeCallIceCandidatePayload {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+export interface RealtimeCallIcePayload {
+  consultationId: string;
+  candidate: RealtimeCallIceCandidatePayload;
+}
+
+export interface RealtimeCallSignal {
+  version: 1;
+  consultationId: string;
+  type: "peer_joined" | "ready" | "offer" | "answer" | "ice" | "leave" | "end";
+  fromUserId?: string;
+  reason?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface RealtimeCallSignalAck {
+  version: 1;
+  consultationId: string;
+  accepted: boolean;
+  peerReady?: boolean;
+}
+
+export interface RealtimeCallEndAck {
+  version: 1;
+  consultationId: string;
+  ended: boolean;
+}
+
+export interface RealtimeSessionRevoked {
+  version: 1;
+  action: "reauthenticate";
 }
 
 /** /notifications server→client consultation_message_notification. */
@@ -7197,3 +7382,66 @@ export interface AdminDiseaseSpecialtyMappingsRetireResponse {
   statusCode?: number;
   data: { retired: true };
 }
+
+// ==================== RTC CALL INVITATIONS (RTC-02) ====================
+
+export type RtcCallMode = 'audio' | 'video';
+export type RtcCallStatus =
+  | 'ringing'
+  | 'accepted'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired'
+  | 'ended';
+export type RtcCallAction = 'accept' | 'reject' | 'cancel' | 'end';
+
+export interface RtcCallInvitationChanged {
+  consultationId: string;
+  callId: string;
+  status: RtcCallStatus;
+  version: number;
+}
+
+export interface RtcCallInvitation extends Omit<RtcCallInvitationChanged, 'callId'> {
+  id: string;
+  callerId: string;
+  calleeId: string;
+  callerName?: string;
+  callerRole?: 'patient' | 'doctor';
+  mode: RtcCallMode;
+  createdAt: Da2IsoDateTime;
+  expiresAt: Da2IsoDateTime;
+  updatedAt: Da2IsoDateTime;
+}
+
+export interface CallInvitationsCreateApiRequest {
+  params: { id: string };
+  headers: { 'Idempotency-Key': string };
+  body: { mode: RtcCallMode };
+}
+
+export interface CallInvitationsGetActiveApiRequest {
+  params: { id: string };
+}
+
+export interface CallInvitationsGetApiRequest {
+  params: { id: string; callId: string };
+}
+
+export interface CallInvitationsGetFromPushApiRequest {
+  params: { callId: string };
+}
+
+export interface CallInvitationsActApiRequest {
+  params: { id: string; callId: string };
+  body: { action: RtcCallAction };
+}
+
+export type CallInvitationApiResponse =
+  | RtcCallInvitation
+  | { statusCode?: number; message?: string; data: RtcCallInvitation };
+
+export type ActiveCallInvitationApiResponse =
+  | RtcCallInvitation
+  | null
+  | { statusCode?: number; message?: string; data: RtcCallInvitation | null };

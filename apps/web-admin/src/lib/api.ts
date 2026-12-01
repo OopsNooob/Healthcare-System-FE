@@ -15,7 +15,6 @@ import {
   type ApiExecutor,
   type CursorPaginatedResult,
   type PaginatedResult,
-  type NotificationsCreateRequest,
 } from "@healthcare/api-client";
 
 import { io } from "socket.io-client";
@@ -393,5 +392,4 @@ export {
   SOCKET_EVENTS,
   type CursorPaginatedResult,
   type PaginatedResult,
-  type NotificationsCreateRequest,
 };

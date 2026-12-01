@@ -8,8 +8,12 @@ import { Outlet, useLocation } from "react-router-dom";
 type LayoutProps = {
   onLogout?: () => Promise<void> | void;
   notifications?: Parameters<typeof TopHeader>[0]["notifications"];
+  notificationsUnreadCount?: Parameters<typeof TopHeader>[0]["unreadCount"];
   notificationsLoading?: Parameters<typeof TopHeader>[0]["isLoading"];
+  notificationsRefreshing?: Parameters<typeof TopHeader>[0]["isRefreshing"];
+  notificationsMarkingAll?: Parameters<typeof TopHeader>[0]["isMarkingAll"];
   notificationsError?: Parameters<typeof TopHeader>[0]["error"];
+  onRefreshNotifications?: Parameters<typeof TopHeader>[0]["onRefresh"];
   onMarkAllNotificationsRead?: Parameters<
     typeof TopHeader
   >[0]["onMarkAllAsRead"];
@@ -23,8 +27,12 @@ type LayoutProps = {
 export function Layout({
   onLogout,
   notifications,
+  notificationsUnreadCount,
   notificationsLoading,
+  notificationsRefreshing,
+  notificationsMarkingAll,
   notificationsError,
+  onRefreshNotifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
   onDeleteNotification,
@@ -47,8 +55,12 @@ export function Layout({
       <div className="flex-1 flex flex-col overflow-hidden">
         <TopHeader
           notifications={notifications}
+          unreadCount={notificationsUnreadCount}
           isLoading={notificationsLoading}
+          isRefreshing={notificationsRefreshing}
+          isMarkingAll={notificationsMarkingAll}
           error={notificationsError}
+          onRefresh={onRefreshNotifications}
           onMarkAllAsRead={onMarkAllNotificationsRead}
           onMarkAsRead={onMarkNotificationRead}
           onDelete={onDeleteNotification}

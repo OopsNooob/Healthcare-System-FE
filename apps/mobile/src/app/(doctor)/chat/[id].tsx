@@ -27,6 +27,7 @@ import {
   Flag,
   Image as ImageIcon,
   Paperclip,
+  Phone,
   RefreshCw,
   Send,
   Trash2,
@@ -734,12 +735,24 @@ export default function DoctorChatSessionScreen() {
           </TouchableOpacity>
 
           {canVideoCall && (
-            <TouchableOpacity
-              onPress={() => router.push(`/(doctor)/video-call?consultationId=${consultationId}`)}
-              style={tw('p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800')}
-            >
-              <Video size={17} color="#0d9488" />
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                onPress={() =>
+                  router.push(`/(doctor)/video-call?consultationId=${consultationId}&mode=video&isCaller=1`)
+                }
+                style={tw('p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800')}
+              >
+                <Video size={17} color="#0d9488" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  router.push(`/(doctor)/video-call?consultationId=${consultationId}&mode=audio&isCaller=1`)
+                }
+                style={tw('p-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800')}
+              >
+                <Phone size={17} color="#0284c7" />
+              </TouchableOpacity>
+            </>
           )}
 
           {Boolean(patientId) && (

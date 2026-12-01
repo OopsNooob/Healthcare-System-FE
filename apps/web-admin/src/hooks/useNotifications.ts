@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@repo/ui/store/useAuthStore";
-import { connectNotificationsSocket, notificationsSocket } from "@/lib/api";
+import {
+  connectNotificationsSocket,
+  extractApiErrorMessage,
+  notificationsSocket,
+  SOCKET_EVENTS,
+  type FeTypes,
+} from "@/lib/api";
 import {
   deleteNotification,
   getNotifications,
@@ -22,18 +28,18 @@ type SocketNotificationPayload = {
     | "mark_read"
     | "mark_all_read"
     | "deleted"
-    | "care_alerts_invalidated";
+    | "care_alerts_invalidated"
+    | "care_alert_consultation_linked";
   notification?: {
     id?: string;
     title?: string;
     message?: string;
     isRead?: boolean;
     createdAt?: string;
+    severity?: NotificationType;
     type?: NotificationType;
   };
 };
-
-const SOCKET_NOTIFICATION_EVENT = "notifications";
 
 function playNotificationSound() {
   if (typeof window === "undefined") return;
@@ -41,7 +47,8 @@ function playNotificationSound() {
   try {
     const AudioContextClass =
       window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
     if (!AudioContextClass) return;
 
     const ctx = new AudioContextClass();
@@ -70,7 +77,8 @@ export async function unlockNotificationSound() {
   try {
     const AudioContextClass =
       window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
     if (AudioContextClass) {
       const ctx = new AudioContextClass();
       if (ctx.state === "suspended") {
@@ -95,7 +103,13 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     null,
   );
   const [isLoading, setIsLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const seenRealtimeIdsRef = useRef<Set<string>>(new Set());
+  const busyIdsRef = useRef<Set<string>>(new Set());
+  const refreshingRef = useRef(false);
 
   const syncUnreadCount = useCallback(async () => {
     try {
@@ -106,61 +120,56 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     }
   }, []);
 
-  const fetchNotifications = useCallback(async () => {
-    if (!enabled) return;
+  const loadInbox = useCallback(
+    async (mode: "initial" | "refresh" | "silent" = "initial") => {
+      if (!enabled) return;
+      if (mode === "refresh" && refreshingRef.current) return;
 
-    setIsLoading(true);
-    setError(null);
+      if (mode === "initial") setIsLoading(true);
+      if (mode === "refresh") {
+        refreshingRef.current = true;
+        setIsRefreshing(true);
+      }
+      if (mode !== "silent") setError(null);
 
-    try {
-      const [items, count] = await Promise.all([
-        getNotifications(),
-        getUnreadNotificationCount().catch(() => null),
-      ]);
-      const sorted = items.sort(
-        (a: NotificationItem, b: NotificationItem) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-      setNotifications(sorted);
-      setServerUnreadCount(count);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load notifications",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [enabled]);
-
-  useEffect(() => {
-    let isMounted = true;
-    if (!enabled) return;
-
-    void (async () => {
       try {
         const [items, count] = await Promise.all([
           getNotifications(),
           getUnreadNotificationCount().catch(() => null),
         ]);
-        if (!isMounted) return;
-        const sorted = items.sort(
-          (a: NotificationItem, b: NotificationItem) =>
+        const sorted = [...items].sort(
+          (a, b) =>
             new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
         );
         setNotifications(sorted);
         setServerUnreadCount(count);
       } catch (err) {
-        if (!isMounted) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load notifications",
-        );
+        if (mode !== "silent") {
+          setError(extractApiErrorMessage(err));
+        }
+      } finally {
+        if (mode === "initial") setIsLoading(false);
+        if (mode === "refresh") {
+          refreshingRef.current = false;
+          setIsRefreshing(false);
+        }
       }
-    })();
+    },
+    [enabled],
+  );
 
-    return () => {
-      isMounted = false;
-    };
-  }, [enabled]);
+  const fetchNotifications = useCallback(
+    () => loadInbox("refresh"),
+    [loadInbox],
+  );
+
+  useEffect(() => {
+    if (!enabled || !currentUserId) return;
+    const timer = setTimeout(() => {
+      void loadInbox("initial");
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [enabled, currentUserId, loadInbox]);
 
   useEffect(() => {
     if (!enabled || !currentUserId) return;
@@ -171,6 +180,24 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     if (!connectNotificationsSocket(token)) {
       return;
     }
+
+    const handleNotificationV1 = (
+      hint: FeTypes.RealtimeNotificationInboxHint,
+    ) => {
+      if (hint?.notificationId) {
+        if (
+          hint.action === "send" &&
+          seenRealtimeIdsRef.current.has(hint.notificationId)
+        ) {
+          return;
+        }
+        seenRealtimeIdsRef.current.add(hint.notificationId);
+      }
+      if (hint?.action === "send" || hint?.type === "notification.realtime") {
+        playNotificationSound();
+      }
+      void loadInbox("silent");
+    };
 
     const handleNotificationEvent = (payload: SocketNotificationPayload) => {
       const action = payload.action;
@@ -194,25 +221,23 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
       }
 
       if (!notification?.id) {
-        void fetchNotifications();
+        void loadInbox("silent");
         return;
       }
 
       if (action === "send") {
         const nextItem: NotificationItem = {
           id: notification.id,
-          title: notification.title || "Notification",
+          title: notification.title || "",
           message: notification.message || "",
-          type: notification.type || "info",
+          type: notification.severity || notification.type || "info",
           isRead: Boolean(notification.isRead),
           createdAt: notification.createdAt || new Date().toISOString(),
         };
 
         setNotifications((prev) => {
           const exists = prev.some((item) => item.id === nextItem.id);
-          if (exists) {
-            return prev;
-          }
+          if (exists) return prev;
           playNotificationSound();
           return [nextItem, ...prev];
         });
@@ -240,17 +265,30 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
       }
     };
 
-    notificationsSocket.on(SOCKET_NOTIFICATION_EVENT, handleNotificationEvent);
+    notificationsSocket.on(
+      SOCKET_EVENTS.notifications.server.notificationsV1,
+      handleNotificationV1,
+    );
+    notificationsSocket.on(
+      SOCKET_EVENTS.notifications.server.notifications,
+      handleNotificationEvent,
+    );
 
     return () => {
       notificationsSocket.off(
-        SOCKET_NOTIFICATION_EVENT,
+        SOCKET_EVENTS.notifications.server.notificationsV1,
+        handleNotificationV1,
+      );
+      notificationsSocket.off(
+        SOCKET_EVENTS.notifications.server.notifications,
         handleNotificationEvent,
       );
     };
-  }, [accessToken, currentUserId, enabled, fetchNotifications, syncUnreadCount]);
+  }, [accessToken, currentUserId, enabled, loadInbox, syncUnreadCount]);
 
   const markAllAsRead = useCallback(async () => {
+    if (isMarkingAll) return;
+    setIsMarkingAll(true);
     setError(null);
     try {
       await markAllNotificationsAsRead();
@@ -259,34 +297,43 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
       );
       setServerUnreadCount(0);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to mark all as read",
-      );
+      setError(extractApiErrorMessage(err));
+    } finally {
+      setIsMarkingAll(false);
     }
-  }, []);
+  }, [isMarkingAll]);
 
   const markAsRead = useCallback(
     async (notificationId: string) => {
+      if (!notificationId || busyIdsRef.current.has(notificationId)) return;
+      const target = notifications.find((item) => item.id === notificationId);
+      if (target?.isRead) return;
+
+      busyIdsRef.current.add(notificationId);
       setError(null);
       try {
         const updated = await markNotificationAsRead(notificationId);
         setNotifications((prev) =>
           prev.map((item) =>
-            item.id === updated.id ? { ...item, isRead: updated.isRead } : item,
+            item.id === updated.id
+              ? { ...item, isRead: updated.isRead, readAt: updated.readAt }
+              : item,
           ),
         );
         void syncUnreadCount();
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to mark notification",
-        );
+        setError(extractApiErrorMessage(err));
+      } finally {
+        busyIdsRef.current.delete(notificationId);
       }
     },
-    [syncUnreadCount],
+    [notifications, syncUnreadCount],
   );
 
   const remove = useCallback(
     async (notificationId: string) => {
+      if (!notificationId || busyIdsRef.current.has(notificationId)) return;
+      busyIdsRef.current.add(notificationId);
       setError(null);
       try {
         await deleteNotification(notificationId);
@@ -295,9 +342,9 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
         );
         void syncUnreadCount();
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to delete notification",
-        );
+        setError(extractApiErrorMessage(err));
+      } finally {
+        busyIdsRef.current.delete(notificationId);
       }
     },
     [syncUnreadCount],
@@ -310,6 +357,8 @@ export function useNotifications(options: UseNotificationsOptions = {}) {
     notifications,
     unreadCount,
     isLoading,
+    isRefreshing,
+    isMarkingAll,
     error,
     refresh: fetchNotifications,
     markAllAsRead,

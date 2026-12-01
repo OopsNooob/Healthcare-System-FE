@@ -22,20 +22,32 @@ import { ThemeProvider as AppThemeProvider, useThemeContext } from '@/context/Th
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SOCKET_EVENTS,
+  connectConsultationsSocket,
   connectNotificationsSocket,
   connectPresenceSocket,
+  consultationsSocket,
   disconnectAllSockets,
+  mobileApi,
   notificationsSocket,
   onSessionExpired,
   presenceSocket,
   setApiBaseUrl as setSharedHooksApiBaseUrl,
   setStorageProvider,
+  triggerSessionRevoked,
   useSharedAuthStore,
+  type FeTypes,
 } from '@repo/shared-hooks';
 import { setApiBaseUrl as setClientApiBaseUrl, setTokenGetter } from '@healthcare/api-client';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionExpiredModal } from '@/components/modals';
 import { AppToast } from '@/components/ui/AppToast';
+import { unwrapCallInvitationResponse } from '@/hooks/useConsultationCall';
+import {
+  subscribeForegroundPushHandlers,
+  subscribePushEvents,
+  syncCurrentDevicePushToken,
+} from '@/services/pushNotifications';
+import { forceTeardownActiveCall } from '@/services/rtcCallManager';
 import { resolveMobileApiBaseUrl } from '@/utils/apiUrl';
 
 const resolvedApiBaseUrl = resolveMobileApiBaseUrl();
@@ -100,6 +112,7 @@ function RootNavigator() {
   const pathnameRef = useRef(pathname);
   const incomingUrl = Linking.useURL();
   const handledDeepLinkRef = useRef<string | null>(null);
+  const handledIncomingCallIdsRef = useRef<Set<string>>(new Set());
   const [sessionExpiredVisible, setSessionExpiredVisible] = useState(false);
   const token = useSharedAuthStore((s) => s.token);
   const user = useSharedAuthStore((s) => s.user);
@@ -123,6 +136,7 @@ function RootNavigator() {
 
   const handleSessionExpiredConfirm = useCallback(async () => {
     setSessionExpiredVisible(false);
+    forceTeardownActiveCall();
     disconnectAllSockets();
     queryClient.clear();
     logout();
@@ -204,19 +218,124 @@ function RootNavigator() {
     }
   }, [incomingUrl, isAuthenticated, user?.role, pathname, router]);
 
+  const tryRouteIncomingCall = useCallback(
+    async (callId: string, preferredConsultationId?: string, fromPush = false) => {
+      if (!isAuthenticated || !user?.id || !callId) return;
+      if (user.role !== 'patient' && user.role !== 'doctor') return;
+      if (handledIncomingCallIdsRef.current.has(callId)) return;
+
+      const currentPath = pathnameRef.current || '';
+      if (currentPath.includes('incoming-call') || currentPath.includes('video-call')) {
+        return;
+      }
+
+      try {
+        const res = fromPush || !preferredConsultationId
+          ? await mobileApi.callInvitationsGetFromPush({ params: { callId } })
+          : await mobileApi.callInvitationsGet({
+              params: { id: preferredConsultationId, callId },
+            });
+        const inv = unwrapCallInvitationResponse(res);
+        if (!inv || inv.status !== 'ringing' || inv.calleeId !== user.id) {
+          return;
+        }
+        if (handledIncomingCallIdsRef.current.has(inv.id)) return;
+        handledIncomingCallIdsRef.current.add(inv.id);
+        if (handledIncomingCallIdsRef.current.size > 50) {
+          handledIncomingCallIdsRef.current.clear();
+          handledIncomingCallIdsRef.current.add(inv.id);
+        }
+
+        const targetPath =
+          user.role === 'doctor' ? '/(doctor)/incoming-call' : '/(patient)/incoming-call';
+        router.push({
+          pathname: targetPath,
+          params: {
+            consultationId: inv.consultationId,
+            callId: inv.id,
+            mode: inv.mode,
+            ...(fromPush ? { fromPush: '1' } : {}),
+            ...(inv.callerName ? { callerName: inv.callerName } : {}),
+          },
+        });
+      } catch {
+        // Ignore stale or revoked call verification errors
+      }
+    },
+    [isAuthenticated, router, user?.id, user?.role],
+  );
+
   useEffect(() => {
     if (isAuthenticated && token) {
       void connectNotificationsSocket(token);
       void connectPresenceSocket(token);
+      void connectConsultationsSocket(token);
+      void syncCurrentDevicePushToken({ requestPermission: false });
     } else {
       if (notificationsSocket.connected) notificationsSocket.disconnect();
       if (presenceSocket.connected) presenceSocket.disconnect();
+      if (consultationsSocket.connected) consultationsSocket.disconnect();
     }
   }, [isAuthenticated, token]);
 
   useEffect(() => {
+    if (!isAuthenticated || !token) return;
+    const unsubForeground = subscribeForegroundPushHandlers();
+    const unsubPushEvents = subscribePushEvents((evt) => {
+      if (evt.kind === 'call_state' && evt.callId) {
+        void tryRouteIncomingCall(evt.callId, evt.consultationId, true);
+      }
+    });
+
+    const handleCallInvitationChanged = (evt: FeTypes.RtcCallInvitationChanged) => {
+      if (evt?.status === 'ringing' && evt.callId) {
+        void tryRouteIncomingCall(evt.callId, evt.consultationId, false);
+      }
+    };
+
+    const handleSessionRevoked = () => {
+      forceTeardownActiveCall();
+      disconnectAllSockets();
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.session_revoked_title', 'Session Revoked'),
+        text2: t('mobile.session_revoked_desc', 'Your session was revoked. Please sign in again.'),
+      });
+      triggerSessionRevoked();
+    };
+
+    const sock = consultationsSocket as unknown as {
+      on: (event: string, cb: (payload: never) => void) => void;
+      off: (event: string, cb: (payload: never) => void) => void;
+    };
+    const nSock = notificationsSocket as unknown as {
+      on: (event: string, cb: (payload: never) => void) => void;
+      off: (event: string, cb: (payload: never) => void) => void;
+    };
+
+    sock.on(
+      SOCKET_EVENTS.CALL_INVITATION_CHANGED,
+      handleCallInvitationChanged as (payload: never) => void,
+    );
+    sock.on(SOCKET_EVENTS.SESSION_REVOKED, handleSessionRevoked as (payload: never) => void);
+    nSock.on(SOCKET_EVENTS.SESSION_REVOKED, handleSessionRevoked as (payload: never) => void);
+
+    return () => {
+      unsubForeground();
+      unsubPushEvents();
+      sock.off(
+        SOCKET_EVENTS.CALL_INVITATION_CHANGED,
+        handleCallInvitationChanged as (payload: never) => void,
+      );
+      sock.off(SOCKET_EVENTS.SESSION_REVOKED, handleSessionRevoked as (payload: never) => void);
+      nSock.off(SOCKET_EVENTS.SESSION_REVOKED, handleSessionRevoked as (payload: never) => void);
+    };
+  }, [isAuthenticated, t, token, tryRouteIncomingCall]);
+
+  useEffect(() => {
     const handleAccountBanned = (payload?: { reason?: string }) => {
       setSessionExpiredVisible(false);
+      forceTeardownActiveCall();
       disconnectAllSockets();
       queryClient.clear();
       void Promise.all([

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  ScrollView,
   Text,
   TouchableOpacity,
   View,
@@ -26,6 +27,7 @@ import {
   mobileApi,
   normalizePaginatedList,
   notificationsSocket,
+  SOCKET_EVENTS,
   useSharedAuthStore,
   type FeTypes,
 } from '@repo/shared-hooks';
@@ -34,47 +36,65 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { localizeNotificationContent } from '@/utils/notificationI18n';
+import { subscribePushEvents } from '@/services/pushNotifications';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 interface NotificationViewItem {
   id: string;
   title: string;
   message: string;
-  type: 'info' | 'success' | 'warning' | 'critical';
+  severity: FeTypes.NotificationSeverity;
+  category?: string;
+  resourceType?: string;
+  resourceId?: string;
+  data?: Record<string, unknown>;
   isRead: boolean;
   createdAt: string;
-  metadata?: {
-    relatedEntityId?: string;
-    relatedEntityType?: string;
-    action?: string;
-  };
 }
 
+const SEVERITY_FILTERS: Array<'all' | FeTypes.NotificationSeverity> = [
+  'all',
+  'info',
+  'success',
+  'warning',
+  'critical',
+];
+
 function mapNotificationItem(raw: Record<string, unknown>): NotificationViewItem {
-  const rawType = String(raw.type ?? 'info').toLowerCase();
-  const type: NotificationViewItem['type'] =
-    rawType === 'critical' || rawType === 'warning' || rawType === 'success' ? rawType : 'info';
+  const rawSeverity = String(raw.severity ?? raw.type ?? 'info').toLowerCase();
+  const severity: FeTypes.NotificationSeverity =
+    rawSeverity === 'critical' || rawSeverity === 'warning' || rawSeverity === 'success'
+      ? rawSeverity
+      : 'info';
   const rawMeta =
     raw.metadata && typeof raw.metadata === 'object'
       ? (raw.metadata as Record<string, unknown>)
       : undefined;
+  const rawData =
+    raw.data && typeof raw.data === 'object'
+      ? (raw.data as Record<string, unknown>)
+      : undefined;
+
+  const resourceType =
+    (typeof raw.resourceType === 'string' && raw.resourceType) ||
+    (typeof rawMeta?.relatedEntityType === 'string' && rawMeta.relatedEntityType) ||
+    undefined;
+  const resourceId =
+    (typeof raw.resourceId === 'string' && raw.resourceId) ||
+    (typeof rawMeta?.relatedEntityId === 'string' && rawMeta.relatedEntityId) ||
+    undefined;
 
   return {
     id: String(raw._id ?? raw.id ?? ''),
     title: String(raw.title ?? ''),
     message: String(raw.message ?? ''),
-    type,
+    severity,
+    category: typeof raw.category === 'string' ? raw.category : undefined,
+    resourceType,
+    resourceId,
+    data: rawData ?? rawMeta,
     isRead: Boolean(raw.isRead),
     createdAt: String(raw.createdAt ?? ''),
-    metadata: rawMeta
-      ? {
-          relatedEntityId:
-            typeof rawMeta.relatedEntityId === 'string' ? rawMeta.relatedEntityId : undefined,
-          relatedEntityType:
-            typeof rawMeta.relatedEntityType === 'string' ? rawMeta.relatedEntityType : undefined,
-          action: typeof rawMeta.action === 'string' ? rawMeta.action : undefined,
-        }
-      : undefined,
   };
 }
 
@@ -92,6 +112,7 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
   const [items, setItems] = useState<NotificationViewItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [severityFilter, setSeverityFilter] = useState<'all' | FeTypes.NotificationSeverity>('all');
   const [page, setPage] = useState(1);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [hasNextPage, setHasNextPage] = useState(false);
@@ -102,6 +123,7 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const seenRealtimeIdsRef = useRef<Set<string>>(new Set());
 
   const fetchUnreadCount = useCallback(async () => {
     try {
@@ -132,6 +154,7 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
               limit: 20,
               sortBy: 'createdAt',
               sortOrder: -1,
+              ...(severityFilter !== 'all' ? { severity: severityFilter } : {}),
               ...(filter === 'unread' ? { unreadOnly: true } : {}),
               ...(mode === 'more' && nextCursor ? { cursor: nextCursor } : {}),
             },
@@ -193,12 +216,12 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
         setLoadingMore(false);
       }
     },
-    [filter, nextCursor, page, t]
+    [filter, nextCursor, page, severityFilter, t]
   );
 
   useEffect(() => {
     void loadNotifications('initial');
-  }, [filter]);
+  }, [filter, severityFilter]);
 
   useEffect(() => {
     if (!token) return;
@@ -206,16 +229,53 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
 
     void connectNotificationsSocket(token).catch(() => {});
 
-    const onNotificationEvent = () => {
+    const onNotificationV1 = (hint?: FeTypes.RealtimeNotificationInboxHint) => {
       if (!active) return;
+      const nid = hint?.notificationId;
+      if (nid) {
+        if (seenRealtimeIdsRef.current.has(nid)) {
+          return;
+        }
+        seenRealtimeIdsRef.current.add(nid);
+        if (seenRealtimeIdsRef.current.size > 200) {
+          seenRealtimeIdsRef.current.clear();
+        }
+      }
       void loadNotifications('silent');
     };
 
-    notificationsSocket.on('notifications', onNotificationEvent);
+    const onLegacyNotificationEvent = (payload?: FeTypes.RealtimeNotificationChanged) => {
+      if (!active) return;
+      const nid = payload?.notification?.id;
+      if (nid) {
+        if (seenRealtimeIdsRef.current.has(nid)) {
+          return;
+        }
+        seenRealtimeIdsRef.current.add(nid);
+      }
+      void loadNotifications('silent');
+    };
+
+    const unsubPush = subscribePushEvents((evt) => {
+      if (active && evt.kind === 'inbox') {
+        void loadNotifications('silent');
+      }
+    });
+
+    notificationsSocket.on(SOCKET_EVENTS.NOTIFICATIONS_V1, onNotificationV1);
+    notificationsSocket.on(
+      SOCKET_EVENTS.notifications.server.notifications,
+      onLegacyNotificationEvent,
+    );
 
     return () => {
       active = false;
-      notificationsSocket.off('notifications', onNotificationEvent);
+      unsubPush();
+      notificationsSocket.off(SOCKET_EVENTS.NOTIFICATIONS_V1, onNotificationV1);
+      notificationsSocket.off(
+        SOCKET_EVENTS.notifications.server.notifications,
+        onLegacyNotificationEvent,
+      );
     };
   }, [token, loadNotifications]);
 
@@ -244,16 +304,33 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
   };
 
   const navigateForNotification = (item: NotificationViewItem) => {
-    const entityType = (item.metadata?.relatedEntityType ?? '').toLowerCase();
-    const action = (item.metadata?.action ?? '').toLowerCase();
-    const haystack = `${entityType} ${action} ${item.title} ${item.message}`.toLowerCase();
+    const resourceType = (item.resourceType ?? '').toLowerCase();
+    const action = typeof item.data?.action === 'string' ? item.data.action.toLowerCase() : '';
+    const category = (item.category ?? '').toLowerCase();
+    const haystack = `${resourceType} ${category} ${action} ${item.title} ${item.message}`.toLowerCase();
+
+    if (resourceType === 'call_invitation' && item.resourceId) {
+      if (role === 'doctor') {
+        router.push(`/(doctor)/consultations`);
+      } else {
+        router.push(`/(patient)/appointments`);
+      }
+      return;
+    }
 
     if (role === 'doctor') {
-      if (haystack.includes('chat') || haystack.includes('message')) {
+      if (resourceType === 'chat' || resourceType === 'message' || haystack.includes('chat') || haystack.includes('message')) {
+        if (item.resourceId) {
+          router.push(`/(doctor)/chat/${item.resourceId}`);
+          return;
+        }
         router.push('/(doctor)/chat');
         return;
       }
       if (
+        resourceType === 'care_alert' ||
+        resourceType === 'care_task' ||
+        resourceType === 'care_enrollment' ||
         haystack.includes('alert') ||
         haystack.includes('care') ||
         haystack.includes('task') ||
@@ -266,25 +343,50 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
         router.push('/(doctor)/schedule');
         return;
       }
-      if (haystack.includes('consult') || haystack.includes('appointment') || haystack.includes('session')) {
+      if (
+        resourceType === 'consultation' ||
+        haystack.includes('consult') ||
+        haystack.includes('appointment') ||
+        haystack.includes('session')
+      ) {
         router.push('/(doctor)/consultations');
       }
       return;
     }
 
-    if (haystack.includes('chat') || haystack.includes('message')) {
+    if (resourceType === 'chat' || resourceType === 'message' || haystack.includes('chat') || haystack.includes('message')) {
       router.push('/(patient)/chat-hub');
       return;
     }
-    if (haystack.includes('consult') || haystack.includes('appointment') || haystack.includes('session')) {
+    if (
+      resourceType === 'consultation' ||
+      haystack.includes('consult') ||
+      haystack.includes('appointment') ||
+      haystack.includes('session')
+    ) {
       router.push('/(patient)/appointments');
       return;
     }
-    if (haystack.includes('subscription') || haystack.includes('payment') || haystack.includes('billing')) {
+    if (
+      resourceType === 'subscription' ||
+      resourceType === 'payment' ||
+      haystack.includes('subscription') ||
+      haystack.includes('payment') ||
+      haystack.includes('billing')
+    ) {
       router.push('/(patient)/premium');
       return;
     }
-    if (haystack.includes('alert') || haystack.includes('care') || haystack.includes('vital') || haystack.includes('metric')) {
+    if (
+      resourceType === 'care_alert' ||
+      resourceType === 'care_task' ||
+      resourceType === 'care_enrollment' ||
+      resourceType === 'health_metric' ||
+      haystack.includes('alert') ||
+      haystack.includes('care') ||
+      haystack.includes('vital') ||
+      haystack.includes('metric')
+    ) {
       router.push('/(patient)/health-metric');
     }
   };
@@ -370,22 +472,22 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
     });
   };
 
-  const renderTypeBadge = (type: NotificationViewItem['type']) => {
-    if (type === 'critical') {
+  const renderTypeBadge = (severity: FeTypes.NotificationSeverity) => {
+    if (severity === 'critical') {
       return (
         <View style={tw('w-10 h-10 rounded-full items-center justify-center bg-rose-100 dark:bg-rose-900/40')}>
           <AlertTriangle size={18} color={twInstance.color('text-rose-600 dark:text-rose-400')} />
         </View>
       );
     }
-    if (type === 'warning') {
+    if (severity === 'warning') {
       return (
         <View style={tw('w-10 h-10 rounded-full items-center justify-center bg-amber-100 dark:bg-amber-900/40')}>
           <Bell size={18} color={twInstance.color('text-amber-600 dark:text-amber-400')} />
         </View>
       );
     }
-    if (type === 'success') {
+    if (severity === 'success') {
       return (
         <View style={tw('w-10 h-10 rounded-full items-center justify-center bg-emerald-100 dark:bg-emerald-900/40')}>
           <CheckCircle2 size={18} color={twInstance.color('text-emerald-600 dark:text-emerald-400')} />
@@ -416,7 +518,7 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
         )}
       >
         <View style={tw('flex-row items-start')}>
-          {renderTypeBadge(item.type)}
+          {renderTypeBadge(item.severity)}
 
           <View style={tw('flex-1 ml-3')}>
             <View style={tw('flex-row items-center justify-between')}>
@@ -433,6 +535,16 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
                 {formatTimestamp(item.createdAt)}
               </Text>
             </View>
+
+            {item.category ? (
+              <View style={tw('flex-row items-center mt-1')}>
+                <View style={tw('px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800')}>
+                  <Text style={tw('text-[10px] font-semibold text-slate-600 dark:text-slate-300')}>
+                    {t(`mobile.notif_cat_${item.category}`, { defaultValue: item.category })}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             <Text style={tw('text-slate-600 dark:text-slate-300 text-sm mt-1.5 leading-5')}>
               {localized.message}
@@ -505,73 +617,136 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
           ) : null}
         </View>
 
-        <TouchableOpacity
-          onPress={() => void handleMarkAllRead()}
-          disabled={markingAll || unreadCount === 0}
-          style={tw(
-            `flex-row items-center px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 ${
-              markingAll || unreadCount === 0 ? 'opacity-50' : ''
-            }`
-          )}
-        >
-          {markingAll ? (
-            <ActivityIndicator size="small" color={twInstance.color('text-slate-600')} />
-          ) : (
-            <CheckCheck size={15} color={twInstance.color('text-slate-700 dark:text-slate-200')} />
-          )}
-          <Text style={tw('text-slate-700 dark:text-slate-200 text-xs font-semibold ml-1.5')}>
-            {t('mobile.notifications_mark_all_read')}
-          </Text>
-        </TouchableOpacity>
+        <View style={tw('flex-row items-center gap-2')}>
+          <TouchableOpacity
+            onPress={() => void loadNotifications('refresh')}
+            disabled={refreshing || loading}
+            accessibilityLabel={t('mobile.refresh', 'Refresh')}
+            style={tw(
+              `w-9 h-9 rounded-full items-center justify-center bg-slate-100 dark:bg-slate-800 ${
+                refreshing ? 'opacity-60' : ''
+              }`
+            )}
+          >
+            <RefreshCw size={16} color={twInstance.color('text-slate-700 dark:text-slate-200')} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => void handleMarkAllRead()}
+            disabled={markingAll || unreadCount === 0}
+            style={tw(
+              `flex-row items-center px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 ${
+                markingAll || unreadCount === 0 ? 'opacity-50' : ''
+              }`
+            )}
+          >
+            {markingAll ? (
+              <ActivityIndicator size="small" color={twInstance.color('text-slate-600')} />
+            ) : (
+              <CheckCheck size={15} color={twInstance.color('text-slate-700 dark:text-slate-200')} />
+            )}
+            <Text style={tw('text-slate-700 dark:text-slate-200 text-xs font-semibold ml-1.5')}>
+              {t('mobile.notifications_mark_all_read')}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Filter Bar */}
-      <View style={tw('flex-row px-4 pt-3 pb-1 gap-2')}>
-        <TouchableOpacity
-          onPress={() => setFilter('all')}
-          style={tw(
-            `px-4 py-2 rounded-full border ${
-              filter === 'all'
-                ? 'bg-slate-900 dark:bg-brand border-slate-900 dark:border-brand'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-            }`
-          )}
-        >
-          <Text
+      <View style={tw('px-4 pt-3 pb-1 gap-2')}>
+        <View style={tw('flex-row gap-2')}>
+          <TouchableOpacity
+            onPress={() => {
+              setPage(1);
+              setNextCursor(undefined);
+              setFilter('all');
+            }}
             style={tw(
-              `text-xs font-bold ${
+              `px-4 py-2 rounded-full border ${
                 filter === 'all'
-                  ? 'text-white dark:text-slate-900'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'bg-slate-900 dark:bg-brand border-slate-900 dark:border-brand'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
               }`
             )}
           >
-            {t('mobile.notifications_filter_all')}
-          </Text>
-        </TouchableOpacity>
+            <Text
+              style={tw(
+                `text-xs font-bold ${
+                  filter === 'all'
+                    ? 'text-white dark:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`
+              )}
+            >
+              {t('mobile.notifications_filter_all')}
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          onPress={() => setFilter('unread')}
-          style={tw(
-            `px-4 py-2 rounded-full border ${
-              filter === 'unread'
-                ? 'bg-slate-900 dark:bg-brand border-slate-900 dark:border-brand'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-            }`
-          )}
-        >
-          <Text
+          <TouchableOpacity
+            onPress={() => {
+              setPage(1);
+              setNextCursor(undefined);
+              setFilter('unread');
+            }}
             style={tw(
-              `text-xs font-bold ${
+              `px-4 py-2 rounded-full border ${
                 filter === 'unread'
-                  ? 'text-white dark:text-slate-900'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'bg-slate-900 dark:bg-brand border-slate-900 dark:border-brand'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
               }`
             )}
           >
-            {t('mobile.notifications_filter_unread')} ({unreadCount})
-          </Text>
-        </TouchableOpacity>
+            <Text
+              style={tw(
+                `text-xs font-bold ${
+                  filter === 'unread'
+                    ? 'text-white dark:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`
+              )}
+            >
+              {t('mobile.notifications_filter_unread')} ({unreadCount})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={tw('gap-2 pb-1')}
+        >
+          {SEVERITY_FILTERS.map((sev) => {
+            const active = severityFilter === sev;
+            return (
+              <TouchableOpacity
+                key={sev}
+                onPress={() => {
+                  setPage(1);
+                  setNextCursor(undefined);
+                  setSeverityFilter(sev);
+                }}
+                style={tw(
+                  `px-3 py-1.5 rounded-full border ${
+                    active
+                      ? 'bg-sky-600 border-sky-600'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                  }`
+                )}
+              >
+                <Text
+                  style={tw(
+                    `text-xs font-semibold ${
+                      active ? 'text-white' : 'text-slate-600 dark:text-slate-300'
+                    }`
+                  )}
+                >
+                  {sev === 'all'
+                    ? t('mobile.notif_severity_all', 'All severities')
+                    : t(`mobile.notif_severity_${sev}`, { defaultValue: sev })}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {loading && items.length === 0 ? (

@@ -17,9 +17,10 @@ import { Profile } from "./features/profile/page/profile";
 import { MedicalFacilities } from "./features/medical-facilities/pages/medical-facilities";
 import { CareProgram } from "./features/care-program/pages/care-program";
 import { AuditLogs } from "./features/audit-logs/pages/audit-logs";
+import { NotificationCampaigns } from "./features/notification-campaigns/pages/notification-campaigns";
 import { useAuthStore } from "@repo/ui/store/useAuthStore";
 import { normalizeAdminRole, type AdminRole } from "@repo/ui/types/auth";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLogout } from "./features/auth/hooks/useLogout";
 import { getCurrentAdmin } from "./features/auth/services/get-current-admin.service";
 import { ConfirmationModal } from "@repo/ui/components/complex-modal/ConfirmationModal";
@@ -28,6 +29,7 @@ import { Services } from "./features/shared/pages/services";
 import { Contact } from "./features/shared/pages/contact";
 import { AccountBannedModal } from "./components/AccountBannedModal";
 import { useNotificationSync } from "./hooks/useNotificationSync";
+import { useNotifications } from "./hooks/useNotifications";
 import { useTranslation } from "react-i18next";
 
 const ADMIN_ALLOWED_PATHS: Record<AdminRole, string[]> = {
@@ -38,6 +40,7 @@ const ADMIN_ALLOWED_PATHS: Record<AdminRole, string[]> = {
     "/care-program",
     "/medical-facilities",
     "/ai-knowledge-base",
+    "/notification-campaigns",
     "/premium-management",
     "/appointments",
     "/violation-reports",
@@ -109,6 +112,31 @@ function ProtectedRoutes() {
   const [roleSynced, setRoleSynced] = useState(Boolean(user?.adminRole));
 
   const { logout } = useLogout();
+  const {
+    notifications,
+    unreadCount,
+    isLoading: notificationsLoading,
+    isRefreshing: notificationsRefreshing,
+    isMarkingAll: notificationsMarkingAll,
+    error: notificationsError,
+    refresh: refreshNotifications,
+    markAllAsRead: markAllNotificationsRead,
+    markAsRead: markNotificationRead,
+    remove: deleteNotification,
+  } = useNotifications({ enabled: isAuthenticated });
+
+  const headerNotifications = useMemo(
+    () =>
+      notifications.map((item) => ({
+        id: item.id,
+        title: item.title,
+        message: item.message,
+        createdAt: item.createdAt,
+        read: item.isRead,
+        type: item.type,
+      })),
+    [notifications],
+  );
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -143,7 +171,29 @@ function ProtectedRoutes() {
     }
   }
 
-  return <Layout onLogout={logout} />;
+  return (
+    <Layout
+      onLogout={logout}
+      notifications={headerNotifications}
+      notificationsUnreadCount={unreadCount}
+      notificationsLoading={notificationsLoading}
+      notificationsRefreshing={notificationsRefreshing}
+      notificationsMarkingAll={notificationsMarkingAll}
+      notificationsError={notificationsError}
+      onRefreshNotifications={() => {
+        void refreshNotifications();
+      }}
+      onMarkAllNotificationsRead={() => {
+        void markAllNotificationsRead();
+      }}
+      onMarkNotificationRead={(id) => {
+        void markNotificationRead(id);
+      }}
+      onDeleteNotification={(id) => {
+        void deleteNotification(id);
+      }}
+    />
+  );
 }
 
 function App() {
@@ -205,6 +255,7 @@ function App() {
             <Route path="/user-management" element={<UserManagement />} />
             <Route path="/doc-verification" element={<DocumentVerification />} />
             <Route path="/ai-knowledge-base" element={<AIManagement />} />
+            <Route path="/notification-campaigns" element={<NotificationCampaigns />} />
             <Route path="/premium-management" element={<PremiumManagement />} />
             <Route path="/appointments" element={<AppointmentManagement />} />
             <Route path="/violation-reports" element={<ViolationReport />} />

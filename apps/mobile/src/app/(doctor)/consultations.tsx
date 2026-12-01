@@ -408,7 +408,7 @@ export default function DoctorConsultationsScreen() {
       });
       await fetchData(1, false);
       if (calledId) {
-        router.push(`/(doctor)/video-call?consultationId=${calledId}`);
+        router.push(`/(doctor)/video-call?consultationId=${calledId}&mode=video&isCaller=1`);
       }
     } catch (err) {
       Toast.show({
@@ -768,7 +768,7 @@ export default function DoctorConsultationsScreen() {
           {/* Current Session Banner */}
           {currentSessionId && (
             <TouchableOpacity
-              onPress={() => router.push(`/(doctor)/video-call?consultationId=${currentSessionId}`)}
+              onPress={() => router.push(`/(doctor)/video-call?consultationId=${currentSessionId}&mode=video&isCaller=1`)}
               style={tw(
                 'p-4 rounded-2xl bg-emerald-600 flex-row items-center justify-between',
               )}
@@ -863,7 +863,7 @@ export default function DoctorConsultationsScreen() {
                             <MessageCircle size={15} color="#0d9488" />
                           </TouchableOpacity>
                           <TouchableOpacity
-                            onPress={() => router.push(`/(doctor)/video-call?consultationId=${entry.consultationId}`)}
+                            onPress={() => router.push(`/(doctor)/video-call?consultationId=${entry.consultationId}&mode=video&isCaller=1`)}
                             style={tw('px-3 py-2 rounded-lg bg-teal-600')}
                           >
                             <Text style={tw('text-xs font-bold text-white')}>
@@ -1073,7 +1073,7 @@ export default function DoctorConsultationsScreen() {
 
                     {access.canVideoCall && (
                       <TouchableOpacity
-                        onPress={() => router.push(`/(doctor)/video-call?consultationId=${row.id}`)}
+                        onPress={() => router.push(`/(doctor)/video-call?consultationId=${row.id}&mode=video&isCaller=1`)}
                         style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600')}
                       >
                         <Video size={14} color="#ffffff" />

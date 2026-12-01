@@ -19,6 +19,7 @@ import {
   Activity,
   AlertCircle,
   Bell,
+  BellRing,
   Building2,
   Calendar,
   Camera,
@@ -67,8 +68,10 @@ import {
 import {
   AvatarPickerModal,
   PrivacyDataModal,
+  PushDevicesModal,
   SecuritySessionsModal,
 } from '@/components/modals';
+import { unregisterCurrentDevicePushToken } from '@/services/pushNotifications';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 type SubscriptionItem = FeTypes.PatientBillingReadSubscriptionsResponse['items'][number];
@@ -129,6 +132,7 @@ export default function PatientProfileScreen() {
 
   const [avatarModalVisible, setAvatarModalVisible] = useState(false);
   const [securityModalVisible, setSecurityModalVisible] = useState(false);
+  const [pushDevicesModalVisible, setPushDevicesModalVisible] = useState(false);
   const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
@@ -336,6 +340,7 @@ export default function PatientProfileScreen() {
           if (isLoggingOut) return;
           setIsLoggingOut(true);
           try {
+            await unregisterCurrentDevicePushToken().catch(() => {});
             await logout();
             router.replace('/(auth)/login');
           } finally {
@@ -976,6 +981,11 @@ export default function PatientProfileScreen() {
                   onPress: () => setSecurityModalVisible(true),
                 },
                 {
+                  icon: BellRing,
+                  label: t('mobile.push_devices_menu', 'Push Notification Devices'),
+                  onPress: () => setPushDevicesModalVisible(true),
+                },
+                {
                   icon: ShieldCheck,
                   label: t('mobile.privacy_data'),
                   onPress: () => setPrivacyModalVisible(true),
@@ -1134,6 +1144,11 @@ export default function PatientProfileScreen() {
       <PrivacyDataModal
         visible={privacyModalVisible}
         onClose={() => setPrivacyModalVisible(false)}
+      />
+
+      <PushDevicesModal
+        visible={pushDevicesModalVisible}
+        onClose={() => setPushDevicesModalVisible(false)}
       />
     </SafeAreaView>
   );

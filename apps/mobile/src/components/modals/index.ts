@@ -22,6 +22,7 @@ export { EducationTaskModal } from './EducationTaskModal';
 export { AppointmentTaskLinkModal } from './AppointmentTaskLinkModal';
 export type { AppointmentConsultationOutcome } from './AppointmentTaskLinkModal';
 export { SecuritySessionsModal } from './SecuritySessionsModal';
+export { PushDevicesModal } from './PushDevicesModal';
 export { PrivacyDataModal } from './PrivacyDataModal';
 export { DoctorReviewTaskModal } from './DoctorReviewTaskModal';
 export type { DoctorReviewReasonCode } from './DoctorReviewTaskModal';

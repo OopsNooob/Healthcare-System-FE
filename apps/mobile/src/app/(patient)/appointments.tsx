@@ -992,7 +992,7 @@ export default function AppointmentsScreen() {
                               <TouchableOpacity
                                 onPress={() =>
                                   router.push(
-                                    `/(patient)/video-call?consultationId=${apt.id}&doctorId=${apt.doctorId}`,
+                                    `/(patient)/video-call?consultationId=${apt.id}&doctorId=${apt.doctorId}&mode=video&isCaller=1`,
                                   )
                                 }
                                 style={tw('flex-1 bg-brand py-3.5 rounded-xl flex-row justify-center items-center')}

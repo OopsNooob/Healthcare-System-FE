@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import {
   Bell,
+  BellRing,
   Briefcase,
   Building2,
   Calendar,
@@ -66,9 +67,11 @@ import {
   DocUploadModal,
   DocViewerModal,
   DoctorReviewsModal,
+  PushDevicesModal,
   SecuritySessionsModal,
   type VerificationDocument,
 } from '@/components/modals';
+import { unregisterCurrentDevicePushToken } from '@/services/pushNotifications';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 interface DoctorFormState {
@@ -134,6 +137,7 @@ export default function DoctorProfileScreen() {
   const [viewingDoc, setViewingDoc] = useState<VerificationDocument | null>(null);
   const [reviewsModalVisible, setReviewsModalVisible] = useState(false);
   const [securityModalVisible, setSecurityModalVisible] = useState(false);
+  const [pushDevicesModalVisible, setPushDevicesModalVisible] = useState(false);
 
   const loadDoctorProfile = useCallback(
     async (silent = false) => {
@@ -413,6 +417,7 @@ export default function DoctorProfileScreen() {
           if (isLoggingOut) return;
           setIsLoggingOut(true);
           try {
+            await unregisterCurrentDevicePushToken().catch(() => {});
             await logout();
             router.replace('/(auth)/login');
           } finally {
@@ -1033,6 +1038,22 @@ export default function DoctorProfileScreen() {
                 />
               </TouchableOpacity>
 
+              <TouchableOpacity
+                onPress={() => setPushDevicesModalVisible(true)}
+                style={tw('flex-row items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800')}
+              >
+                <View style={tw('flex-row items-center')}>
+                  <BellRing size={18} color={twInstance.color('text-slate-600 dark:text-slate-300')} />
+                  <Text style={tw('text-sm font-medium text-slate-800 dark:text-slate-100 ml-3')}>
+                    {t('mobile.push_devices_menu', 'Push Notification Devices')}
+                  </Text>
+                </View>
+                <ChevronRight
+                  size={16}
+                  color={twInstance.color('text-slate-400 dark:text-slate-500')}
+                />
+              </TouchableOpacity>
+
               <View style={tw('flex-row items-center justify-between')}>
                 <View style={tw('flex-row items-center')}>
                   {isDark ? (
@@ -1172,6 +1193,11 @@ export default function DoctorProfileScreen() {
             params: { email: savedForm.email || '' },
           })
         }
+      />
+
+      <PushDevicesModal
+        visible={pushDevicesModalVisible}
+        onClose={() => setPushDevicesModalVisible(false)}
       />
     </SafeAreaView>
   );
