@@ -6,6 +6,8 @@ type MarkdownTextProps = {
   content: string;
   isDark?: boolean;
   inverse?: boolean;
+  size?: 'sm' | 'xs';
+  textClassName?: string;
 };
 
 type InlineToken =
@@ -49,6 +51,7 @@ function renderInlineTokens(
   baseColorClass: string,
   codeColorClass: string,
   keyPrefix: string,
+  codeSizeClass = 'text-[13px]',
 ) {
   const tokens = tokenizeInline(line);
   return tokens.map((token, idx) => {
@@ -71,7 +74,7 @@ function renderInlineTokens(
       return (
         <Text
           key={key}
-          style={tw(`font-mono text-[13px] px-1 rounded ${codeColorClass}`)}
+          style={tw(`font-mono ${codeSizeClass} px-1 rounded ${codeColorClass}`)}
         >
           {token.value}
         </Text>
@@ -84,10 +87,14 @@ function renderInlineTokens(
 export const MarkdownText: React.FC<MarkdownTextProps> = ({
   content,
   inverse = false,
+  size = 'sm',
+  textClassName,
 }) => {
-  const baseTextClass = inverse
-    ? 'text-white'
-    : 'text-slate-800 dark:text-slate-100';
+  const baseTextClass = textClassName
+    ? textClassName
+    : inverse
+      ? 'text-white'
+      : 'text-slate-800 dark:text-slate-100';
   const headingClass = inverse
     ? 'text-white'
     : 'text-slate-900 dark:text-white';
@@ -97,6 +104,8 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
   const codeClass = inverse
     ? 'bg-indigo-700 text-white'
     : 'bg-slate-200/80 dark:bg-slate-700 text-slate-900 dark:text-slate-100';
+  const bodySizeClass = size === 'xs' ? 'text-xs leading-5' : 'text-[14px] leading-5';
+  const codeSizeClass = size === 'xs' ? 'text-[11px]' : 'text-[13px]';
 
   const normalized = content.replace(/\r\n/g, '\n').trim();
   const lines = normalized.split('\n');
@@ -122,7 +131,15 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
         if (headingMatch) {
           const level = headingMatch[1].length;
           const sizeClass =
-            level === 1 ? 'text-[16px]' : level === 2 ? 'text-[15px]' : 'text-[14px]';
+            size === 'xs'
+              ? level === 1
+                ? 'text-sm'
+                : 'text-xs'
+              : level === 1
+                ? 'text-[16px]'
+                : level === 2
+                  ? 'text-[15px]'
+                  : 'text-[14px]';
           return (
             <Text
               key={`h-${index}`}
@@ -133,6 +150,7 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
                 headingClass,
                 codeClass,
                 `h-${index}`,
+                codeSizeClass,
               )}
             </Text>
           );
@@ -143,15 +161,16 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
           const marker = /^[-*•]$/.test(bulletMatch[1]) ? '•' : bulletMatch[1];
           return (
             <View key={`li-${index}`} style={tw('flex-row items-start pl-1')}>
-              <Text style={tw(`text-[14px] font-bold mr-2 leading-5 ${bulletClass}`)}>
+              <Text style={tw(`${bodySizeClass} font-bold mr-2 ${bulletClass}`)}>
                 {marker}
               </Text>
-              <Text style={tw(`flex-1 text-[14px] leading-5 ${baseTextClass}`)}>
+              <Text style={tw(`flex-1 ${bodySizeClass} ${baseTextClass}`)}>
                 {renderInlineTokens(
                   bulletMatch[2],
                   baseTextClass,
                   codeClass,
                   `li-${index}`,
+                  codeSizeClass,
                 )}
               </Text>
             </View>
@@ -159,8 +178,14 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
         }
 
         return (
-          <Text key={`p-${index}`} style={tw(`text-[14px] leading-5 ${baseTextClass}`)}>
-            {renderInlineTokens(line, baseTextClass, codeClass, `p-${index}`)}
+          <Text key={`p-${index}`} style={tw(`${bodySizeClass} ${baseTextClass}`)}>
+            {renderInlineTokens(
+              line,
+              baseTextClass,
+              codeClass,
+              `p-${index}`,
+              codeSizeClass,
+            )}
           </Text>
         );
       })}

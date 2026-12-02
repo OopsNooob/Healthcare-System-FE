@@ -43,6 +43,7 @@ import {
   type FeTypes,
 } from '@repo/shared-hooks';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { MarkdownText } from '@/components/ui/MarkdownText';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
 type ConversationType =
@@ -950,9 +951,7 @@ export default function AiChatHistoryScreen() {
                         {t('mobile.ai_health_summary_overview', 'Overview')}
                       </Text>
                     </View>
-                    <Text style={tw('text-sm leading-6 text-slate-800 dark:text-slate-100')}>
-                      {healthSummaryData.data.overview}
-                    </Text>
+                    <MarkdownText content={healthSummaryData.data.overview} isDark={isDark} />
                   </View>
 
                   {/* Recent Vital Highlights */}
@@ -968,7 +967,14 @@ export default function AiChatHistoryScreen() {
                         {healthSummaryData.data.recentVitalHighlights.map((item, idx) => (
                           <View key={idx} style={tw('flex-row items-start')}>
                             <Text style={tw('text-emerald-600 dark:text-emerald-400 font-bold mr-2')}>•</Text>
-                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                            <View style={tw('flex-1')}>
+                              <MarkdownText
+                                content={item}
+                                isDark={isDark}
+                                size="xs"
+                                textClassName="text-slate-700 dark:text-slate-300"
+                              />
+                            </View>
                           </View>
                         ))}
                       </View>
@@ -988,7 +994,14 @@ export default function AiChatHistoryScreen() {
                         {healthSummaryData.data.selfCareSuggestions.map((item, idx) => (
                           <View key={idx} style={tw('flex-row items-start')}>
                             <Text style={tw('text-emerald-600 dark:text-emerald-400 font-bold mr-2')}>•</Text>
-                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                            <View style={tw('flex-1')}>
+                              <MarkdownText
+                                content={item}
+                                isDark={isDark}
+                                size="xs"
+                                textClassName="text-slate-700 dark:text-slate-300"
+                              />
+                            </View>
                           </View>
                         ))}
                       </View>
@@ -1008,7 +1021,14 @@ export default function AiChatHistoryScreen() {
                         {healthSummaryData.data.questionsForDoctor.map((item, idx) => (
                           <View key={idx} style={tw('flex-row items-start')}>
                             <Text style={tw('text-amber-600 dark:text-amber-400 font-bold mr-2')}>•</Text>
-                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                            <View style={tw('flex-1')}>
+                              <MarkdownText
+                                content={item}
+                                isDark={isDark}
+                                size="xs"
+                                textClassName="text-slate-700 dark:text-slate-300"
+                              />
+                            </View>
                           </View>
                         ))}
                       </View>
@@ -1018,10 +1038,17 @@ export default function AiChatHistoryScreen() {
                   {/* Disclaimer */}
                   <View style={tw('p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 flex-row items-start')}>
                     <ShieldAlert color="#d97706" size={16} style={tw('mt-0.5 mr-2')} />
-                    <Text style={tw('flex-1 text-[11px] leading-4 text-amber-800 dark:text-amber-200')}>
-                      {healthSummaryData.data.disclaimer ||
-                        t('mobile.ai_disclaimer', 'This summary is for informational support only and does not replace professional medical advice.')}
-                    </Text>
+                    <View style={tw('flex-1')}>
+                      <MarkdownText
+                        content={
+                          healthSummaryData.data.disclaimer ||
+                          t('mobile.ai_disclaimer', 'This summary is for informational support only and does not replace professional medical advice.')
+                        }
+                        isDark={isDark}
+                        size="xs"
+                        textClassName="text-amber-800 dark:text-amber-200"
+                      />
+                    </View>
                   </View>
                 </>
               ) : (

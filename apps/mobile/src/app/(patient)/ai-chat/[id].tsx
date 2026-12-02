@@ -142,9 +142,10 @@ function isSyntheticOpener(content: string): boolean {
 }
 
 export default function AiChatSessionScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colorScheme } = useThemeContext();
   const isDark = colorScheme === 'dark';
+  const apiLanguage: 'vi' | 'en' = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'vi';
   const router = useRouter();
   const { id, prefill, fresh } = useLocalSearchParams<{
     id?: string;
@@ -494,6 +495,7 @@ export default function AiChatSessionScreen() {
           body: {
             ...(trimmed ? { message: trimmed } : {}),
             conversationType: selectedType,
+            language: apiLanguage,
             ...(uploadFiles ? { images: uploadFiles } : {}),
           },
           ...(uploadFiles ? { images: uploadFiles } : {}),
@@ -550,7 +552,7 @@ export default function AiChatSessionScreen() {
         setSending(false);
       }
     },
-    [activeConversationId, formatMsgTime, loadQuotaBanner, selectedType, sending, t]
+    [activeConversationId, apiLanguage, formatMsgTime, loadQuotaBanner, selectedType, sending, t]
   );
 
   useEffect(() => {
