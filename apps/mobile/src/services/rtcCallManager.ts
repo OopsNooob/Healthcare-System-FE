@@ -152,6 +152,7 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
   const { consultationId, token, mode, isCaller, startWithVideo, fallbackIceServers, callbacks } =
     options;
 
+  const isPolite = !isCaller;
   let pc: RTCPeerConnection | null = null;
   let localStream: MediaStream | null = null;
   let remoteStream: MediaStream | null = null;
@@ -161,11 +162,16 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
   let localReady = false;
   let peerReady = false;
   let offerSent = false;
+  let initialHandshakeCompleted = false;
+  let mediaConnected = false;
+  let makingOffer = false;
+  let needsVideoRenegotiation = false;
   let remoteDescriptionSet = false;
   let isMutedState = false;
   let hasCameraState = false;
   let videoSendNegotiated = false;
   let pendingIceCandidates: Array<FeTypes.RealtimeCallIceCandidatePayload> = [];
+  let signalingQueue: Promise<void> = Promise.resolve();
 
   const cleanupResources = () => {
     if (heartbeatTimer) {
@@ -264,150 +270,237 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     }
   };
 
-  const maybeSendOffer = async () => {
-    if (disposed || !isCaller || offerSent || !pc || !localReady || !peerReady) {
-      return;
-    }
-    offerSent = true;
-    callbacks.onStateChange('connecting');
+  // Serialize peer connection SDP/ICE/transceiver mutations so async callbacks cannot interleave.
+  const enqueueSignalingOp = <T>(op: () => Promise<T>): Promise<T> => {
+    const run = signalingQueue.then(op, op);
+    signalingQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 
+  const rollbackLocalOfferIfNeeded = async () => {
+    if (disposed || !pc || pc.signalingState !== 'have-local-offer') return;
     try {
-      const offer = await pc.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: mode === 'video',
-      });
-      const sdp = typeof offer?.sdp === 'string' ? offer.sdp : '';
-      if (!sdp || sdp.length > MAX_SDP_LENGTH) {
-        offerSent = false;
-        callbacks.onError('SDP offer exceeded allowed signaling payload limit.');
-        return;
-      }
-
-      await pc.setLocalDescription(new RTCSessionDescription({ type: 'offer', sdp }));
-      await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_OFFER, {
-        consultationId,
-        description: {
-          type: 'offer',
-          sdp,
-        },
-      });
-    } catch (err) {
-      offerSent = false;
-      if (!disposed) {
-        callbacks.onError(err instanceof Error ? err.message : 'Failed to send WebRTC offer.');
-      }
+      await pc.setLocalDescription({ type: 'rollback', sdp: '' });
+    } catch {
+      // Ignore rollback errors if PeerConnection already transitioned or closed
     }
   };
 
-  const renegotiate = async () => {
-    if (disposed || !pc || !joined || pc.signalingState !== 'stable') return;
+  const maybeSendOffer = () =>
+    enqueueSignalingOp(async () => {
+      if (
+        disposed ||
+        !isCaller ||
+        offerSent ||
+        initialHandshakeCompleted ||
+        makingOffer ||
+        !pc ||
+        !localReady ||
+        !peerReady ||
+        pc.signalingState !== 'stable'
+      ) {
+        return;
+      }
+      offerSent = true;
+      makingOffer = true;
+      callbacks.onStateChange('connecting');
+
+      try {
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: mode === 'video',
+        });
+        const sdp = typeof offer?.sdp === 'string' ? offer.sdp : '';
+        if (!sdp || sdp.length > MAX_SDP_LENGTH) {
+          offerSent = false;
+          callbacks.onError('SDP offer exceeded allowed signaling payload limit.');
+          return;
+        }
+        if (disposed || !pc) return;
+
+        await pc.setLocalDescription(new RTCSessionDescription({ type: 'offer', sdp }));
+        await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_OFFER, {
+          consultationId,
+          description: {
+            type: 'offer',
+            sdp,
+          },
+        });
+      } catch (err) {
+        await rollbackLocalOfferIfNeeded();
+        offerSent = false;
+        if (!disposed) {
+          callbacks.onError(err instanceof Error ? err.message : 'Failed to send WebRTC offer.');
+        }
+      } finally {
+        makingOffer = false;
+      }
+    });
+
+  // Only called from inside enqueueSignalingOp so signaling operations stay strictly serialized.
+  const renegotiateInternal = async (): Promise<boolean> => {
+    if (
+      disposed ||
+      !pc ||
+      !joined ||
+      !peerReady ||
+      !initialHandshakeCompleted ||
+      makingOffer ||
+      pc.signalingState !== 'stable'
+    ) {
+      return false;
+    }
+    makingOffer = true;
     try {
       const offer = await pc.createOffer({
         offerToReceiveAudio: true,
         offerToReceiveVideo: mode === 'video',
       });
       const sdp = typeof offer?.sdp === 'string' ? offer.sdp : '';
-      if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
+      if (!sdp || sdp.length > MAX_SDP_LENGTH) return false;
+      if (disposed || !pc) return false;
+
       await pc.setLocalDescription(new RTCSessionDescription({ type: 'offer', sdp }));
       await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_OFFER, {
         consultationId,
         description: { type: 'offer', sdp },
       });
+      videoSendNegotiated = true;
+      needsVideoRenegotiation = false;
+      return true;
     } catch {
-      // Renegotiation is best-effort; the existing media session stays alive
+      await rollbackLocalOfferIfNeeded();
+      return false;
+    } finally {
+      makingOffer = false;
     }
   };
 
-  const handleOfferSignal = async (payload?: Record<string, unknown>) => {
-    if (disposed || !pc) return;
-    const desc = payload?.description as { type?: unknown; sdp?: unknown } | undefined;
-    const sdp = typeof desc?.sdp === 'string' ? desc.sdp : '';
-    if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
+  const flushDeferredVideoRenegotiationInternal = async () => {
+    if (needsVideoRenegotiation && !videoSendNegotiated && hasCameraState && mediaConnected) {
+      await renegotiateInternal();
+    }
+  };
 
-    try {
-      if (!remoteDescriptionSet) callbacks.onStateChange('connecting');
-      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }));
-      remoteDescriptionSet = true;
-      await flushPendingRemoteIce();
+  const handleOfferSignal = (payload?: Record<string, unknown>) =>
+    enqueueSignalingOp(async () => {
+      if (disposed || !pc) return;
+      const desc = payload?.description as { type?: unknown; sdp?: unknown } | undefined;
+      const sdp = typeof desc?.sdp === 'string' ? desc.sdp : '';
+      if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
 
-      if (mode === 'video') {
-        for (const transceiver of pc.getTransceivers()) {
-          const kind =
-            transceiver.receiver?.track?.kind ?? transceiver.sender?.track?.kind ?? '';
-          if (kind === 'video' && transceiver.direction === 'recvonly') {
-            transceiver.direction = 'sendrecv';
-          }
-        }
+      const offerCollision = makingOffer || pc.signalingState !== 'stable';
+      if (!isPolite && offerCollision) {
+        return;
+      }
+      if (isPolite && offerCollision && pc.signalingState === 'have-local-offer') {
+        await rollbackLocalOfferIfNeeded();
+        if (disposed || !pc) return;
       }
 
-      const answer = await pc.createAnswer();
-      const answerSdp = typeof answer?.sdp === 'string' ? answer.sdp : '';
-      if (!answerSdp || answerSdp.length > MAX_SDP_LENGTH) {
-        callbacks.onError('SDP answer exceeded allowed signaling payload limit.');
+      try {
+        if (!remoteDescriptionSet) callbacks.onStateChange('connecting');
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }));
+        if (disposed || !pc) return;
+        remoteDescriptionSet = true;
+        await flushPendingRemoteIce();
+        if (disposed || !pc) return;
+
+        if (mode === 'video') {
+          for (const transceiver of pc.getTransceivers()) {
+            const kind =
+              transceiver.receiver?.track?.kind ?? transceiver.sender?.track?.kind ?? '';
+            if (kind === 'video' && transceiver.direction === 'recvonly') {
+              transceiver.direction = 'sendrecv';
+            }
+          }
+        }
+
+        const answer = await pc.createAnswer();
+        const answerSdp = typeof answer?.sdp === 'string' ? answer.sdp : '';
+        if (!answerSdp || answerSdp.length > MAX_SDP_LENGTH) {
+          callbacks.onError('SDP answer exceeded allowed signaling payload limit.');
+          return;
+        }
+        if (disposed || !pc) return;
+
+        await pc.setLocalDescription(new RTCSessionDescription({ type: 'answer', sdp: answerSdp }));
+        await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_ANSWER, {
+          consultationId,
+          description: {
+            type: 'answer',
+            sdp: answerSdp,
+          },
+        });
+        initialHandshakeCompleted = true;
+        offerSent = true;
+        await flushDeferredVideoRenegotiationInternal();
+      } catch (err) {
+        if (!disposed) {
+          callbacks.onError(err instanceof Error ? err.message : 'Failed to handle incoming call offer.');
+        }
+      }
+    });
+
+  const handleAnswerSignal = (payload?: Record<string, unknown>) =>
+    enqueueSignalingOp(async () => {
+      if (disposed || !pc) return;
+      const desc = payload?.description as { type?: unknown; sdp?: unknown } | undefined;
+      const sdp = typeof desc?.sdp === 'string' ? desc.sdp : '';
+      if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
+
+      // Guard against stale or duplicate answers arriving when no local offer is pending
+      if (pc.signalingState !== 'have-local-offer') {
         return;
       }
 
-      await pc.setLocalDescription(new RTCSessionDescription({ type: 'answer', sdp: answerSdp }));
-      await emitCallWithAck<FeTypes.RealtimeCallSignalAck>(SOCKET_EVENTS.CALL_ANSWER, {
-        consultationId,
-        description: {
-          type: 'answer',
-          sdp: answerSdp,
-        },
-      });
-    } catch (err) {
-      if (!disposed) {
-        callbacks.onError(err instanceof Error ? err.message : 'Failed to handle incoming call offer.');
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp }));
+        if (disposed || !pc) return;
+        remoteDescriptionSet = true;
+        initialHandshakeCompleted = true;
+        await flushPendingRemoteIce();
+        await flushDeferredVideoRenegotiationInternal();
+      } catch (err) {
+        if (!disposed) {
+          callbacks.onError(err instanceof Error ? err.message : 'Failed to apply remote answer.');
+        }
       }
-    }
-  };
+    });
 
-  const handleAnswerSignal = async (payload?: Record<string, unknown>) => {
-    if (disposed || !pc) return;
-    const desc = payload?.description as { type?: unknown; sdp?: unknown } | undefined;
-    const sdp = typeof desc?.sdp === 'string' ? desc.sdp : '';
-    if (!sdp || sdp.length > MAX_SDP_LENGTH) return;
+  const handleIceSignal = (payload?: Record<string, unknown>) =>
+    enqueueSignalingOp(async () => {
+      if (disposed || !pc) return;
+      const raw = payload?.candidate as FeTypes.RealtimeCallIceCandidatePayload | undefined;
+      const candStr = typeof raw?.candidate === 'string' ? raw.candidate : '';
+      if (!candStr || candStr.length > MAX_ICE_CANDIDATE_LENGTH) return;
 
-    try {
-      await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp }));
-      remoteDescriptionSet = true;
-      await flushPendingRemoteIce();
-    } catch (err) {
-      if (!disposed) {
-        callbacks.onError(err instanceof Error ? err.message : 'Failed to apply remote answer.');
+      const normalized: FeTypes.RealtimeCallIceCandidatePayload = {
+        candidate: candStr,
+        ...(typeof raw?.sdpMid === 'string' ? { sdpMid: raw.sdpMid } : {}),
+        ...(typeof raw?.sdpMLineIndex === 'number' ? { sdpMLineIndex: raw.sdpMLineIndex } : {}),
+      };
+
+      if (!remoteDescriptionSet) {
+        pendingIceCandidates.push(normalized);
+        return;
       }
-    }
-  };
 
-  const handleIceSignal = async (payload?: Record<string, unknown>) => {
-    if (disposed || !pc) return;
-    const raw = payload?.candidate as FeTypes.RealtimeCallIceCandidatePayload | undefined;
-    const candStr = typeof raw?.candidate === 'string' ? raw.candidate : '';
-    if (!candStr || candStr.length > MAX_ICE_CANDIDATE_LENGTH) return;
-
-    const normalized: FeTypes.RealtimeCallIceCandidatePayload = {
-      candidate: candStr,
-      ...(typeof raw?.sdpMid === 'string' ? { sdpMid: raw.sdpMid } : {}),
-      ...(typeof raw?.sdpMLineIndex === 'number' ? { sdpMLineIndex: raw.sdpMLineIndex } : {}),
-    };
-
-    if (!remoteDescriptionSet) {
-      pendingIceCandidates.push(normalized);
-      return;
-    }
-
-    try {
-      await pc.addIceCandidate(
-        new RTCIceCandidate({
-          candidate: normalized.candidate,
-          sdpMid: normalized.sdpMid ?? undefined,
-          sdpMLineIndex: normalized.sdpMLineIndex ?? undefined,
-        }),
-      );
-    } catch {
-      // Ignore late ICE candidates
-    }
-  };
+      try {
+        await pc.addIceCandidate(
+          new RTCIceCandidate({
+            candidate: normalized.candidate,
+            sdpMid: normalized.sdpMid ?? undefined,
+            sdpMLineIndex: normalized.sdpMLineIndex ?? undefined,
+          }),
+        );
+      } catch {
+        // Ignore late ICE candidates
+      }
+    });
 
   const onCallSignal = (...args: unknown[]) => {
     if (disposed) return;
@@ -431,6 +524,7 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
         void handleIceSignal(signal.payload);
         break;
       case 'leave':
+        mediaConnected = false;
         callbacks.onPeerLeft?.(signal.reason);
         callbacks.onStateChange('waiting_peer');
         break;
@@ -455,6 +549,9 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     }
 
     const perms = await requestCallPermissions(startWithVideo);
+    if (disposed) {
+      return { joined: false, peerReady: false };
+    }
     if (!perms.audioGranted) {
       forceDispose();
       throw new Error('Microphone permission is required for consultation calls.');
@@ -506,8 +603,8 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     pc = peerConn;
     remoteStream = new MediaStream([]);
 
-    for (const track of stream.getTracks()) {
-      peerConn.addTrack(track, stream);
+    for (const track of (localStream ?? stream).getTracks()) {
+      peerConn.addTrack(track, localStream ?? stream);
     }
 
     peerConn.addEventListener('icecandidate', (evt) => {
@@ -564,10 +661,18 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
       const state = pc.connectionState;
       const iceState = pc.iceConnectionState;
       if (state === 'connected' || iceState === 'connected' || iceState === 'completed') {
+        mediaConnected = true;
         callbacks.onStateChange('connected');
+        if (needsVideoRenegotiation && !videoSendNegotiated && hasCameraState) {
+          void enqueueSignalingOp(async () => {
+            await renegotiateInternal();
+          });
+        }
       } else if (state === 'disconnected' || iceState === 'disconnected') {
+        mediaConnected = false;
         callbacks.onStateChange('reconnecting');
       } else if (state === 'failed' || iceState === 'failed') {
+        mediaConnected = false;
         callbacks.onError('Media connection could not be established across your network.');
       }
     };
@@ -635,19 +740,33 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
           }
         }
       }
-      if (pc) {
-        const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (videoSender) {
-          await videoSender.replaceTrack(null).catch(() => {});
-        }
-      }
       hasCameraState = false;
+      needsVideoRenegotiation = false;
       emitLocalStreamSnapshot();
+      if (pc) {
+        await enqueueSignalingOp(async () => {
+          if (disposed || !pc) return;
+          const videoTransceiver = pc.getTransceivers().find((tr) => {
+            const kind = tr.sender?.track?.kind ?? tr.receiver?.track?.kind ?? '';
+            return kind === 'video';
+          });
+          const videoSender =
+            videoTransceiver?.sender ?? pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (videoSender) {
+            await videoSender.replaceTrack(null).catch(() => {});
+          }
+        });
+      }
       return false;
     }
 
+    if (!joined || !pc) {
+      return false;
+    }
+
+    // Request permissions and open camera outside the signaling queue so prompts never stall SDP.
     const perms = await requestCallPermissions(true);
-    if (!perms.cameraGranted) {
+    if (!perms.cameraGranted || disposed || !pc) {
       return false;
     }
 
@@ -662,17 +781,33 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
     const newVideoTrack: MediaStreamTrack | undefined = camStream.getVideoTracks()[0];
     if (!newVideoTrack) return false;
 
-    if (disposed) {
+    if (disposed || !pc) {
       newVideoTrack.stop();
       return false;
     }
 
-    const existingAudio = localStream ? localStream.getAudioTracks() : [];
-    localStream = new MediaStream([...existingAudio, newVideoTrack]);
+    return enqueueSignalingOp(async () => {
+      if (disposed || !pc) {
+        newVideoTrack.stop();
+        return false;
+      }
 
-    if (pc) {
-      const videoTransceiver = pc.getTransceivers().find((t) => {
-        const kind = t.sender?.track?.kind ?? t.receiver?.track?.kind ?? '';
+      const existingAudio = localStream ? localStream.getAudioTracks() : [];
+      if (localStream) {
+        for (const oldVideo of localStream.getVideoTracks()) {
+          if (oldVideo.id !== newVideoTrack.id) {
+            try {
+              oldVideo.stop();
+            } catch {
+              // Ignore stop issues
+            }
+          }
+        }
+      }
+      localStream = new MediaStream([...existingAudio, newVideoTrack]);
+
+      const videoTransceiver = pc.getTransceivers().find((tr) => {
+        const kind = tr.sender?.track?.kind ?? tr.receiver?.track?.kind ?? '';
         return kind === 'video';
       });
       if (videoTransceiver) {
@@ -683,16 +818,16 @@ export function createRtcCallSession(options: RtcCallSessionOptions): RtcCallSes
       } else {
         pc.addTrack(newVideoTrack, localStream);
       }
-    }
 
-    hasCameraState = true;
-    emitLocalStreamSnapshot();
+      hasCameraState = true;
+      emitLocalStreamSnapshot();
 
-    if (!videoSendNegotiated) {
-      videoSendNegotiated = true;
-      await renegotiate();
-    }
-    return true;
+      if (!videoSendNegotiated) {
+        needsVideoRenegotiation = true;
+        await flushDeferredVideoRenegotiationInternal();
+      }
+      return true;
+    });
   };
 
   const switchCamera = (): boolean => {

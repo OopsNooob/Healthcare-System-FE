@@ -3739,6 +3739,7 @@ export interface AiAssistantSendMessageRequest {
   };
   body: { message?: string;
   conversationType?: "health_inquiry" | "symptom_analysis" | "health_education" | "test_result_explanation" | "medication_info" | "general_consultation";
+  language?: "vi" | "en";
   images?: Array<UploadBinary>;
   };
   images?: UploadBinary[];

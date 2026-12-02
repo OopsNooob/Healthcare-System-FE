@@ -20,13 +20,9 @@ import { RTCView } from 'react-native-webrtc';
 import {
   Activity,
   AlertCircle,
-  AlertTriangle,
   ArrowLeft,
-  BrainCircuit,
-  CheckCircle2,
   ChevronDown,
   FileText,
-  LineChart,
   Lock,
   Mic,
   MicOff,
@@ -56,11 +52,6 @@ import { extractApiErrorMessage } from '@/utils/apiError';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
 import { useConsultationCall } from '@/hooks/useConsultationCall';
 import { Skeleton } from '@/components/ui/Skeleton';
-import {
-  AiSummaryModal,
-  CareAlertsModal,
-  HealthChartModal,
-} from '@/components/modals';
 
 type RawRecord = Record<string, unknown>;
 
@@ -108,7 +99,6 @@ export default function DoctorVideoCallScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState(() => t('mobile.patient_fallback', 'Patient'));
   const [patientAvatar, setPatientAvatar] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState('');
@@ -119,20 +109,11 @@ export default function DoctorVideoCallScreen() {
   const [latestBpLabel, setLatestBpLabel] = useState<string | null>(null);
   const [latestHrLabel, setLatestHrLabel] = useState<string | null>(null);
 
-  const [enrollmentId, setEnrollmentId] = useState<string | undefined>(undefined);
-  const [programName, setProgramName] = useState<string | undefined>(undefined);
-  const [openAlertsCount, setOpenAlertsCount] = useState(0);
-
   const [clinicalNotes, setClinicalNotes] = useState('');
   const [isNotesModalVisible, setIsNotesModalVisible] = useState(false);
-  const [isAiSummaryVisible, setIsAiSummaryVisible] = useState(false);
-  const [isChartVisible, setIsChartVisible] = useState(false);
-  const [isAlertsVisible, setIsAlertsVisible] = useState(false);
 
   const [isStartingSession, setIsStartingSession] = useState(false);
   const [isSavingNotes, setIsSavingNotes] = useState(false);
-  const [isEndingCall, setIsEndingCall] = useState(false);
-  const [isCompleteModalVisible, setIsCompleteModalVisible] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -149,10 +130,6 @@ export default function DoctorVideoCallScreen() {
       setQueueJoinedAt(null);
       setCalledAt(null);
       setIsNotesModalVisible(false);
-      setIsCompleteModalVisible(false);
-      setIsAiSummaryVisible(false);
-      setIsChartVisible(false);
-      setIsAlertsVisible(false);
       setFocusCycle((c) => c + 1);
 
       return () => {
@@ -229,7 +206,6 @@ export default function DoctorVideoCallScreen() {
       }
 
       if (!isFocusedRef.current) return;
-      setPatientId(resolvedPatientId);
       setPatientName(resolvedName);
       setPatientAvatar(resolvedAvatar);
       setMode(String(raw.mode ?? ''));
@@ -243,17 +219,9 @@ export default function DoctorVideoCallScreen() {
       }
 
       if (resolvedPatientId) {
-        const [metricsRes, enrollRes, alertsRes] = await Promise.all([
-          mobileApi
-            .healthMetricsFindAll({ query: { patientId: resolvedPatientId, limit: 6, sortOrder: -1 } })
-            .catch(() => null),
-          mobileApi
-            .careEnrollmentList({ query: { patientId: resolvedPatientId, status: 'active', limit: 1 } })
-            .catch(() => null),
-          mobileApi
-            .careAlertInbox({ query: { limit: 20, status: 'open' } })
-            .catch(() => null),
-        ]);
+        const metricsRes = await mobileApi
+          .healthMetricsFindAll({ query: { patientId: resolvedPatientId, limit: 6, sortOrder: -1 } })
+          .catch(() => null);
 
         if (!isFocusedRef.current) return;
 
@@ -267,24 +235,6 @@ export default function DoctorVideoCallScreen() {
               ? `${hr.value} bpm`
               : null,
           );
-        }
-
-        if (enrollRes) {
-          const eItem = normalizePaginatedList<RawRecord>(enrollRes).items[0];
-          const eid = String(eItem?._id ?? eItem?.id ?? '');
-          setEnrollmentId(eid || undefined);
-          const programObj = eItem?.programId as RawRecord | undefined;
-          const pname =
-            (typeof eItem?.programName === 'string' && eItem.programName) ||
-            (typeof programObj?.name === 'string' && programObj.name) ||
-            undefined;
-          setProgramName(pname);
-        }
-
-        if (alertsRes && Array.isArray((alertsRes as RawRecord).data)) {
-          const allOpen = (alertsRes as { data: RawRecord[] }).data;
-          const mine = allOpen.filter((a) => String(a.patientId ?? '') === resolvedPatientId);
-          setOpenAlertsCount(mine.length);
         }
       }
     } catch (err) {
@@ -388,7 +338,7 @@ export default function DoctorVideoCallScreen() {
         text1: call.endReason || t('mobile.call_ended', 'Call ended'),
       });
     }
-    if (isNotesModalVisible || isCompleteModalVisible || hasAutoClosedRef.current) {
+    if (isNotesModalVisible || hasAutoClosedRef.current) {
       return;
     }
     const timer = setTimeout(() => {
@@ -402,7 +352,6 @@ export default function DoctorVideoCallScreen() {
     call.endReason,
     call.phase,
     exitToSafeScreen,
-    isCompleteModalVisible,
     isFocused,
     isNotesModalVisible,
     t,
@@ -465,30 +414,7 @@ export default function DoctorVideoCallScreen() {
     exitToSafeScreen();
   }, [call, exitToSafeScreen]);
 
-  const handleConfirmCompleteSession = useCallback(async () => {
-    if (!consultationId || isEndingCall || sessionStatus !== 'in_consultation') return;
-    setIsEndingCall(true);
-    hasAutoClosedRef.current = true;
-    endedToastShownRef.current = true;
-    try {
-      await call.cancelOrEndCall();
-      await mobileApi.consultationsComplete({
-        params: { id: consultationId },
-        body: clinicalNotes.trim() ? { doctorNotes: clinicalNotes.trim() } : {},
-      });
-      setIsCompleteModalVisible(false);
-      Toast.show({
-        type: 'success',
-        text1: t('mobile.consultation_completed', 'Consultation marked as completed'),
-      });
-      router.dismissTo('/(doctor)/consultations');
-    } catch (err) {
-      hasAutoClosedRef.current = false;
-      Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
-    } finally {
-      setIsEndingCall(false);
-    }
-  }, [call, clinicalNotes, consultationId, isEndingCall, router, sessionStatus, t]);
+
 
   const canStart = isLoaded && access.canStart;
   const isClosed = access.isClosed;
@@ -740,7 +666,9 @@ export default function DoctorVideoCallScreen() {
                       <VideoOff size={18} color="#94a3b8" />
                       <Text style={tw('text-[9px] text-slate-300 mt-1 text-center')}>
                         {!call.isCaller && !call.isCalleeCameraConfirmed
-                          ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
+                          ? call.canEnableCamera
+                            ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
+                            : t('mobile.call_waiting_connection_short', 'Connecting...')
                           : t('mobile.camera_off', 'Camera off')}
                       </Text>
                     </View>
@@ -844,11 +772,8 @@ export default function DoctorVideoCallScreen() {
               </TouchableOpacity>
             )}
 
-            {call.phase !== 'ended' &&
-              call.phase !== 'error' &&
-              call.phase !== 'idle' &&
+            {call.canEnableCamera &&
               !call.isCaller &&
-              call.callMode === 'video' &&
               !call.isCalleeCameraConfirmed && (
                 <TouchableOpacity
                   disabled={call.isBusyAction}
@@ -862,60 +787,6 @@ export default function DoctorVideoCallScreen() {
                 </TouchableOpacity>
               )}
 
-            {/* Quick Clinical Tools Row */}
-            <View style={tw('flex-row flex-wrap justify-center gap-2 mt-5 z-10')}>
-              <TouchableOpacity
-                onPress={() => {
-                  if (!enrollmentId) {
-                    Toast.show({
-                      type: 'info',
-                      text1: t('mobile.no_active_program_for_ai', 'No active care program for pre-visit summary'),
-                    });
-                    return;
-                  }
-                  setIsAiSummaryVisible(true);
-                }}
-                style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-950/85 border border-violet-800')}
-              >
-                <BrainCircuit size={15} color="#c4b5fd" />
-                <Text style={tw('text-xs font-semibold text-violet-200')}>
-                  {t('mobile.ai_summary', 'AI Summary')}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setIsChartVisible(true)}
-                style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-950/85 border border-sky-800')}
-              >
-                <LineChart size={15} color="#7dd3fc" />
-                <Text style={tw('text-xs font-semibold text-sky-200')}>
-                  {t('mobile.health_chart', 'Health Chart')}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setIsAlertsVisible(true)}
-                style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-950/85 border border-amber-800')}
-              >
-                <AlertTriangle size={15} color="#fcd34d" />
-                <Text style={tw('text-xs font-semibold text-amber-200')}>
-                  {t('mobile.care_alerts', 'Alerts')}
-                  {openAlertsCount > 0 ? ` (${openAlertsCount})` : ''}
-                </Text>
-              </TouchableOpacity>
-
-              {sessionStatus === 'in_consultation' && (
-                <TouchableOpacity
-                  onPress={() => setIsCompleteModalVisible(true)}
-                  style={tw('flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 border border-emerald-500')}
-                >
-                  <CheckCircle2 size={15} color="#ffffff" />
-                  <Text style={tw('text-xs font-bold text-white')}>
-                    {t('mobile.complete_session_btn', 'Complete Session')}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
           </View>
 
           {/* Bottom Controls */}
@@ -952,12 +823,12 @@ export default function DoctorVideoCallScreen() {
 
               {call.callMode === 'video' ? (
                 <TouchableOpacity
-                  disabled={call.isBusyAction}
+                  disabled={call.isBusyAction || !call.canToggleCamera}
                   onPress={() => void call.toggleCamera()}
                   style={tw(
                     `w-12 h-12 rounded-full items-center justify-center ${
                       call.isCameraOn ? 'bg-slate-800' : 'bg-red-600'
-                    }`,
+                    } ${!call.canToggleCamera ? 'opacity-50' : ''}`,
                   )}
                 >
                   {call.isCameraOn ? <Video size={20} color="#ffffff" /> : <VideoOff size={20} color="#ffffff" />}
@@ -1069,104 +940,6 @@ export default function DoctorVideoCallScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Complete Session Confirmation Modal */}
-      <Modal
-        visible={isCompleteModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!isEndingCall) setIsCompleteModalVisible(false);
-        }}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={tw('flex-1 bg-black/60 justify-center px-5')}
-        >
-          <View style={tw('bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-100 dark:border-slate-800')}>
-            <View style={tw('flex-row items-center gap-2.5 mb-2')}>
-              <View style={tw('w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950/60 items-center justify-center')}>
-                <CheckCircle2 size={18} color="#059669" />
-              </View>
-              <Text style={tw('text-base font-bold text-slate-900 dark:text-white flex-1')}>
-                {t('mobile.complete_session_confirm_title', 'Complete Consultation?')}
-              </Text>
-            </View>
-            <Text style={tw('text-xs text-slate-600 dark:text-slate-300 leading-5 mb-3')}>
-              {t(
-                'mobile.complete_session_confirm_desc',
-                'Once completed, this consultation will close and chat will become read-only. If you only want to hang up video, tap Leave Call instead.',
-              )}
-            </Text>
-
-            <Text style={tw('text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5')}>
-              {t('mobile.clinical_notes', 'Clinical Notes')}
-            </Text>
-            <TextInput
-              value={clinicalNotes}
-              onChangeText={setClinicalNotes}
-              multiline
-              placeholder={t('mobile.clinical_notes_placeholder', 'Record symptoms, observations, and plan...')}
-              placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
-              style={tw(
-                'p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white min-h-[100px]',
-              )}
-              textAlignVertical="top"
-            />
-
-            <View style={tw('flex-row justify-end gap-2 mt-4')}>
-              <TouchableOpacity
-                disabled={isEndingCall}
-                onPress={() => setIsCompleteModalVisible(false)}
-                style={tw('px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800')}
-              >
-                <Text style={tw('text-xs font-bold text-slate-600 dark:text-slate-300')}>
-                  {t('mobile.cancel', 'Cancel')}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                disabled={isEndingCall}
-                onPress={handleConfirmCompleteSession}
-                style={tw('px-4 py-2.5 rounded-xl bg-emerald-600 flex-row items-center gap-1.5')}
-              >
-                {isEndingCall ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <CheckCircle2 size={14} color="#ffffff" />
-                )}
-                <Text style={tw('text-xs font-bold text-white')}>
-                  {t('mobile.complete_session_btn', 'Complete Session')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-          <AppModalToast visible={isCompleteModalVisible} />
-        </KeyboardAvoidingView>
-      </Modal>
-
-      <AiSummaryModal
-        visible={isAiSummaryVisible}
-        onClose={() => setIsAiSummaryVisible(false)}
-        enrollmentId={enrollmentId}
-        patientId={patientId}
-        patientName={patientName}
-        programName={programName}
-        audience="doctor"
-      />
-
-      <HealthChartModal
-        visible={isChartVisible}
-        onClose={() => setIsChartVisible(false)}
-        patientId={patientId}
-        patientName={patientName}
-      />
-
-      <CareAlertsModal
-        visible={isAlertsVisible}
-        onClose={() => setIsAlertsVisible(false)}
-        patientId={patientId}
-        patientName={patientName}
-        onChanged={loadCallContext}
-      />
     </SafeAreaView>
   );
 }
