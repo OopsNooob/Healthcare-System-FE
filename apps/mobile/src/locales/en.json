@@ -2974,6 +2974,7 @@
   "mobile.call_cancel_btn": "Cancel",
   "mobile.call_enable_my_camera": "Turn On My Camera",
   "mobile.call_tap_camera_prompt": "Tap camera to turn on",
+  "mobile.call_waiting_connection_short": "Connecting...",
   "mobile.call_ended": "Call ended",
   "mobile.call_ended_by_peer": "Call has ended",
   "mobile.call_ended_session_revoked": "Call ended because the session expired",

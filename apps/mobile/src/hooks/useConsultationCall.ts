@@ -550,6 +550,11 @@ export function useConsultationCall({
     setIsMuted(nextMuted);
   }, [isMuted]);
 
+  const canEnableCamera = callMode === 'video' && phase === 'connected';
+  const canToggleCamera =
+    callMode === 'video' &&
+    (phase === 'connected' || (phase === 'reconnecting' && isCameraOn));
+
   const toggleCamera = useCallback(async () => {
     if (!sessionRef.current || isBusyAction) return;
     if (callMode !== 'video') {
@@ -561,6 +566,9 @@ export function useConsultationCall({
     }
 
     const nextEnabled = !isCameraOn;
+    if (nextEnabled && !canEnableCamera) return;
+    if (!nextEnabled && !canToggleCamera) return;
+
     setIsBusyAction(true);
     try {
       const result = await sessionRef.current.setCameraEnabled(nextEnabled);
@@ -576,7 +584,7 @@ export function useConsultationCall({
     } finally {
       setIsBusyAction(false);
     }
-  }, [callMode, isBusyAction, isCalleeCameraConfirmed, isCameraOn, t]);
+  }, [callMode, canEnableCamera, canToggleCamera, isBusyAction, isCalleeCameraConfirmed, isCameraOn, t]);
 
   const switchCamera = useCallback(() => {
     if (!sessionRef.current || !isCameraOn) return;
@@ -660,6 +668,8 @@ export function useConsultationCall({
     isMuted,
     isCameraOn,
     isCalleeCameraConfirmed,
+    canEnableCamera,
+    canToggleCamera,
     remainingRingSeconds,
     elapsedSeconds,
     errorMessage,

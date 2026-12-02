@@ -606,7 +606,9 @@ export default function PatientVideoCallScreen() {
                     <VideoOff color="#94a3b8" size={22} />
                     <Text style={tw('text-[10px] text-slate-300 mt-1 text-center font-medium')}>
                       {!call.isCaller && !call.isCalleeCameraConfirmed
-                        ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
+                        ? call.canEnableCamera
+                          ? t('mobile.call_tap_camera_prompt', 'Tap camera to turn on')
+                          : t('mobile.call_waiting_connection_short', 'Connecting...')
                         : t('mobile.camera_off', 'Camera off')}
                     </Text>
                     <Text style={tw('text-[10px] text-slate-400 mt-0.5')}>
@@ -621,11 +623,8 @@ export default function PatientVideoCallScreen() {
 
         {/* Bottom Controls */}
         <View style={tw('pb-8 px-5 gap-3')}>
-          {call.phase !== 'ended' &&
-            call.phase !== 'error' &&
-            call.phase !== 'idle' &&
+          {call.canEnableCamera &&
             !call.isCaller &&
-            call.callMode === 'video' &&
             !call.isCalleeCameraConfirmed && (
               <TouchableOpacity
                 disabled={call.isBusyAction}
@@ -670,11 +669,11 @@ export default function PatientVideoCallScreen() {
 
               {call.callMode === 'video' ? (
                 <TouchableOpacity
-                  disabled={call.isBusyAction}
+                  disabled={call.isBusyAction || !call.canToggleCamera}
                   style={tw(
                     `w-12 h-12 rounded-full items-center justify-center ${
                       call.isCameraOn ? 'bg-slate-800' : 'bg-red-500'
-                    }`,
+                    } ${!call.canToggleCamera ? 'opacity-50' : ''}`,
                   )}
                   onPress={() => void call.toggleCamera()}
                 >

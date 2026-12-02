@@ -2974,6 +2974,7 @@
   "mobile.call_cancel_btn": "Hủy gọi",
   "mobile.call_enable_my_camera": "Bật camera của tôi",
   "mobile.call_tap_camera_prompt": "Nhấn nút camera để bật",
+  "mobile.call_waiting_connection_short": "Chờ kết nối...",
   "mobile.call_ended": "Cuộc gọi đã kết thúc",
   "mobile.call_ended_by_peer": "Cuộc gọi đã được kết thúc bởi người kia",
   "mobile.call_ended_session_revoked": "Cuộc gọi đã kết thúc do phiên đăng nhập hết hạn",
