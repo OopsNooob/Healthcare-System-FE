@@ -240,7 +240,7 @@ export function NotificationCampaigns() {
                   setStatusFilter(st);
                   setPage(1);
                 }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`whitespace-nowrap shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? "bg-slate-900 text-white dark:bg-[#a3e635] dark:text-slate-900"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
@@ -256,22 +256,22 @@ export function NotificationCampaigns() {
           <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/70">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colCampaign", "Campaign")}
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colAudience", "Audience")}
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colStatus", "Status")}
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colProgress", "Progress")}
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colSchedule", "Scheduled")}
                 </th>
-                <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                   {t("notificationCampaigns.colActions", "Actions")}
                 </th>
               </tr>
@@ -329,7 +329,7 @@ export function NotificationCampaigns() {
                         </p>
                         <div className="mt-1 flex items-center gap-2">
                           <span
-                            className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            className={`inline-flex whitespace-nowrap shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                               SEVERITY_BADGE_MAP[item.severity]
                             }`}
                           >
@@ -338,7 +338,7 @@ export function NotificationCampaigns() {
                               item.severity,
                             )}
                           </span>
-                          <span className="text-xs text-slate-400 dark:text-slate-500">
+                          <span className="whitespace-nowrap shrink-0 text-xs text-slate-400 dark:text-slate-500">
                             {item.pushEnabled
                               ? t(
                                   "notificationCampaigns.pushOn",
@@ -380,9 +380,9 @@ export function NotificationCampaigns() {
                               )}`}
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="whitespace-nowrap px-4 py-3.5">
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          className={`inline-flex whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             STATUS_BADGE_MAP[item.status]
                           }`}
                         >
@@ -393,7 +393,7 @@ export function NotificationCampaigns() {
                         </span>
                       </td>
 
-                      <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
                         {item.status === "draft" ||
                         item.status === "scheduled" ? (
                           <div>
@@ -427,18 +427,18 @@ export function NotificationCampaigns() {
                         )}
                       </td>
 
-                      <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400">
                         {fmtDate(item.scheduledAt)}
                       </td>
 
-                      <td className="px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                        <div className="inline-flex flex-nowrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => void handleOpenDetail(item)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
-                            <Eye className="h-3.5 w-3.5" />
+                            <Eye className="h-3.5 w-3.5 shrink-0" />
                             {t("notificationCampaigns.viewBtn", "View")}
                           </button>
                           {canEdit && (
@@ -449,17 +449,17 @@ export function NotificationCampaigns() {
                                   setEditingCampaign(item);
                                   setFormOpen(true);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                               >
-                                <Edit className="h-3.5 w-3.5" />
+                                <Edit className="h-3.5 w-3.5 shrink-0" />
                                 {t("notificationCampaigns.editBtn", "Edit")}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setSchedulingCampaign(item)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50"
+                                className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50"
                               >
-                                <CalendarClock className="h-3.5 w-3.5" />
+                                <CalendarClock className="h-3.5 w-3.5 shrink-0" />
                                 {t(
                                   "notificationCampaigns.scheduleBtn",
                                   "Schedule",
@@ -472,9 +472,9 @@ export function NotificationCampaigns() {
                               type="button"
                               disabled={busyAction}
                               onClick={() => setCancelTarget(item)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
+                              className="whitespace-nowrap shrink-0 inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
                             >
-                              <Ban className="h-3.5 w-3.5" />
+                              <Ban className="h-3.5 w-3.5 shrink-0" />
                               {t(
                                 "notificationCampaigns.cancelAction",
                                 "Cancel",

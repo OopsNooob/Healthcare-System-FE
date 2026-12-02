@@ -180,16 +180,15 @@ export default function PatientHomeScreen() {
           subsItems.find((s) => s.status === 'active') ??
           subsItems[0] ??
           null;
-        const aiWindow = (
-          usageData as unknown as { aiUsage?: Record<string, unknown> } | null
-        )?.aiUsage;
 
         setQuota({
-          aiUsed: Number(aiWindow?.requestCount ?? aiWindow?.used ?? 0),
+          aiUsed: Number(usageData?.ai?.requestsUsed ?? 0),
           aiLimit:
-            typeof activeSub?.entitlement?.aiRequestLimit === 'number'
-              ? activeSub.entitlement.aiRequestLimit
-              : null,
+            typeof usageData?.ai?.requestLimit === 'number'
+              ? usageData.ai.requestLimit
+              : typeof activeSub?.entitlement?.aiRequestLimit === 'number'
+                ? activeSub.entitlement.aiRequestLimit
+                : null,
           consultationsUsed: Number(usageData?.consultations?.counted ?? 0),
           consultationsLimit:
             usageData?.consultations?.unlimited

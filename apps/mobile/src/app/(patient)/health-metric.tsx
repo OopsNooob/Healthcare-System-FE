@@ -392,6 +392,7 @@ export default function HealthMetricScreen() {
       selectedMetricId,
     );
     const prompt = t('mobile.ask_ai_metric_prompt', {
+      title: metricTitle,
       metric: metricTitle,
       value: valStr,
       unit: entryUnit,
@@ -401,7 +402,7 @@ export default function HealthMetricScreen() {
     });
     router.push({
       pathname: '/(patient)/ai-chat/[id]',
-      params: { id: 'new-session', prefill: prompt },
+      params: { id: 'new-session', prefill: prompt, fresh: String(Date.now()) },
     });
   };
 

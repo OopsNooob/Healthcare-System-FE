@@ -1240,7 +1240,7 @@
       "filters": {
         "searchDoc": "Search by name or uploader...",
         "allTypes": "All types",
-        "allStatus": "All status",
+        "allStatus": "All statuses",
         "searchWord": "Search words...",
         "enterWord": "Enter word or phrase"
       },
@@ -1278,6 +1278,7 @@
         "reject": "Reject Document",
         "replaceVersion": "Submit New Version",
         "activate": "Activate",
+        "retryIngestion": "Retry RAG",
         "deactivate": "Deactivate",
         "manageChunks": "Manage Chunks",
         "review": "Approve / Reject",
@@ -1370,6 +1371,8 @@
         "rejected": "Document rejected",
         "replaced": "Submitted new document version for review",
         "activated": "Document activated",
+        "ingestionRetried": "Document re-queued for RAG ingestion",
+        "ingestionRetryFailed": "Failed to retry RAG ingestion",
         "archivedSuccess": "Document archived",
         "deactivated": "Document deactivated",
         "statusUpdateFailed": "Failed to update status",
@@ -1424,7 +1427,7 @@
       "detailModal": {
         "lifecycleTitle": "Review & RAG Activation Lifecycle",
         "rejectedBanner": "This document was rejected during review and will not be ingested into RAG.",
-        "errorBanner": "RAG ingestion failed. Please submit a replacement version to retry.",
+        "errorBanner": "RAG ingestion failed. Click Retry RAG or submit a replacement version.",
         "archivedBanner": "This document has been archived or deactivated from RAG.",
         "reviewReason": "Review Reason",
         "version": "Version",
@@ -1436,6 +1439,18 @@
         "reviewedAt": "Reviewed At",
         "approvedAt": "Approved At",
         "governanceNote": "For clinical knowledge security compliance, only review metadata and lifecycle state are exposed; storage URLs and internal chunk contents are withheld."
+      },
+      "sources": {
+        "internal": "Internal Document",
+        "pubmed": "PubMed",
+        "upload": "Manual Upload"
+      },
+      "scopes": {
+        "general": "General",
+        "global": "Global",
+        "cardiology": "Cardiology",
+        "respiratory": "Respiratory",
+        "endocrinology": "Endocrinology"
       },
       "rejectModal": {
         "title": "Reject Knowledge Document",

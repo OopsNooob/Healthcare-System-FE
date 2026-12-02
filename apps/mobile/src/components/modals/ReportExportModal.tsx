@@ -51,6 +51,7 @@ interface ReportExportModalProps {
   aiSummaryText?: string;
   readings?: ExcelHealthReadingRow[];
   alerts?: ExcelHealthAlertRow[];
+  allowedFormats?: Array<'xlsx' | 'pdf' | 'csv'>;
 }
 
 export const ReportExportModal: React.FC<ReportExportModalProps> = ({
@@ -64,11 +65,19 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   aiSummaryText,
   readings = [],
   alerts = [],
+  allowedFormats,
 }) => {
   const { t } = useTranslation();
 
+  const availableFormats = React.useMemo<Array<'xlsx' | 'pdf' | 'csv'>>(() => {
+    if (allowedFormats && allowedFormats.length > 0) {
+      return allowedFormats;
+    }
+    return reportId ? ['xlsx', 'pdf', 'csv'] : ['xlsx', 'pdf'];
+  }, [allowedFormats, reportId]);
+
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>(defaultTimeRange);
-  const [format, setFormat] = useState<'xlsx' | 'pdf' | 'csv'>('xlsx');
+  const [format, setFormat] = useState<'xlsx' | 'pdf' | 'csv'>(availableFormats[0] ?? 'xlsx');
   const [includeAiSummary, setIncludeAiSummary] = useState(true);
   const [includeCharts, setIncludeCharts] = useState(true);
   const [includeAlerts, setIncludeAlerts] = useState(true);
@@ -86,11 +95,14 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     if (visible) {
       cancelledRef.current = false;
       setTimeRange(defaultTimeRange);
+      if (!availableFormats.includes(format)) {
+        setFormat(availableFormats[0] ?? 'xlsx');
+      }
     }
     return () => {
       cancelledRef.current = true;
     };
-  }, [visible, defaultTimeRange]);
+  }, [visible, defaultTimeRange, availableFormats, format]);
 
   const ranges: Array<{ id: '7d' | '30d' | '90d'; label: string }> = [
     { id: '7d', label: t('mobile.days_7', '7 ngày') },
@@ -640,67 +652,71 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                 </View>
 
                 {/* Document Format */}
-                <View>
-                  <Text
-                    style={tw(
-                      'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
-                    )}
-                  >
-                    {t('mobile.export_format', 'Định dạng xuất')}
-                  </Text>
-                  <View style={tw('flex-row gap-2')}>
-                    {(
-                      [
-                        { id: 'xlsx', label: 'Excel' },
-                        { id: 'pdf', label: 'PDF' },
-                        ...(reportId ? [{ id: 'csv' as const, label: 'CSV' }] : []),
-                      ] as Array<{ id: 'xlsx' | 'pdf' | 'csv'; label: string }>
-                    ).map((item) => (
-                      <TouchableOpacity
-                        key={item.id}
-                        onPress={() => setFormat(item.id)}
-                        style={tw(
-                          `flex-1 py-3 rounded-xl border items-center flex-row justify-center gap-1.5 ${
-                            format === item.id
-                              ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
-                          }`
-                        )}
-                      >
-                        {item.id === 'xlsx' ? (
-                          <FileSpreadsheet
-                            size={16}
-                            color={
-                              format === item.id
-                                ? '#059669'
-                                : twInstance.color('text-slate-400')
-                            }
-                          />
-                        ) : (
-                          <FileText
-                            size={16}
-                            color={
-                              format === item.id
-                                ? '#059669'
-                                : twInstance.color('text-slate-400')
-                            }
-                          />
-                        )}
-                        <Text
-                          style={tw(
-                            `text-xs font-bold ${
-                              format === item.id
-                                ? 'text-emerald-700 dark:text-emerald-300'
-                                : 'text-slate-600 dark:text-slate-400'
-                            }`
-                          )}
-                        >
-                          {item.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                {availableFormats.length > 1 ? (
+                  <View>
+                    <Text
+                      style={tw(
+                        'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
+                      )}
+                    >
+                      {t('mobile.export_format', 'Định dạng xuất')}
+                    </Text>
+                    <View style={tw('flex-row gap-2')}>
+                      {(
+                        [
+                          { id: 'xlsx', label: 'Excel' },
+                          { id: 'pdf', label: 'PDF' },
+                          ...(reportId ? [{ id: 'csv' as const, label: 'CSV' }] : []),
+                        ] as Array<{ id: 'xlsx' | 'pdf' | 'csv'; label: string }>
+                      )
+                        .filter((item) => availableFormats.includes(item.id))
+                        .map((item) => (
+                          <TouchableOpacity
+                            key={item.id}
+                            onPress={() => setFormat(item.id)}
+                            style={tw(
+                              `flex-1 py-3 rounded-xl border items-center flex-row justify-center gap-1.5 ${
+                                format === item.id
+                                  ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
+                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                              }`
+                            )}
+                          >
+                            {item.id === 'xlsx' ? (
+                              <FileSpreadsheet
+                                size={16}
+                                color={
+                                  format === item.id
+                                    ? '#059669'
+                                    : twInstance.color('text-slate-400')
+                                }
+                              />
+                            ) : (
+                              <FileText
+                                size={16}
+                                color={
+                                  format === item.id
+                                    ? '#059669'
+                                    : twInstance.color('text-slate-400')
+                                }
+                              />
+                            )}
+                            <Text
+                              style={tw(
+                                `text-xs font-bold ${
+                                  format === item.id
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-slate-600 dark:text-slate-400'
+                                }`
+                              )}
+                            >
+                              {item.label}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </View>
                   </View>
-                </View>
+                ) : null}
 
                 {/* Inclusions (for Excel / Client PDF) */}
                 {format !== 'csv' ? (
@@ -719,15 +735,15 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                           'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-2')}>
-                          <Sparkles color="#10b981" size={16} style={tw('mr-2.5')} />
-                          <Text style={tw('text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                        <View style={tw('flex-row items-center flex-1 mr-3')}>
+                          <Sparkles color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
+                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
                             {t('mobile.include_ai_summary', 'Đính kèm tóm tắt AI')}
                           </Text>
                         </View>
                         <View
                           style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center ${
+                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
                               includeAiSummary ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
                             }`
                           )}
@@ -742,15 +758,15 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                           'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-2')}>
-                          <LineChart color="#10b981" size={16} style={tw('mr-2.5')} />
-                          <Text style={tw('text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                        <View style={tw('flex-row items-center flex-1 mr-3')}>
+                          <LineChart color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
+                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
                             {t('mobile.include_vital_data', 'Đính kèm bảng chỉ số chi tiết')}
                           </Text>
                         </View>
                         <View
                           style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center ${
+                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
                               includeCharts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
                             }`
                           )}
@@ -765,15 +781,15 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                           'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-2')}>
-                          <ShieldCheck color="#f59e0b" size={16} style={tw('mr-2.5')} />
-                          <Text style={tw('text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                        <View style={tw('flex-row items-center flex-1 mr-3')}>
+                          <ShieldCheck color="#f59e0b" size={16} style={tw('mr-2.5 shrink-0')} />
+                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
                             {t('mobile.include_alerts_log', 'Đính kèm nhật ký cảnh báo')}
                           </Text>
                         </View>
                         <View
                           style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center ${
+                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
                               includeAlerts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
                             }`
                           )}

@@ -22,16 +22,20 @@ export interface DocumentItem {
   status: DocumentStatus;
   reviewStatus: DocumentReviewStatus;
   documentVersion: number;
+  ingestionVersion?: number;
   parentDocumentId?: string | null;
   scope: string;
   knowledgeLanguage: string;
   source: string;
   uploadedBy: string;
+  uploadedByName?: string;
   validUntil?: string;
   reviewedBy?: string | null;
+  reviewedByName?: string;
   reviewedAt?: string;
   reviewReason?: string | null;
   approvedBy?: string;
+  approvedByName?: string;
   approvedAt?: string;
   createdAt: string;
   updatedAt?: string;
@@ -178,6 +182,10 @@ function mapDocToUi(raw: RawRecord, locale = "vi-VN"): DocumentItem | null {
       typeof raw.documentVersion === "number" && raw.documentVersion > 0
         ? raw.documentVersion
         : 1,
+    ingestionVersion:
+      typeof raw.ingestionVersion === "number" && raw.ingestionVersion > 0
+        ? raw.ingestionVersion
+        : 1,
     parentDocumentId:
       typeof raw.parentDocumentId === "string"
         ? raw.parentDocumentId
@@ -185,7 +193,7 @@ function mapDocToUi(raw: RawRecord, locale = "vi-VN"): DocumentItem | null {
           ? null
           : undefined,
     scope:
-      typeof raw.scope === "string" && raw.scope.trim() ? raw.scope : "global",
+      typeof raw.scope === "string" && raw.scope.trim() ? raw.scope : "general",
     knowledgeLanguage:
       typeof raw.knowledgeLanguage === "string" && raw.knowledgeLanguage.trim()
         ? raw.knowledgeLanguage
@@ -193,10 +201,20 @@ function mapDocToUi(raw: RawRecord, locale = "vi-VN"): DocumentItem | null {
     source:
       typeof raw.source === "string" && raw.source.trim()
         ? raw.source
-        : "upload",
+        : "internal",
     uploadedBy: extractActorLabel(raw.uploadedBy),
+    uploadedByName:
+      extractOptionalActorLabel(raw.uploadedByName) ??
+      (typeof raw.uploadedBy === "object"
+        ? extractOptionalActorLabel(raw.uploadedBy)
+        : undefined),
     validUntil: typeof raw.validUntil === "string" ? raw.validUntil : undefined,
     reviewedBy: extractOptionalActorLabel(raw.reviewedBy) ?? null,
+    reviewedByName:
+      extractOptionalActorLabel(raw.reviewedByName) ??
+      (typeof raw.reviewedBy === "object"
+        ? extractOptionalActorLabel(raw.reviewedBy)
+        : undefined),
     reviewedAt:
       typeof raw.reviewedAt === "string"
         ? formatDisplayDate(raw.reviewedAt, locale)
@@ -208,6 +226,11 @@ function mapDocToUi(raw: RawRecord, locale = "vi-VN"): DocumentItem | null {
           ? null
           : undefined,
     approvedBy: extractOptionalActorLabel(raw.approvedBy),
+    approvedByName:
+      extractOptionalActorLabel(raw.approvedByName) ??
+      (typeof raw.approvedBy === "object"
+        ? extractOptionalActorLabel(raw.approvedBy)
+        : undefined),
     approvedAt:
       typeof raw.approvedAt === "string"
         ? formatDisplayDate(raw.approvedAt, locale)
@@ -391,6 +414,10 @@ export async function rejectAiDocument(id: string, reason?: string) {
 
 export async function activateAiDocument(id: string) {
   return webAdminApi.aiDocumentsActivate({ params: { id } });
+}
+
+export async function retryAiDocumentIngestion(id: string) {
+  return webAdminApi.aiDocumentsRagIngesting({ params: { id } });
 }
 
 export async function replaceAiDocumentVersion(

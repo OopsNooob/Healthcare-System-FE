@@ -1239,8 +1239,8 @@
       },
       "filters": {
         "searchDoc": "Tìm tên hoặc người đăng...",
-        "allTypes": "Tất cả",
-        "allStatus": "Tất cả",
+        "allTypes": "Tất cả định dạng",
+        "allStatus": "Tất cả trạng thái",
         "searchWord": "Tìm từ khoá...",
         "enterWord": "Nhập từ hoặc cụm từ"
       },
@@ -1278,6 +1278,7 @@
         "reject": "Từ chối tài liệu",
         "replaceVersion": "Nộp phiên bản mới",
         "activate": "Kích hoạt sử dụng",
+        "retryIngestion": "Thử lại RAG",
         "deactivate": "Tạm ngưng sử dụng",
         "manageChunks": "Quản lý phân đoạn dữ liệu",
         "review": "Phê duyệt / Từ chối",
@@ -1370,6 +1371,8 @@
         "rejected": "Đã từ chối tài liệu",
         "replaced": "Đã nộp phiên bản tài liệu mới chờ duyệt",
         "activated": "Đã kích hoạt tài liệu",
+        "ingestionRetried": "Đã đưa tài liệu vào lại hàng đợi xử lý RAG",
+        "ingestionRetryFailed": "Không thể gửi lại yêu cầu xử lý RAG",
         "archivedSuccess": "Đã lưu trữ tài liệu",
         "deactivated": "Đã tạm ngưng tài liệu",
         "statusUpdateFailed": "Không thể đổi trạng thái",
@@ -1424,7 +1427,7 @@
       "detailModal": {
         "lifecycleTitle": "Vòng đời kiểm duyệt & kích hoạt RAG",
         "rejectedBanner": "Tài liệu đã bị từ chối kiểm duyệt và không được nạp vào RAG.",
-        "errorBanner": "Quá trình xử lý RAG gặp sự cố. Hãy nộp phiên bản thay thế để thử lại.",
+        "errorBanner": "Quá trình xử lý RAG gặp sự cố. Hãy bấm Thử lại RAG hoặc nộp phiên bản thay thế.",
         "archivedBanner": "Tài liệu đã được lưu trữ / ngừng kích hoạt khỏi RAG.",
         "reviewReason": "Lý do kiểm duyệt",
         "version": "Phiên bản",
@@ -1436,6 +1439,18 @@
         "reviewedAt": "Kiểm duyệt lúc",
         "approvedAt": "Phê duyệt lúc",
         "governanceNote": "Vì tuân thủ bảo mật tri thức y khoa, hệ thống chỉ hiển thị metadata kiểm duyệt và vòng đời tài liệu; URL lưu trữ gốc và nội dung chunk nội bộ không được trả ra ngoài."
+      },
+      "sources": {
+        "internal": "Tài liệu nội bộ",
+        "pubmed": "PubMed",
+        "upload": "Tải lên thủ công"
+      },
+      "scopes": {
+        "general": "Tổng quát",
+        "global": "Toàn hệ thống",
+        "cardiology": "Tim mạch",
+        "respiratory": "Hô hấp",
+        "endocrinology": "Nội tiết"
       },
       "rejectModal": {
         "title": "Từ chối tài liệu tri thức",

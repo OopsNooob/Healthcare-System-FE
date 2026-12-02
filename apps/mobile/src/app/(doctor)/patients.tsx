@@ -1574,6 +1574,7 @@ export default function DoctorPatientsScreen() {
         visible={aiSummaryVisible}
         onClose={() => setAiSummaryVisible(false)}
         enrollmentId={activePatientData?.enrollmentId}
+        patientId={activePatientData?.patientId}
         audience="doctor"
         patientName={activePatientData?.name}
         programName={activePatientData?.programName}

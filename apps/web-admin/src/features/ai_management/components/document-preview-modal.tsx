@@ -14,8 +14,11 @@ import {
   Globe,
   Languages,
   Upload,
+  RefreshCw,
+  Power,
 } from "lucide-react";
 import { Badge } from "@repo/ui/components/ui/badge";
+import { Button } from "@repo/ui/components/ui/button";
 import {
   getDocumentById,
   type DocumentItem,
@@ -25,16 +28,31 @@ import {
 
 export type { DocumentItem, DocumentType, DocumentStatus };
 
+function formatActorDisplay(name?: string | null, id?: string | null): string {
+  if (name && name.trim()) return name.trim();
+  if (!id || !id.trim() || id.trim() === "-") return "-";
+  const trimmed = id.trim();
+  return trimmed.length === 24 && /^[0-9a-f]{24}$/i.test(trimmed)
+    ? `#${trimmed.slice(-6).toUpperCase()}`
+    : trimmed;
+}
+
 interface DocumentPreviewModalProps {
   document: DocumentItem | null;
   isOpen: boolean;
   onClose: () => void;
+  onRetryIngestion?: (doc: DocumentItem) => void;
+  onActivate?: (doc: DocumentItem) => void;
+  isProcessing?: boolean;
 }
 
 export function DocumentPreviewModal({
   document,
   isOpen,
   onClose,
+  onRetryIngestion,
+  onActivate,
+  isProcessing = false,
 }: DocumentPreviewModalProps) {
   const { t } = useTranslation();
   const locale = t("common.dateLocale", "vi-VN");
@@ -45,20 +63,35 @@ export function DocumentPreviewModal({
     if (!isOpen || !document?.id) return;
 
     let cancelled = false;
-    void getDocumentById(document.id, locale)
-      .then((fresh) => {
-        if (!cancelled && fresh) {
-          setFetchedDetail(fresh);
-        }
-      })
-      .catch(() => {
-        // Keep passed item if single detail fetch fails
-      });
+    const syncDetail = () => {
+      void getDocumentById(document.id, locale)
+        .then((fresh) => {
+          if (!cancelled && fresh) {
+            setFetchedDetail(fresh);
+          }
+        })
+        .catch(() => {
+          // Keep passed item if single detail fetch fails
+        });
+    };
 
+    syncDetail();
+
+    const shouldPoll =
+      detail?.reviewStatus === "approved" &&
+      (detail?.status === "pending_ingestion" || detail?.status === "processing");
+    if (!shouldPoll) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const intervalId = window.setInterval(syncDetail, 5000);
     return () => {
       cancelled = true;
+      window.clearInterval(intervalId);
     };
-  }, [document?.id, isOpen, locale]);
+  }, [document?.id, isOpen, locale, detail?.reviewStatus, detail?.status]);
 
   if (!isOpen || !detail) return null;
 
@@ -189,7 +222,7 @@ export function DocumentPreviewModal({
                     : isError
                       ? t(
                           "aiManagement.detailModal.errorBanner",
-                          "Quá trình xử lý RAG gặp sự cố. Hãy nộp phiên bản thay thế để thử lại.",
+                          "Quá trình xử lý RAG gặp sự cố. Hãy bấm Thử lại RAG hoặc nộp phiên bản thay thế.",
                         )
                       : t(
                           "aiManagement.detailModal.archivedBanner",
@@ -267,7 +300,7 @@ export function DocumentPreviewModal({
                 {t("aiManagement.detailModal.source", "Nguồn tài liệu")}
               </dt>
               <dd className="mt-1 font-medium text-slate-900 dark:text-slate-100">
-                {detail.source}
+                {t(`aiManagement.sources.${detail.source}`, detail.source)}
               </dd>
             </div>
 
@@ -277,7 +310,7 @@ export function DocumentPreviewModal({
                 {t("aiManagement.detailModal.scope", "Phạm vi")}
               </dt>
               <dd className="mt-1 font-medium text-slate-900 dark:text-slate-100">
-                {detail.scope}
+                {t(`aiManagement.scopes.${detail.scope}`, detail.scope)}
               </dd>
             </div>
 
@@ -296,7 +329,7 @@ export function DocumentPreviewModal({
                 {t("aiManagement.detailModal.uploadedBy", "Người tải lên")}
               </dt>
               <dd className="mt-1 font-medium text-slate-900 dark:text-slate-100">
-                {detail.uploadedBy} • {detail.createdAt}
+                {formatActorDisplay(detail.uploadedByName, detail.uploadedBy)} • {detail.createdAt}
               </dd>
             </div>
 
@@ -316,7 +349,9 @@ export function DocumentPreviewModal({
               </dt>
               <dd className="mt-1 font-medium text-slate-900 dark:text-slate-100">
                 {detail.reviewedAt || "-"}
-                {detail.reviewedBy ? ` (${detail.reviewedBy})` : ""}
+                {detail.reviewedByName || detail.reviewedBy
+                  ? ` (${formatActorDisplay(detail.reviewedByName, detail.reviewedBy)})`
+                  : ""}
               </dd>
             </div>
 
@@ -326,7 +361,9 @@ export function DocumentPreviewModal({
               </dt>
               <dd className="mt-1 font-medium text-slate-900 dark:text-slate-100">
                 {detail.approvedAt || "-"}
-                {detail.approvedBy ? ` (${detail.approvedBy})` : ""}
+                {detail.approvedByName || detail.approvedBy
+                  ? ` (${formatActorDisplay(detail.approvedByName, detail.approvedBy)})`
+                  : ""}
               </dd>
             </div>
           </dl>
@@ -341,6 +378,44 @@ export function DocumentPreviewModal({
             </span>
           </div>
         </div>
+
+        {(onRetryIngestion &&
+          detail.reviewStatus === "approved" &&
+          (detail.status === "pending_ingestion" || detail.status === "error")) ||
+        (onActivate &&
+          detail.reviewStatus === "approved" &&
+          detail.status === "ready_for_activation") ? (
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 dark:border-slate-800 px-6 py-4">
+            {onRetryIngestion &&
+            detail.reviewStatus === "approved" &&
+            (detail.status === "pending_ingestion" || detail.status === "error") ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isProcessing}
+                onClick={() => onRetryIngestion(detail)}
+                className="gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 cursor-pointer"
+              >
+                <RefreshCw className="h-4 w-4" />
+                {t("aiManagement.actions.retryIngestion", "Thử lại RAG")}
+              </Button>
+            ) : null}
+
+            {onActivate &&
+            detail.reviewStatus === "approved" &&
+            detail.status === "ready_for_activation" ? (
+              <Button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => onActivate(detail)}
+                className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                <Power className="h-4 w-4" />
+                {t("aiManagement.actions.activate", "Kích hoạt sử dụng")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

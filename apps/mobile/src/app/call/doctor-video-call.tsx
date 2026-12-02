@@ -1147,6 +1147,7 @@ export default function DoctorVideoCallScreen() {
         visible={isAiSummaryVisible}
         onClose={() => setIsAiSummaryVisible(false)}
         enrollmentId={enrollmentId}
+        patientId={patientId}
         patientName={patientName}
         programName={programName}
         audience="doctor"

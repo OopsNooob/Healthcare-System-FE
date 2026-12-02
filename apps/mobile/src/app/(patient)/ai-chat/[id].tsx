@@ -49,6 +49,7 @@ import {
 import { pickNativeImage, downloadMediaFileToDevice } from '@/services/nativeMedia';
 import { ImageViewerModal } from '@/components/modals';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { MarkdownText } from '@/components/ui/MarkdownText';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
 type ConversationType =
@@ -145,7 +146,11 @@ export default function AiChatSessionScreen() {
   const { colorScheme } = useThemeContext();
   const isDark = colorScheme === 'dark';
   const router = useRouter();
-  const { id, prefill } = useLocalSearchParams<{ id?: string; prefill?: string }>();
+  const { id, prefill, fresh } = useLocalSearchParams<{
+    id?: string;
+    prefill?: string;
+    fresh?: string;
+  }>();
   const scrollViewRef = useRef<ScrollView>(null);
 
   const isNewParam = !id || id === 'new' || id === 'new-session';
@@ -175,6 +180,7 @@ export default function AiChatSessionScreen() {
   const handledPrefillRef = useRef<string | null>(null);
 
   const [planQuotaLabel, setPlanQuotaLabel] = useState<string | null>(null);
+  const [isFreePlan, setIsFreePlan] = useState(false);
 
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [imagePickerModalVisible, setImagePickerModalVisible] = useState(false);
@@ -244,24 +250,42 @@ export default function AiChatSessionScreen() {
 
   const loadQuotaBanner = useCallback(async () => {
     try {
-      const subsRes = await mobileApi.patientBillingReadSubscriptions({
-        query: { page: 1, limit: 10 },
-      });
-      const effective = subsRes?.effective ?? subsRes?.items?.[0] ?? null;
-      if (effective?.entitlement) {
-        const limit = effective.entitlement.aiRequestLimit;
+      const [subsRes, usageRes] = await Promise.allSettled([
+        mobileApi.patientBillingReadSubscriptions({
+          query: { page: 1, limit: 10 },
+        }),
+        mobileApi.patientBillingReadUsage(),
+      ]);
+      const subs = subsRes.status === 'fulfilled' ? subsRes.value : null;
+      const usageData = usageRes.status === 'fulfilled' ? usageRes.value : null;
+      const effective = subs?.effective ?? subs?.items?.[0] ?? null;
+      const planCode = effective?.plan?.code?.toUpperCase() ?? '';
+      const freePlan = !effective || planCode === 'FREE';
+      setIsFreePlan(freePlan);
+
+      const usedCount = Number(usageData?.ai?.requestsUsed ?? 0);
+      const limit =
+        typeof usageData?.ai?.requestLimit === 'number'
+          ? usageData.ai.requestLimit
+          : effective?.entitlement?.aiRequestLimit;
+
+      if (freePlan && typeof limit === 'number') {
+        const periodType = usageData?.ai?.period ?? effective?.entitlement?.aiQuotaPeriod;
         const periodLabel =
-          effective.entitlement.aiQuotaPeriod === 'day'
+          periodType === 'day'
             ? t('mobile.per_day', 'day')
             : t('mobile.per_cycle', 'cycle');
         setPlanQuotaLabel(
-          t('mobile.ai_plan_quota_info', {
-            plan: effective.plan?.name || t('mobile.plan_free', 'Free'),
+          t('mobile.ai_plan_quota_usage_info', {
+            plan: effective?.plan?.name || t('mobile.plan_free', 'Free'),
+            used: usedCount,
             limit,
             period: periodLabel,
-            defaultValue: '{{plan}}: up to {{limit}} AI requests / {{period}}',
+            defaultValue: '{{plan}}: {{used}}/{{limit}} AI requests / {{period}}',
           })
         );
+      } else {
+        setPlanQuotaLabel(null);
       }
     } catch {
       // Non-blocking quota banner info
@@ -336,6 +360,27 @@ export default function AiChatSessionScreen() {
     [mapServerMessages, t]
   );
 
+  const refreshConversationStats = useCallback(async (convId: string) => {
+    try {
+      const [statsRes, fbStatsRes] = await Promise.allSettled([
+        mobileApi.aiAssistantGetConversationStats({
+          params: { conversationId: convId },
+        }),
+        mobileApi.aiFeedbacksGetConversationStats({
+          params: { conversationId: convId },
+        }),
+      ]);
+      if (statsRes.status === 'fulfilled') {
+        setConvStats(statsRes.value?.data ?? null);
+      }
+      if (fbStatsRes.status === 'fulfilled') {
+        setFeedbackTotal(Number(fbStatsRes.value?.totalFeedbacks ?? 0));
+      }
+    } catch {
+      // Non-blocking stats refresh
+    }
+  }, []);
+
   useEffect(() => {
     void loadQuotaBanner();
   }, [loadQuotaBanner]);
@@ -344,18 +389,45 @@ export default function AiChatSessionScreen() {
     const newFlag = !id || id === 'new' || id === 'new-session';
     if (newFlag) {
       setActiveConversationId(null);
+      setConversationTopic('');
+      setSelectedType('general_consultation');
+      setMessages([]);
+      setNextCursor(null);
+      setHasEarlier(false);
+      setFeedbacks([]);
+      setFeedbackTotal(0);
+      setConvStats(null);
+      setCurrentRating(0);
+      setRatingValue(5);
+      setRatingComment('');
+      setMessageInput('');
+      setPendingImage(null);
+      setLoadError(null);
       setLoading(false);
+      setRefreshing(false);
+      void loadQuotaBanner();
     } else {
       const strId = String(id);
       setActiveConversationId(strId);
+      setConversationTopic('');
+      setMessages([]);
+      setNextCursor(null);
+      setHasEarlier(false);
+      setFeedbacks([]);
+      setFeedbackTotal(0);
+      setConvStats(null);
+      setCurrentRating(0);
+      setRatingValue(5);
+      setRatingComment('');
       void loadConversation(strId, { showLoader: true });
     }
-  }, [id, loadConversation]);
+  }, [id, fresh, loadConversation, loadQuotaBanner]);
 
   const sendMessageCore = useCallback(
     async (
       rawText: string,
-      imagePayload?: { uri: string; name: string; mimeType: string; sizeLabel: string } | null
+      imagePayload?: { uri: string; name: string; mimeType: string; sizeLabel: string } | null,
+      opts?: { forceNew?: boolean }
     ) => {
       if (sending) return;
       const trimmed = rawText.trim();
@@ -366,33 +438,37 @@ export default function AiChatSessionScreen() {
       const optimisticText =
         trimmed || t('mobile.ai_image_sent_fallback', 'Sent medical image for AI analysis');
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: optimisticId,
-          text: optimisticText,
-          sender: 'user',
-          time: formatMsgTime(),
-          attachments: imagePayload
-            ? [
-                {
-                  secureUrl: imagePayload.uri,
-                  originalName: imagePayload.name,
-                  mimeType: imagePayload.mimeType,
-                },
-              ]
-            : undefined,
-        },
-      ]);
+      const optimisticMsg: ChatMessage = {
+        id: optimisticId,
+        text: optimisticText,
+        sender: 'user',
+        time: formatMsgTime(),
+        attachments: imagePayload
+          ? [
+              {
+                secureUrl: imagePayload.uri,
+                originalName: imagePayload.name,
+                mimeType: imagePayload.mimeType,
+              },
+            ]
+          : undefined,
+      };
+      setMessages((prev) => (opts?.forceNew ? [optimisticMsg] : [...prev, optimisticMsg]));
       setMessageInput('');
       setPendingImage(null);
 
       try {
-        let convId = activeConversationId;
+        let convId = opts?.forceNew ? null : activeConversationId;
         if (!convId) {
+          const initialTopic =
+            trimmed.length >= 5
+              ? trimmed.slice(0, 1000)
+              : trimmed.length > 0
+                ? `${t('mobile.ai_short_question_prefix', 'Health Consultation')}: ${trimmed}`.slice(0, 1000)
+                : t('mobile.ai_image_consult_topic', 'Medical image and symptom consultation');
           const started = await mobileApi.aiAssistantStartConversation({
             type: selectedType,
-            initialQuestion: 'Xin chào, tôi cần tư vấn sức khỏe',
+            initialQuestion: initialTopic,
           });
           convId = getRecordId(started?.data as { _id?: unknown; id?: unknown });
           if (!convId) {
@@ -454,6 +530,7 @@ export default function AiChatSessionScreen() {
             },
           ];
         });
+        void loadQuotaBanner();
       } catch (error) {
         setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
         if (!imagePayload) {
@@ -473,15 +550,18 @@ export default function AiChatSessionScreen() {
         setSending(false);
       }
     },
-    [activeConversationId, formatMsgTime, selectedType, sending, t]
+    [activeConversationId, formatMsgTime, loadQuotaBanner, selectedType, sending, t]
   );
 
   useEffect(() => {
-    if (prefill && isNewParam && handledPrefillRef.current !== prefill) {
-      handledPrefillRef.current = prefill;
-      void sendMessageCore(String(prefill));
+    if (prefill && isNewParam) {
+      const prefillKey = `${fresh ?? ''}:${String(prefill)}`;
+      if (handledPrefillRef.current !== prefillKey) {
+        handledPrefillRef.current = prefillKey;
+        void sendMessageCore(String(prefill), null, { forceNew: true });
+      }
     }
-  }, [prefill, isNewParam, sendMessageCore]);
+  }, [prefill, fresh, isNewParam, sendMessageCore]);
 
   const handleLoadEarlier = async () => {
     if (!activeConversationId || !nextCursor || loadingEarlier) return;
@@ -702,7 +782,7 @@ export default function AiChatSessionScreen() {
                 {conversationTopic || t('mobile.ai_assistant', 'AI Assistant')}
               </Text>
               <Text style={tw('text-indigo-600 dark:text-indigo-400 text-xs font-medium')}>
-                {t('mobile.online_247', 'Online 24/7')}
+                {t('mobile.ai_rag_subtitle', 'Tham khảo kho tri thức y khoa chuẩn hóa')}
               </Text>
             </View>
           </View>
@@ -711,7 +791,10 @@ export default function AiChatSessionScreen() {
             {!!activeConversationId && (
               <TouchableOpacity
                 style={tw('p-2 bg-slate-100 dark:bg-slate-800 rounded-full')}
-                onPress={() => setStatsModalVisible(true)}
+                onPress={() => {
+                  setStatsModalVisible(true);
+                  void refreshConversationStats(activeConversationId);
+                }}
               >
                 <BarChart3 color={isDark ? '#cbd5e1' : '#334155'} size={18} />
               </TouchableOpacity>
@@ -725,18 +808,20 @@ export default function AiChatSessionScreen() {
           </View>
         </View>
 
-        {/* Quota / Plan Banner */}
-        <View style={tw('bg-amber-50 dark:bg-amber-900/20 px-4 py-2 flex-row items-center justify-between border-b border-amber-100 dark:border-amber-900/30')}>
-          <View style={tw('flex-row items-center flex-1 mr-2')}>
-            <Crown color="#f59e0b" size={15} />
-            <Text style={tw('text-amber-800 dark:text-amber-300 text-xs font-medium ml-2')} numberOfLines={1}>
-              {planQuotaLabel || t('mobile.ai_upgrade_plus_hint', 'Need higher AI daily capacity? Upgrade your care plan.')}
-            </Text>
+        {/* Quota / Plan Banner (Free tier only) */}
+        {isFreePlan ? (
+          <View style={tw('bg-amber-50 dark:bg-amber-900/20 px-4 py-2 flex-row items-center justify-between border-b border-amber-100 dark:border-amber-900/30')}>
+            <View style={tw('flex-row items-center flex-1 mr-2')}>
+              <Crown color="#f59e0b" size={15} />
+              <Text style={tw('text-amber-800 dark:text-amber-300 text-xs font-medium ml-2')} numberOfLines={1}>
+                {planQuotaLabel || t('mobile.ai_upgrade_plus_hint', 'Need higher AI daily capacity? Upgrade your care plan.')}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => router.push('/(patient)/premium')} style={tw('bg-amber-500 px-3 py-1 rounded-full')}>
+              <Text style={tw('text-white text-xs font-bold')}>{t('mobile.upgrade', 'Upgrade')}</Text>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity onPress={() => router.push('/(patient)/premium')} style={tw('bg-amber-500 px-3 py-1 rounded-full')}>
-            <Text style={tw('text-white text-xs font-bold')}>{t('mobile.upgrade', 'Upgrade')}</Text>
-          </TouchableOpacity>
-        </View>
+        ) : null}
 
         {/* Conversation Body */}
         {loading ? (
@@ -920,15 +1005,13 @@ export default function AiChatSessionScreen() {
                       </View>
                     ) : null
                   )}
-                  <Text
-                    style={tw(
-                      `text-base leading-6 ${
-                        msg.sender === 'user' ? 'text-white' : 'text-slate-800 dark:text-slate-100'
-                      }`
-                    )}
-                  >
-                    {msg.text}
-                  </Text>
+                  {msg.sender === 'ai' ? (
+                    <MarkdownText content={msg.text} isDark={isDark} />
+                  ) : (
+                    <Text style={tw('text-base leading-6 text-white')}>
+                      {msg.text}
+                    </Text>
+                  )}
                 </View>
 
                 {msg.sender === 'ai' && msg.groundedByRag === false && (
@@ -1308,12 +1391,50 @@ export default function AiChatSessionScreen() {
               </View>
               <View style={tw('flex-row justify-between py-2 border-b border-slate-100 dark:border-slate-800')}>
                 <Text style={tw('text-sm text-slate-500 dark:text-slate-400')}>
-                  {t('mobile.ai_tokens_used', 'Tokens used')}
+                  {t('mobile.ai_user_messages', 'Your questions')}
                 </Text>
                 <Text style={tw('text-sm font-bold text-slate-900 dark:text-white')}>
-                  {Number(convStats?.totalTokensUsed ?? 0).toLocaleString(timeLocale)}
+                  {String(
+                    convStats?.userMessages ??
+                      messages.filter((m) => m.sender === 'user').length
+                  )}
                 </Text>
               </View>
+              <View style={tw('flex-row justify-between py-2 border-b border-slate-100 dark:border-slate-800')}>
+                <Text style={tw('text-sm text-slate-500 dark:text-slate-400')}>
+                  {t('mobile.ai_assistant_messages', 'AI replies')}
+                </Text>
+                <Text style={tw('text-sm font-bold text-slate-900 dark:text-white')}>
+                  {String(
+                    convStats?.assistantMessages ??
+                      messages.filter((m) => m.sender === 'ai').length
+                  )}
+                </Text>
+              </View>
+              <View style={tw('flex-row justify-between py-2 border-b border-slate-100 dark:border-slate-800')}>
+                <Text style={tw('text-sm text-slate-500 dark:text-slate-400')}>
+                  {t('mobile.ai_conversation_type_label', 'Consultation topic')}
+                </Text>
+                <Text style={tw('text-sm font-bold text-slate-900 dark:text-white')}>
+                  {(() => {
+                    const resolvedType = convStats?.conversationType ?? selectedType;
+                    const opt = TYPE_OPTIONS.find((item) => item.value === resolvedType);
+                    return opt
+                      ? t(opt.labelKey, opt.defaultLabel)
+                      : t('mobile.ai_type_general', 'General');
+                  })()}
+                </Text>
+              </View>
+              {(convStats?.rating ?? currentRating) > 0 ? (
+                <View style={tw('flex-row justify-between py-2 border-b border-slate-100 dark:border-slate-800')}>
+                  <Text style={tw('text-sm text-slate-500 dark:text-slate-400')}>
+                    {t('mobile.ai_conversation_rating_label', 'Rating')}
+                  </Text>
+                  <Text style={tw('text-sm font-bold text-amber-600 dark:text-amber-400')}>
+                    {`${convStats?.rating ?? currentRating}/5`}
+                  </Text>
+                </View>
+              ) : null}
               <View style={tw('flex-row justify-between py-2')}>
                 <Text style={tw('text-sm text-slate-500 dark:text-slate-400')}>
                   {t('mobile.ai_feedback_count', 'Feedback entries')}
