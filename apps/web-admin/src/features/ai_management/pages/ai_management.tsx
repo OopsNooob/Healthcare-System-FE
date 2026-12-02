@@ -217,6 +217,7 @@ export function AIManagement() {
     approveDoc,
     rejectDoc,
     activateDoc,
+    retryIngestionDoc,
     replaceDocVersion,
     archiveDoc,
     updateDoc,
@@ -353,6 +354,32 @@ export function AIManagement() {
   ).length;
   const errorDocuments = docList.filter((x) => x.status === "error").length;
 
+  const hasInFlightRagDocs = useMemo(
+    () =>
+      docList.some(
+        (x) =>
+          x.reviewStatus === "approved" &&
+          (x.status === "pending_ingestion" || x.status === "processing"),
+      ),
+    [docList],
+  );
+
+  useEffect(() => {
+    if (tab !== "doc" || !hasInFlightRagDocs) return;
+    const intervalId = window.setInterval(() => {
+      void refresh({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [tab, hasInFlightRagDocs, refresh]);
+
+  const activePreviewDoc = useMemo(
+    () =>
+      previewDoc
+        ? docList.find((d) => d.id === previewDoc.id) ?? previewDoc
+        : null,
+    [previewDoc, docList],
+  );
+
   const openPreview = (doc: DocumentItem) => {
     setPreviewDoc(doc);
     setIsPreviewOpen(true);
@@ -438,6 +465,30 @@ export function AIManagement() {
         error instanceof Error
           ? error.message
           : t("aiManagement.toasts.statusUpdateFailed", "Không thể đổi trạng thái"),
+      );
+    }
+  };
+
+  const handleRetryIngestionDoc = async (doc: DocumentItem) => {
+    if (isProcessing) return;
+    setOpenActionFor(null);
+    try {
+      await retryIngestionDoc(doc.id);
+      showToast.success(
+        t(
+          "aiManagement.toasts.ingestionRetried",
+          "Đã đưa tài liệu vào lại hàng đợi xử lý RAG",
+        ),
+      );
+      void refresh({ silent: true });
+    } catch (error) {
+      showToast.error(
+        error instanceof Error
+          ? error.message
+          : t(
+              "aiManagement.toasts.ingestionRetryFailed",
+              "Không thể gửi lại yêu cầu xử lý RAG",
+            ),
       );
     }
   };
@@ -658,6 +709,20 @@ export function AIManagement() {
             onHandle: () => openRejectDocModal(doc),
           },
         );
+      }
+
+      if (
+        doc.reviewStatus === "approved" &&
+        (doc.status === "pending_ingestion" || doc.status === "error")
+      ) {
+        items.push({
+          id: `retry-ingestion-${doc.id}`,
+          title: t("aiManagement.actions.retryIngestion", "Thử lại RAG"),
+          icon: <RefreshCw className="h-4 w-4" />,
+          iconColor: "text-amber-600",
+          disabled: isProcessing,
+          onHandle: () => void handleRetryIngestionDoc(doc),
+        });
       }
 
       if (
@@ -1019,6 +1084,11 @@ export function AIManagement() {
 
                   <Combobox
                     value={selectedType}
+                    itemToStringLabel={(value) =>
+                      value === "all"
+                        ? t("aiManagement.filters.allTypes")
+                        : String(value).toUpperCase()
+                    }
                     onValueChange={(value) => {
                       setSelectedType(value as "all" | DocumentType);
                       setCurrentPage(1);
@@ -1042,6 +1112,11 @@ export function AIManagement() {
 
                   <Combobox
                     value={selectedStatus}
+                    itemToStringLabel={(value) =>
+                      value === "all"
+                        ? t("aiManagement.filters.allStatus")
+                        : t(`aiManagement.status.${String(value)}`, String(value))
+                    }
                     onValueChange={(value) => {
                       setSelectedStatus(value as "all" | DocumentStatus);
                       setCurrentPage(1);
@@ -1145,15 +1220,27 @@ export function AIManagement() {
                                     v{doc.documentVersion}
                                   </Badge>
                                 </div>
-                                <p className="text-xs uppercase tracking-wide text-slate-400">
-                                  {doc.fileType} • {doc.scope} •{" "}
-                                  {doc.knowledgeLanguage}
+                                <p className="text-xs text-slate-400">
+                                  <span className="uppercase">{doc.fileType}</span>{" "}
+                                  •{" "}
+                                  {t(
+                                    `aiManagement.scopes.${doc.scope}`,
+                                    doc.scope,
+                                  )}{" "}
+                                  •{" "}
+                                  <span className="uppercase">
+                                    {doc.knowledgeLanguage}
+                                  </span>
                                 </p>
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell className="px-3 text-sm text-slate-600 dark:text-slate-300 font-mono text-xs">
-                            {doc.uploadedBy}
+                          <TableCell className="px-3 text-sm text-slate-700 dark:text-slate-300">
+                            {doc.uploadedByName ||
+                              (doc.uploadedBy.length === 24 &&
+                              /^[0-9a-f]{24}$/i.test(doc.uploadedBy)
+                                ? `#${doc.uploadedBy.slice(-6).toUpperCase()}`
+                                : doc.uploadedBy)}
                           </TableCell>
                           <TableCell className="px-3 text-sm text-slate-500 dark:text-slate-400">
                             {doc.createdAt}
@@ -1832,12 +1919,19 @@ export function AIManagement() {
         )}
 
         <DocumentPreviewModal
-          document={previewDoc}
+          document={activePreviewDoc}
           isOpen={isPreviewOpen}
           onClose={() => {
             setIsPreviewOpen(false);
             setPreviewDoc(null);
           }}
+          onRetryIngestion={
+            isSuperAdmin ? (doc) => void handleRetryIngestionDoc(doc) : undefined
+          }
+          onActivate={
+            isSuperAdmin ? (doc) => void handleActivateDoc(doc) : undefined
+          }
+          isProcessing={isProcessing}
         />
 
         {/* Edit Document Metadata Modal */}

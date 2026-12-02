@@ -30,6 +30,9 @@ import {
   MessageSquare,
   AlertCircle,
   RefreshCw,
+  CheckCircle2,
+  HelpCircle,
+  ShieldAlert,
 } from 'lucide-react-native';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
@@ -84,9 +87,10 @@ const CONVERSATION_TYPES: Array<{ value: ConversationType; labelKey: string; def
 ];
 
 export default function AiChatHistoryScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colorScheme } = useThemeContext();
   const isDark = colorScheme === 'dark';
+  const apiLanguage: 'vi' | 'en' = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'vi';
 
   const router = useRouter();
   const { prefill } = useLocalSearchParams<{ prefill?: string }>();
@@ -115,7 +119,8 @@ export default function AiChatHistoryScreen() {
 
   const [healthSummaryModalVisible, setHealthSummaryModalVisible] = useState(false);
   const [loadingHealthSummary, setLoadingHealthSummary] = useState(false);
-  const [healthSummaryText, setHealthSummaryText] = useState('');
+  const [healthSummaryData, setHealthSummaryData] =
+    useState<FeTypes.AiAssistantGetHealthProfileSummaryResponse | null>(null);
   const [healthSummaryError, setHealthSummaryError] = useState<string | null>(null);
 
   const [myFeedbacksModalVisible, setMyFeedbacksModalVisible] = useState(false);
@@ -129,7 +134,7 @@ export default function AiChatHistoryScreen() {
       handledPrefillRef.current = prefill;
       router.replace({
         pathname: '/(patient)/ai-chat/[id]',
-        params: { id: 'new-session', prefill },
+        params: { id: 'new-session', prefill, fresh: String(Date.now()) },
       });
     }
   }, [prefill, router]);
@@ -385,26 +390,12 @@ export default function AiChatHistoryScreen() {
     setHealthSummaryModalVisible(true);
     setLoadingHealthSummary(true);
     setHealthSummaryError(null);
-    setHealthSummaryText('');
+    setHealthSummaryData(null);
     try {
-      const meRes = await mobileApi.usersGetMe();
-      const meWrapped = meRes as unknown as { data?: FeTypes.UsersGetMeResponse };
-      const me = meWrapped?.data ?? (meRes as FeTypes.UsersGetMeResponse);
       const summaryResponse = await mobileApi.aiAssistantGetHealthProfileSummary({
-        patientProfile: me
-          ? {
-              fullName: me.fullName,
-              gender: me.gender,
-              dateOfBirth: me.dateOfBirth,
-              address: me.address,
-            }
-          : {},
+        language: apiLanguage,
       });
-      const text =
-        typeof summaryResponse === 'string'
-          ? summaryResponse
-          : String((summaryResponse as { data?: unknown })?.data ?? '');
-      setHealthSummaryText(text.trim());
+      setHealthSummaryData(summaryResponse);
     } catch (error) {
       setHealthSummaryError(
         extractApiErrorMessage(
@@ -695,7 +686,12 @@ export default function AiChatHistoryScreen() {
               {t('mobile.ai_no_conversations_desc', 'Start a new conversation to ask about symptoms, medications, or test results.')}
             </Text>
             <TouchableOpacity
-              onPress={() => router.push('/(patient)/ai-chat/new')}
+              onPress={() =>
+                router.push({
+                  pathname: '/(patient)/ai-chat/[id]',
+                  params: { id: 'new', fresh: String(Date.now()) },
+                })
+              }
               style={tw('bg-indigo-600 px-5 py-3 rounded-xl flex-row items-center')}
             >
               <Plus color="#ffffff" size={18} style={tw('mr-1.5')} />
@@ -814,7 +810,12 @@ export default function AiChatHistoryScreen() {
 
       {/* FAB - New Consultation */}
       <TouchableOpacity
-        onPress={() => router.push('/(patient)/ai-chat/new')}
+        onPress={() =>
+          router.push({
+            pathname: '/(patient)/ai-chat/[id]',
+            params: { id: 'new', fresh: String(Date.now()) },
+          })
+        }
         style={[
           tw('absolute bottom-8 right-6 bg-indigo-600 flex-row items-center justify-center rounded-full px-5 py-4 shadow-lg'),
           { shadowColor: '#6366f1', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
@@ -878,29 +879,53 @@ export default function AiChatHistoryScreen() {
         onRequestClose={() => setHealthSummaryModalVisible(false)}
       >
         <View style={tw('flex-1 justify-end bg-black/60')}>
-          <View style={tw('bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 max-h-[80%] p-5')}>
+          <View style={tw('bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 max-h-[85%] p-5')}>
             <View style={tw('flex-row items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4')}>
               <View style={tw('flex-row items-center flex-1 mr-3')}>
-                <HeartPulse color={isDark ? '#818cf8' : '#4f46e5'} size={22} style={tw('mr-2.5')} />
-                <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')}>
-                  {t('mobile.ai_health_summary_title', 'AI Health Profile Summary')}
-                </Text>
+                <View style={tw('w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 items-center justify-center mr-2.5')}>
+                  <HeartPulse color={isDark ? '#818cf8' : '#4f46e5'} size={20} />
+                </View>
+                <View style={tw('flex-1')}>
+                  <Text style={tw('text-base font-bold text-slate-900 dark:text-white')} numberOfLines={1}>
+                    {t('mobile.ai_health_summary_title', 'AI Health Profile Summary')}
+                  </Text>
+                  {healthSummaryData ? (
+                    <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400')}>
+                      {t('mobile.ai_health_summary_meta', {
+                        count: healthSummaryData.metricsAnalyzedCount ?? 0,
+                        defaultValue: 'Based on {{count}} recent records',
+                      })}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-              <TouchableOpacity
-                onPress={() => setHealthSummaryModalVisible(false)}
-                style={tw('p-2 rounded-full bg-slate-100 dark:bg-slate-800')}
-              >
-                <X color={twInstance.color('text-slate-600 dark:text-slate-300')} size={20} />
-              </TouchableOpacity>
+              <View style={tw('flex-row items-center gap-2')}>
+                <TouchableOpacity
+                  onPress={() => void handleOpenHealthSummary()}
+                  disabled={loadingHealthSummary}
+                  style={tw('p-2 rounded-full bg-indigo-50 dark:bg-indigo-900/40')}
+                >
+                  {loadingHealthSummary ? (
+                    <ActivityIndicator size="small" color={isDark ? '#818cf8' : '#4f46e5'} />
+                  ) : (
+                    <RefreshCw color={isDark ? '#818cf8' : '#4f46e5'} size={18} />
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setHealthSummaryModalVisible(false)}
+                  style={tw('p-2 rounded-full bg-slate-100 dark:bg-slate-800')}
+                >
+                  <X color={twInstance.color('text-slate-600 dark:text-slate-300')} size={20} />
+                </TouchableOpacity>
+              </View>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('pb-4')}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('pb-4 gap-3')}>
               {loadingHealthSummary ? (
                 <View style={tw('gap-3 py-2')}>
-                  <Skeleton className="h-4 w-full rounded-lg" />
-                  <Skeleton className="h-4 w-5/6 rounded-lg" />
-                  <Skeleton className="h-4 w-4/5 rounded-lg" />
-                  <Skeleton className="h-4 w-full rounded-lg" />
+                  <Skeleton className="h-20 w-full rounded-2xl" />
+                  <Skeleton className="h-24 w-full rounded-2xl" />
+                  <Skeleton className="h-20 w-full rounded-2xl" />
                 </View>
               ) : healthSummaryError ? (
                 <View style={tw('py-6 items-center')}>
@@ -909,15 +934,99 @@ export default function AiChatHistoryScreen() {
                     {healthSummaryError}
                   </Text>
                   <TouchableOpacity
-                    onPress={handleOpenHealthSummary}
+                    onPress={() => void handleOpenHealthSummary()}
                     style={tw('bg-indigo-600 px-5 py-2.5 rounded-xl')}
                   >
                     <Text style={tw('text-white font-bold text-sm')}>{t('mobile.retry', 'Retry')}</Text>
                   </TouchableOpacity>
                 </View>
+              ) : healthSummaryData?.data ? (
+                <>
+                  {/* Overview Card */}
+                  <View style={tw('p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/50')}>
+                    <View style={tw('flex-row items-center mb-2')}>
+                      <Sparkles color={isDark ? '#818cf8' : '#4f46e5'} size={16} style={tw('mr-1.5')} />
+                      <Text style={tw('text-xs font-bold uppercase tracking-wide text-indigo-800 dark:text-indigo-200')}>
+                        {t('mobile.ai_health_summary_overview', 'Overview')}
+                      </Text>
+                    </View>
+                    <Text style={tw('text-sm leading-6 text-slate-800 dark:text-slate-100')}>
+                      {healthSummaryData.data.overview}
+                    </Text>
+                  </View>
+
+                  {/* Recent Vital Highlights */}
+                  {healthSummaryData.data.recentVitalHighlights?.length > 0 ? (
+                    <View style={tw('p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800')}>
+                      <View style={tw('flex-row items-center mb-2')}>
+                        <HeartPulse color={isDark ? '#34d399' : '#059669'} size={16} style={tw('mr-1.5')} />
+                        <Text style={tw('text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200')}>
+                          {t('mobile.ai_health_summary_highlights', 'Recent Vital Highlights')}
+                        </Text>
+                      </View>
+                      <View style={tw('gap-1.5')}>
+                        {healthSummaryData.data.recentVitalHighlights.map((item, idx) => (
+                          <View key={idx} style={tw('flex-row items-start')}>
+                            <Text style={tw('text-emerald-600 dark:text-emerald-400 font-bold mr-2')}>•</Text>
+                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Self-Care Suggestions */}
+                  {healthSummaryData.data.selfCareSuggestions?.length > 0 ? (
+                    <View style={tw('p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50')}>
+                      <View style={tw('flex-row items-center mb-2')}>
+                        <CheckCircle2 color={isDark ? '#34d399' : '#059669'} size={16} style={tw('mr-1.5')} />
+                        <Text style={tw('text-xs font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-200')}>
+                          {t('mobile.ai_health_summary_suggestions', 'Self-Care Suggestions')}
+                        </Text>
+                      </View>
+                      <View style={tw('gap-1.5')}>
+                        {healthSummaryData.data.selfCareSuggestions.map((item, idx) => (
+                          <View key={idx} style={tw('flex-row items-start')}>
+                            <Text style={tw('text-emerald-600 dark:text-emerald-400 font-bold mr-2')}>•</Text>
+                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Questions for Doctor */}
+                  {healthSummaryData.data.questionsForDoctor?.length > 0 ? (
+                    <View style={tw('p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800')}>
+                      <View style={tw('flex-row items-center mb-2')}>
+                        <HelpCircle color={isDark ? '#fbbf24' : '#d97706'} size={16} style={tw('mr-1.5')} />
+                        <Text style={tw('text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200')}>
+                          {t('mobile.ai_health_summary_questions', 'Questions for Your Doctor')}
+                        </Text>
+                      </View>
+                      <View style={tw('gap-1.5')}>
+                        {healthSummaryData.data.questionsForDoctor.map((item, idx) => (
+                          <View key={idx} style={tw('flex-row items-start')}>
+                            <Text style={tw('text-amber-600 dark:text-amber-400 font-bold mr-2')}>•</Text>
+                            <Text style={tw('flex-1 text-xs leading-5 text-slate-700 dark:text-slate-300')}>{item}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Disclaimer */}
+                  <View style={tw('p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 flex-row items-start')}>
+                    <ShieldAlert color="#d97706" size={16} style={tw('mt-0.5 mr-2')} />
+                    <Text style={tw('flex-1 text-[11px] leading-4 text-amber-800 dark:text-amber-200')}>
+                      {healthSummaryData.data.disclaimer ||
+                        t('mobile.ai_disclaimer', 'This summary is for informational support only and does not replace professional medical advice.')}
+                    </Text>
+                  </View>
+                </>
               ) : (
                 <Text style={tw('text-sm leading-6 text-slate-700 dark:text-slate-200')}>
-                  {healthSummaryText || t('mobile.ai_health_summary_empty', 'No health summary available yet.')}
+                  {t('mobile.ai_health_summary_empty', 'No health summary available yet.')}
                 </Text>
               )}
             </ScrollView>

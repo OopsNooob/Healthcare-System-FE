@@ -173,6 +173,7 @@ export default function DoctorConsultationsScreen() {
 
   const [aiModalTarget, setAiModalTarget] = useState<{
     enrollmentId: string;
+    patientId?: string;
     patientName: string;
   } | null>(null);
   const [loadingAiForId, setLoadingAiForId] = useState<string | null>(null);
@@ -452,7 +453,7 @@ export default function DoctorConsultationsScreen() {
           });
           return;
         }
-        setAiModalTarget({ enrollmentId, patientName: row.patientName });
+        setAiModalTarget({ enrollmentId, patientId: row.patientId, patientName: row.patientName });
       } catch (err) {
         Toast.show({
           type: 'error',
@@ -1272,6 +1273,7 @@ export default function DoctorConsultationsScreen() {
         visible={Boolean(aiModalTarget)}
         onClose={() => setAiModalTarget(null)}
         enrollmentId={aiModalTarget?.enrollmentId}
+        patientId={aiModalTarget?.patientId}
         patientName={aiModalTarget?.patientName}
         audience="doctor"
       />

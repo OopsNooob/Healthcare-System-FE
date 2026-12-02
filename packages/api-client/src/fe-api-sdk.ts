@@ -55,13 +55,13 @@ export interface AiDocumentsRagIngestingRequest {
   params: { id: string };
 }
 
-export interface AiDocumentsRagIngestingResponse {
+export type AiDocumentsRagIngestingResponse = FeTypes.KnowledgeDocument & {
   statusCode?: number;
   message?: string;
   accepted?: boolean;
   data?: unknown;
   [key: string]: unknown;
-}
+};
 
 const FILE_FIELD_NAMES = new Set([
   'file',

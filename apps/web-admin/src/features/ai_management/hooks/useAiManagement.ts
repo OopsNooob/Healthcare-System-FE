@@ -8,6 +8,7 @@ import {
   approveAiDocument,
   rejectAiDocument,
   activateAiDocument,
+  retryAiDocumentIngestion,
   replaceAiDocumentVersion,
   updateAiDocument,
   getKnowledgeCandidates,
@@ -33,16 +34,22 @@ export function useGetDocumentList(params: {
   const [data, setData] = useState<PaginatedResult<DocumentItem> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
+  const loadList = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await getDocumentList(params);
       setData(res);
     } catch (loadError) {
-      setError(extractApiErrorMessage(loadError));
+      if (!opts?.silent) {
+        setError(extractApiErrorMessage(loadError));
+      }
     } finally {
-      setLoading(false);
+      if (!opts?.silent) {
+        setLoading(false);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.page, params.limit, params.status, params.search, params.locale]);
@@ -97,6 +104,19 @@ export function useDocumentMutations() {
     setError(null);
     try {
       return await activateAiDocument(id);
+    } catch (err) {
+      setError(extractApiErrorMessage(err));
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const retryIngestionDoc = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await retryAiDocumentIngestion(id);
     } catch (err) {
       setError(extractApiErrorMessage(err));
       throw err;
@@ -162,6 +182,7 @@ export function useDocumentMutations() {
     approveDoc,
     rejectDoc,
     activateDoc,
+    retryIngestionDoc,
     replaceDocVersion,
     archiveDoc,
     updateDoc,

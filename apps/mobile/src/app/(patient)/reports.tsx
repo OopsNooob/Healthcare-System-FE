@@ -121,9 +121,12 @@ function parseSummary(
 }
 
 export default function ReportsScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   useThemeContext();
   const router = useRouter();
+  const apiLanguage: 'vi' | 'en' = i18n.language?.toLowerCase().startsWith('en')
+    ? 'en'
+    : 'vi';
 
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('7d');
   const [loading, setLoading] = useState(true);
@@ -138,6 +141,11 @@ export default function ReportsScreen() {
   const [rawAlerts, setRawAlerts] = useState<Array<Record<string, unknown>>>([]);
   const [bpStats, setBpStats] = useState<Record<string, unknown> | null>(null);
   const [activeReport, setActiveReport] = useState<Record<string, unknown> | null>(null);
+  const [liveTaskRate, setLiveTaskRate] = useState<{
+    expected: number;
+    completed: number;
+    completionRate: number;
+  } | null>(null);
   const [summaryRes, setSummaryRes] =
     useState<FeTypes.CareReportGenerateSummaryResponse | null>(null);
 
@@ -213,11 +221,31 @@ export default function ReportsScreen() {
                 : timeRange === '30d'
                   ? { reportType: 'thirty_day' as const }
                   : {};
-            const reportsList = await mobileApi.careReportList({
-              params: { id: String(targetEnrollment.id) },
-              query: reportTypeQuery,
-            });
-            const reports = Array.isArray(reportsList) ? reportsList : [];
+            const [reportsListResult, completionResult] = await Promise.allSettled([
+              mobileApi.careReportList({
+                params: { id: String(targetEnrollment.id) },
+                query: reportTypeQuery,
+              }),
+              mobileApi.careTaskCompletionRate({
+                params: { id: String(targetEnrollment.id) },
+              }),
+            ]);
+
+            if (completionResult.status === 'fulfilled' && completionResult.value) {
+              const cVal = completionResult.value;
+              setLiveTaskRate({
+                expected: Number(cVal.expected ?? 0),
+                completed: Number(cVal.completed ?? 0),
+                completionRate: Number(cVal.completionRate ?? 0),
+              });
+            } else {
+              setLiveTaskRate(null);
+            }
+
+            const reports =
+              reportsListResult.status === 'fulfilled' && Array.isArray(reportsListResult.value)
+                ? reportsListResult.value
+                : [];
             const firstId = reports[0] ? getObjectId(reports[0]) : '';
             if (firstId) {
               const reportDetail = await mobileApi.careReportGet({ params: { id: firstId } });
@@ -225,7 +253,7 @@ export default function ReportsScreen() {
               try {
                 const summary = await mobileApi.careReportGenerateSummary({
                   params: { id: firstId },
-                  body: { audience: 'patient' },
+                  body: { audience: 'patient', language: apiLanguage },
                 });
                 setSummaryRes(summary);
               } catch {
@@ -237,6 +265,7 @@ export default function ReportsScreen() {
             }
           } else {
             setActiveReport(null);
+            setLiveTaskRate(null);
             setSummaryRes(null);
           }
         }
@@ -247,7 +276,7 @@ export default function ReportsScreen() {
         setRefreshing(false);
       }
     },
-    [timeRange]
+    [timeRange, apiLanguage]
   );
 
   useEffect(() => {
@@ -266,7 +295,7 @@ export default function ReportsScreen() {
     try {
       const summary = await mobileApi.careReportGenerateSummary({
         params: { id: reportId },
-        body: { audience: 'patient' },
+        body: { audience: 'patient', language: apiLanguage, force: true },
       });
       setSummaryRes(summary);
       Toast.show({
@@ -333,7 +362,10 @@ export default function ReportsScreen() {
         time,
         systolic: mType === 'blood_pressure' ? Number(vals.systolic ?? 0) || null : null,
         diastolic: mType === 'blood_pressure' ? Number(vals.diastolic ?? 0) || null : null,
-        glucose: mType === 'blood_sugar' ? Number(vals.glucose ?? vals.value ?? 0) || null : null,
+        glucose:
+          mType === 'blood_glucose' || mType === 'blood_sugar'
+            ? Number(vals.glucose ?? vals.value ?? 0) || null
+            : null,
         heartRate: mType === 'heart_rate' ? Number(vals.bpm ?? vals.heartRate ?? vals.value ?? 0) || null : null,
         assessment: isAlert
           ? t('mobile.eval_elevated', 'Cần chú ý')
@@ -573,34 +605,70 @@ export default function ReportsScreen() {
           )}
         </View>
 
-        {/* Care Report Task Adherence (when enrollment report exists) */}
-        {reportTaskStats ? (
-          <View
-            style={tw(
-              'bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 mb-6 flex-row justify-between items-center'
-            )}
-          >
-            <View>
-              <Text style={tw('text-xs text-slate-500 dark:text-slate-400')}>
-                {t('mobile.care_report_adherence', 'Mức độ hoàn thành nhiệm vụ theo dõi')}
-              </Text>
-              <Text style={tw('text-base font-bold text-slate-900 dark:text-white mt-0.5')}>
-                {String(reportTaskStats.completed ?? 0)} / {String(reportTaskStats.expected ?? 0)}{' '}
-                {t('mobile.tasks_unit', 'nhiệm vụ')}
-              </Text>
+        {/* Care Report Task Adherence (shows live today progress on Day 1 before midnight cutoff) */}
+        {(() => {
+          const reportExpected = Number(reportTaskStats?.expected ?? 0);
+          const reportCompleted = Number(reportTaskStats?.completed ?? 0);
+          const rawReportRate =
+            typeof reportTaskStats?.adherence === 'number'
+              ? reportTaskStats.adherence
+              : typeof reportTaskStats?.completionRate === 'number'
+                ? reportTaskStats.completionRate
+                : null;
+          const useLiveDay1 =
+            reportExpected === 0 && Boolean(liveTaskRate && liveTaskRate.expected > 0);
+          const displayExpected = useLiveDay1
+            ? (liveTaskRate?.expected ?? 0)
+            : reportExpected;
+          const displayCompleted = useLiveDay1
+            ? (liveTaskRate?.completed ?? 0)
+            : reportCompleted;
+          const rawDisplayRate = useLiveDay1
+            ? (liveTaskRate?.completionRate ?? null)
+            : rawReportRate;
+          if (!reportTaskStats && !(liveTaskRate && liveTaskRate.expected > 0)) {
+            return null;
+          }
+          const pctText =
+            typeof rawDisplayRate === 'number' && (displayExpected > 0 || rawDisplayRate > 0)
+              ? `${Math.round(rawDisplayRate * (rawDisplayRate <= 1 ? 100 : 1))}%`
+              : displayExpected > 0
+                ? `${Math.round((displayCompleted / displayExpected) * 100)}%`
+                : '—';
+
+          return (
+            <View
+              style={tw(
+                'bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 mb-6'
+              )}
+            >
+              <View style={tw('flex-row justify-between items-center')}>
+                <View style={tw('flex-1 mr-3')}>
+                  <Text style={tw('text-xs text-slate-500 dark:text-slate-400')}>
+                    {t('mobile.care_report_adherence', 'Mức độ hoàn thành nhiệm vụ theo dõi')}
+                  </Text>
+                  <Text style={tw('text-base font-bold text-slate-900 dark:text-white mt-0.5')}>
+                    {String(displayCompleted)} / {String(displayExpected)}{' '}
+                    {t('mobile.tasks_unit', 'nhiệm vụ')}
+                  </Text>
+                </View>
+                <View style={tw('bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1.5 rounded-full')}>
+                  <Text style={tw('text-xs font-bold text-emerald-700 dark:text-emerald-300')}>
+                    {pctText}
+                  </Text>
+                </View>
+              </View>
+              {useLiveDay1 ? (
+                <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-4')}>
+                  {t(
+                    'mobile.care_report_day1_live_note',
+                    'Đang hiển thị tiến độ nhiệm vụ hôm nay (báo cáo định kỳ tổng hợp các ngày đã chốt trước 00:00).'
+                  )}
+                </Text>
+              ) : null}
             </View>
-            <View style={tw('bg-emerald-100 dark:bg-emerald-900/40 px-3 py-1.5 rounded-full')}>
-              <Text style={tw('text-xs font-bold text-emerald-700 dark:text-emerald-300')}>
-                {typeof reportTaskStats.completionRate === 'number'
-                  ? `${Math.round(
-                      reportTaskStats.completionRate *
-                        (reportTaskStats.completionRate <= 1 ? 100 : 1)
-                    )}%`
-                  : '—'}
-              </Text>
-            </View>
-          </View>
-        ) : null}
+          );
+        })()}
 
         {/* AI Summary Section */}
         <View
@@ -608,13 +676,13 @@ export default function ReportsScreen() {
             'bg-indigo-50 dark:bg-indigo-900/20 p-5 rounded-3xl border border-indigo-100 dark:border-indigo-800/50 shadow-sm'
           )}
         >
-          <View style={tw('flex-row items-center justify-between mb-4')}>
+          <View style={tw('flex-row items-center justify-between mb-3')}>
             <View style={tw('flex-row items-center gap-2 flex-1 mr-2')}>
               <Sparkles
                 color={twInstance.color('text-indigo-600 dark:text-indigo-400')}
                 size={20}
               />
-              <Text style={tw('font-bold text-indigo-900 dark:text-indigo-100 text-lg')}>
+              <Text style={tw('font-bold text-indigo-900 dark:text-indigo-100 text-lg')} numberOfLines={1}>
                 {t('mobile.ai_health_summary', 'Tóm tắt sức khỏe AI')}
               </Text>
             </View>
@@ -641,6 +709,58 @@ export default function ReportsScreen() {
             ) : null}
           </View>
 
+          {summaryRes?.status ? (
+            <View style={tw('self-start mb-3')}>
+              <View
+                style={tw(
+                  `px-2.5 py-0.5 rounded-full ${
+                    summaryRes.status === 'generated'
+                      ? 'bg-emerald-100 dark:bg-emerald-900/50'
+                      : summaryRes.status === 'fallback'
+                        ? 'bg-amber-100 dark:bg-amber-900/50'
+                        : 'bg-red-100 dark:bg-red-900/50'
+                  }`
+                )}
+              >
+                <Text
+                  style={tw(
+                    `text-[11px] font-bold ${
+                      summaryRes.status === 'generated'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : summaryRes.status === 'fallback'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-red-700 dark:text-red-300'
+                    }`
+                  )}
+                >
+                  {summaryRes.status === 'generated'
+                    ? t('mobile.ai_summary_status_generated', 'Đã tạo bởi AI')
+                    : summaryRes.status === 'fallback'
+                      ? t('mobile.ai_summary_status_fallback', 'Tổng hợp từ dữ liệu')
+                      : t('mobile.ai_summary_status_failed', 'Tạm gián đoạn')}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {!loading &&
+          Number(reportTaskStats?.expected ?? 0) === 0 &&
+          Object.keys((reportStats?.metrics as Record<string, unknown> | undefined) ?? {}).length === 0 &&
+          ((liveTaskRate && liveTaskRate.expected > 0) || bpPoints.length > 0) ? (
+            <View
+              style={tw(
+                'bg-white/75 dark:bg-slate-900/60 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-800/50 mb-4'
+              )}
+            >
+              <Text style={tw('text-xs text-indigo-800 dark:text-indigo-200 leading-4')}>
+                {t(
+                  'mobile.ai_summary_day1_cutoff_note',
+                  'Lưu ý: Báo cáo chăm sóc định kỳ tổng hợp các ngày đã chốt trước 00:00. Các chỉ số và nhiệm vụ bạn vừa ghi nhận hôm nay sẽ tự động xuất hiện trong bản tóm tắt AI của kỳ tiếp theo.'
+                )}
+              </Text>
+            </View>
+          ) : null}
+
           {loading ? (
             <View style={tw('gap-3 py-2')}>
               <Skeleton className="h-20 w-full rounded-2xl" />
@@ -655,22 +775,22 @@ export default function ReportsScreen() {
 
               <AiSummaryAccordion
                 title={t('mobile.ai_observations', 'Nhận xét nổi bật')}
-                content={parsedSummary.observations.join('\n• ')}
+                content={parsedSummary.observations.map((item) => `• ${item}`).join('\n')}
                 isEmpty={parsedSummary.observations.length === 0}
               />
               <AiSummaryAccordion
                 title={t('mobile.ai_missing_data', 'Dữ liệu còn thiếu')}
-                content={parsedSummary.missingData.join('\n• ')}
+                content={parsedSummary.missingData.map((item) => `• ${item}`).join('\n')}
                 isEmpty={parsedSummary.missingData.length === 0}
               />
               <AiSummaryAccordion
                 title={t('mobile.ai_alerts_to_mention', 'Cảnh báo cần lưu ý')}
-                content={parsedSummary.alertsToMention.join('\n• ')}
+                content={parsedSummary.alertsToMention.map((item) => `• ${item}`).join('\n')}
                 isEmpty={parsedSummary.alertsToMention.length === 0}
               />
               <AiSummaryAccordion
                 title={t('mobile.ai_questions_for_doctor', 'Câu hỏi gợi ý cho bác sĩ')}
-                content={parsedSummary.questionsForDoctor.join('\n• ')}
+                content={parsedSummary.questionsForDoctor.map((item) => `• ${item}`).join('\n')}
                 isEmpty={parsedSummary.questionsForDoctor.length === 0}
               />
 
@@ -729,6 +849,7 @@ export default function ReportsScreen() {
         visible={exportModalVisible}
         onClose={() => setExportModalVisible(false)}
         defaultTimeRange={timeRange}
+        allowedFormats={['xlsx']}
         reportId={activeReportId}
         patientName={patientName}
         patientCode={patientCode}

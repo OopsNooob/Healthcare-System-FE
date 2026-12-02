@@ -866,12 +866,17 @@ export default function PremiumScreen() {
                     {t('mobile.meter_ai_entitlement', 'Hạn mức Trợ lý AI')}
                   </Text>
                   <Text style={tw('text-xs font-bold text-indigo-600 dark:text-indigo-400')}>
-                    {entitlement
-                      ? `${entitlement.aiRequestLimit.toLocaleString(dateLocale)} ${t(
+                    {usage?.ai
+                      ? `${usage.ai.requestsUsed.toLocaleString(dateLocale)}/${usage.ai.requestLimit.toLocaleString(dateLocale)} ${t(
                           'mobile.requests_unit',
                           'lượt'
                         )} / ${aiPeriodLabel}`
-                      : '—'}
+                      : entitlement
+                        ? `${entitlement.aiRequestLimit.toLocaleString(dateLocale)} ${t(
+                            'mobile.requests_unit',
+                            'lượt'
+                          )} / ${aiPeriodLabel}`
+                        : '—'}
                   </Text>
                 </View>
                 <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400')}>
