@@ -68,7 +68,7 @@
       "userManagement": "Quản lý Người dùng",
       "docVerification": "Xác thực Tài liệu",
       "aiKnowledgeBase": "Cơ sở dữ liệu AI",
-      "premium": "Premium & Thanh toán",
+      "premium": "Gói dịch vụ",
       "appointments": "Lịch hẹn",
       "violationReports": "Báo cáo vi phạm",
       "careProgram": "Chương trình Chăm sóc",
@@ -698,15 +698,16 @@
       "yearsCount": "{{count}} năm"
     },
     "premiumManagement": {
-      "title": "Premium & Thanh toán",
-      "subtitle": "Quản lý dòng tiền vào/ra, hoàn tiền thủ công và cấu hình gói dịch vụ",
+      "title": "Quản lý Gói dịch vụ",
+      "subtitle": "Cấu hình phiên bản, hạn mức và phát hành các gói dịch vụ cho bệnh nhân",
       "stats": {
         "totalRevenue": "Tổng doanh thu",
         "successfulTransactions": "Giao dịch thành công",
         "activeUsers": "Người dùng Premium",
         "draftPlans": "Phiên bản nháp chờ duyệt",
         "inspectedOrders": "Đơn hàng đã tra cứu",
-        "publishedPlans": "Gói dịch vụ đang mở bán"
+        "publishedPlans": "Gói dịch vụ đang mở bán",
+        "retiredPlans": "Phiên bản ngừng lưu hành"
       },
       "tabs": {
         "transactions": "Giao dịch VNPAY",
@@ -925,7 +926,8 @@
         "versionRetired": "Đã ngừng lưu hành phiên bản {{code}} {{version}}",
         "invalidCode": "Mã gói phải bắt đầu bằng chữ in hoa dài 2–32 ký tự gồm A–Z, 0–9 và gạch dưới.",
         "invalidNumbers": "Vui lòng nhập giá và thời hạn là số hợp lệ.",
-        "invalidFamilyLimit": "Số thành viên gia đình liên kết phải là số nguyên từ 0 đến 10."
+        "invalidFamilyLimit": "Số thành viên gia đình liên kết phải là số nguyên từ 0 đến 10.",
+        "plansRefreshed": "Đã làm mới danh sách gói dịch vụ."
       },
       "catalog": {
         "title": "Danh mục Gói & Phiên bản",

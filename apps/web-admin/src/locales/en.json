@@ -68,7 +68,7 @@
       "userManagement": "User Management",
       "docVerification": "Doc Verification",
       "aiKnowledgeBase": "AI Knowledge Base",
-      "premium": "Premium & Payments",
+      "premium": "Subscription Plans",
       "appointments": "Appointments",
       "violationReports": "Violation Reports",
       "careProgram": "Care Program",
@@ -698,15 +698,16 @@
       "yearsCount": "{{count}} years"
     },
     "premiumManagement": {
-      "title": "Premium & Payments",
-      "subtitle": "Manage cash inflow/outflow, manual refunds, and subscription plan tiers",
+      "title": "Subscription Plans",
+      "subtitle": "Configure plan versions, quotas, and publish subscription tiers for patients",
       "stats": {
         "totalRevenue": "Total Revenue",
         "successfulTransactions": "Successful Transactions",
         "activeUsers": "Active Premium Users",
         "draftPlans": "Pending Draft Versions",
         "inspectedOrders": "Inspected Payment Orders",
-        "publishedPlans": "Published Plan Tiers"
+        "publishedPlans": "Published Plan Tiers",
+        "retiredPlans": "Retired Plan Versions"
       },
       "tabs": {
         "transactions": "VNPAY Transactions",
@@ -925,7 +926,8 @@
         "versionRetired": "Retired {{code}} {{version}}",
         "invalidCode": "Plan code must start with an uppercase letter, 2–32 chars of A–Z, 0–9, and underscore.",
         "invalidNumbers": "Please enter valid numeric price and duration.",
-        "invalidFamilyLimit": "Linked family members limit must be an integer between 0 and 10."
+        "invalidFamilyLimit": "Linked family members limit must be an integer between 0 and 10.",
+        "plansRefreshed": "Subscription plan catalog refreshed."
       },
       "catalog": {
         "title": "Subscription Plan Versions Catalog",
