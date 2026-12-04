@@ -12,11 +12,8 @@ import {
   TableHeader,
   TableRow,
 } from "@repo/ui/components/ui/table";
-import { showToast } from "@repo/ui/components/ui/toasts";
 import {
-  Activity,
   AlertCircle,
-  BellRing,
   ClipboardList,
   Eye,
   RefreshCw,
@@ -28,11 +25,15 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { TablePagination } from "@/components/TablePagination";
 import { extractApiErrorMessage, webAdminApi, type FeTypes } from "@/lib/api";
 
-type AuditTab = "careAlert" | "operations" | "familyLinks";
+type AuditTab = "operations" | "familyLinks";
 type OperationsSourceFilter = "all" | "violation" | "consultation" | "review";
 type FamilyLinkStatusFilter = "all" | FeTypes.FamilyLinkStatus;
+
+const OPS_PAGE_SIZE = 10;
+const FAMILY_PAGE_SIZE = 10;
 
 const FAMILY_STATUS_OPTIONS: FamilyLinkStatusFilter[] = [
   "all",
@@ -43,24 +44,6 @@ const FAMILY_STATUS_OPTIONS: FamilyLinkStatusFilter[] = [
   "declined",
   "expired",
 ];
-
-interface CareAlertAuditEvent {
-  id: string;
-  domain: string;
-  entityType: string;
-  entityId?: string;
-  action: string;
-  userId?: string;
-  actorId?: string;
-  fromStatus?: string;
-  toStatus?: string;
-  reason?: string;
-  metadata?: Record<string, unknown>;
-  ipAddress?: string;
-  userAgent?: string;
-  expiresAt?: string;
-  raw: Record<string, unknown>;
-}
 
 interface OperationalFeedEntry {
   id: string;
@@ -92,21 +75,15 @@ function extractRefLabel(ref: unknown): string {
 
 export function AuditLogs() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<AuditTab>("careAlert");
+  const [activeTab, setActiveTab] = useState<AuditTab>("operations");
 
-  // Tab 1: Care Alert Audit lookup (GET /api/v1/care-alerts/:id/audit)
-  const [alertIdInput, setAlertIdInput] = useState("");
-  const [queriedAlertId, setQueriedAlertId] = useState<string | null>(null);
-  const [alertEvents, setAlertEvents] = useState<CareAlertAuditEvent[]>([]);
-  const [isAlertLoading, setIsAlertLoading] = useState(false);
-  const [alertError, setAlertError] = useState<string | null>(null);
-
-  // Tab 2: Live Operational & Moderation Audit Feed
+  // Tab 1: Live Operational & Moderation Audit Feed
   const [sourceFilter, setSourceFilter] =
     useState<OperationsSourceFilter>("all");
   const [feedSearch, setFeedSearch] = useState("");
+  const [opsPage, setOpsPage] = useState(1);
 
-  // Tab 3: Family Companion Links Audit
+  // Tab 2: Family Companion Links Audit
   const [familyStatusFilter, setFamilyStatusFilter] =
     useState<FamilyLinkStatusFilter>("all");
   const [familyPage, setFamilyPage] = useState(1);
@@ -117,78 +94,15 @@ export function AuditLogs() {
     data: Record<string, unknown>;
   } | null>(null);
 
-  const handleQueryCareAlertAudit = async () => {
-    const trimmed = alertIdInput.trim();
-    if (!trimmed) {
-      showToast.error(
-        t(
-          "auditLogs.careAlert.idRequired",
-          "Vui lòng nhập mã cảnh báo chăm sóc để tra cứu.",
-        ),
-      );
-      return;
-    }
-
-    setIsAlertLoading(true);
-    setAlertError(null);
-    setQueriedAlertId(trimmed);
-
-    try {
-      const response = await webAdminApi.careAlertAudit({
-        params: { id: trimmed },
-      });
-      const list = Array.isArray(response)
-        ? response
-        : normalizePaginatedList<Record<string, unknown>>(response).items;
-
-      const mapped: CareAlertAuditEvent[] = (
-        list as Array<Record<string, unknown>>
-      ).map((item, idx) => ({
-        id: String(item._id ?? item.id ?? `${trimmed}-${idx}`),
-        domain: String(item.domain ?? "chronic-care"),
-        entityType: String(item.entityType ?? "CareAlert"),
-        entityId:
-          typeof item.entityId === "string" ? item.entityId : undefined,
-        action: String(item.action ?? "event"),
-        userId: typeof item.userId === "string" ? item.userId : undefined,
-        actorId: typeof item.actorId === "string" ? item.actorId : undefined,
-        fromStatus:
-          typeof item.fromStatus === "string" ? item.fromStatus : undefined,
-        toStatus: typeof item.toStatus === "string" ? item.toStatus : undefined,
-        reason: typeof item.reason === "string" ? item.reason : undefined,
-        metadata:
-          item.metadata && typeof item.metadata === "object"
-            ? (item.metadata as Record<string, unknown>)
-            : undefined,
-        ipAddress:
-          typeof item.ipAddress === "string" ? item.ipAddress : undefined,
-        userAgent:
-          typeof item.userAgent === "string" ? item.userAgent : undefined,
-        expiresAt:
-          typeof item.expiresAt === "string" ? item.expiresAt : undefined,
-        raw: item,
-      }));
-
-      setAlertEvents(mapped);
-    } catch (err) {
-      setAlertError(
-        extractApiErrorMessage(err, "auditLogs.careAlert.loadError"),
-      );
-      setAlertEvents([]);
-    } finally {
-      setIsAlertLoading(false);
-    }
-  };
-
   const fetchOperationalFeed = async (): Promise<OperationalFeedEntry[]> => {
     const [violationsRes, consultationsRes, reviewsRes] =
       await Promise.allSettled([
-        webAdminApi.violationsFindAll({ query: { page: 1, limit: 15 } }),
+        webAdminApi.violationsFindAll({ query: { page: 1, limit: 30 } }),
         webAdminApi.adminGetAllConsultations({
-          query: { page: 1, limit: 15, sortBy: "updatedAt", sortOrder: -1 },
+          query: { page: 1, limit: 30, sortBy: "updatedAt", sortOrder: -1 },
         }),
         webAdminApi.reviewsFindAll({
-          query: { page: 1, limit: 15, sortBy: "createdAt", sortOrder: -1 },
+          query: { page: 1, limit: 30, sortBy: "createdAt", sortOrder: -1 },
         }),
       ]);
 
@@ -283,7 +197,7 @@ export function AuditLogs() {
         query: {
           status: familyStatusFilter === "all" ? undefined : familyStatusFilter,
           page: familyPage,
-          limit: 20,
+          limit: FAMILY_PAGE_SIZE,
         },
       }),
     enabled: activeTab === "familyLinks",
@@ -322,6 +236,16 @@ export function AuditLogs() {
     });
   }, [feedQuery.data, feedSearch, sourceFilter]);
 
+  const opsTotalPages = Math.max(
+    1,
+    Math.ceil(filteredFeed.length / OPS_PAGE_SIZE),
+  );
+  const safeOpsPage = Math.min(opsPage, opsTotalPages);
+  const paginatedFeed = filteredFeed.slice(
+    (safeOpsPage - 1) * OPS_PAGE_SIZE,
+    safeOpsPage * OPS_PAGE_SIZE,
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -332,49 +256,34 @@ export function AuditLogs() {
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {t(
               "auditLogs.subtitle",
-              "Tra cứu dấu vết xử lý cảnh báo chăm sóc và theo dõi hoạt động hệ thống theo thời gian thực.",
+              "Theo dõi hoạt động vận hành hệ thống và quản lý liên kết gia đình.",
             )}
           </p>
         </div>
 
-        {activeTab === "operations" || activeTab === "familyLinks" ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={activeTab === "operations" ? isFeedLoading : isFamilyLoading}
-            onClick={() =>
-              void (activeTab === "operations"
-                ? feedQuery.refetch()
-                : familyLinksQuery.refetch())
-            }
-            className="gap-2 self-start sm:self-auto"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${
-                (activeTab === "operations" ? isFeedLoading : isFamilyLoading)
-                  ? "animate-spin"
-                  : ""
-              }`}
-            />
-            {t("common.refresh", "Làm mới")}
-          </Button>
-        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={activeTab === "operations" ? isFeedLoading : isFamilyLoading}
+          onClick={() =>
+            void (activeTab === "operations"
+              ? feedQuery.refetch()
+              : familyLinksQuery.refetch())
+          }
+          className="gap-2 self-start sm:self-auto"
+        >
+          <RefreshCw
+            className={`h-4 w-4 ${
+              (activeTab === "operations" ? isFeedLoading : isFamilyLoading)
+                ? "animate-spin"
+                : ""
+            }`}
+          />
+          {t("common.refresh", "Làm mới")}
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => setActiveTab("careAlert")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-            activeTab === "careAlert"
-              ? "bg-blue-600 text-white shadow-xs"
-              : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-          }`}
-        >
-          <BellRing className="h-4 w-4" />
-          {t("auditLogs.tabs.careAlertAudit", "Dấu vết cảnh báo chăm sóc")}
-        </button>
-
         <button
           type="button"
           onClick={() => setActiveTab("operations")}
@@ -402,169 +311,7 @@ export function AuditLogs() {
         </button>
       </div>
 
-      {activeTab === "careAlert" ? (
-        <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <p className="mb-3 text-sm font-medium text-slate-700 dark:text-slate-200">
-              {t(
-                "auditLogs.careAlert.promptTitle",
-                "Nhập mã cảnh báo để xem toàn bộ lịch sử chuyển trạng thái và người thực hiện",
-              )}
-            </p>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={alertIdInput}
-                  disabled={isAlertLoading}
-                  onChange={(e) => setAlertIdInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      void handleQueryCareAlertAudit();
-                    }
-                  }}
-                  placeholder={t(
-                    "auditLogs.careAlert.inputPlaceholder",
-                    "Ví dụ: 6791b4c2d1e8f9a012345678",
-                  )}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-4 pl-10 font-mono text-sm text-slate-900 outline-none focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </div>
-
-              <Button
-                type="button"
-                disabled={isAlertLoading}
-                onClick={() => void handleQueryCareAlertAudit()}
-                className="gap-2 bg-blue-600 text-white hover:bg-blue-700"
-              >
-                <Activity className="h-4 w-4" />
-                {isAlertLoading
-                  ? t("auditLogs.careAlert.searching", "Đang tra cứu...")
-                  : t("auditLogs.careAlert.searchBtn", "Tra cứu dấu vết")}
-              </Button>
-            </div>
-          </div>
-
-          {alertError ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-red-200 bg-red-50/70 p-8 text-center dark:border-red-900/50 dark:bg-red-950/20">
-              <AlertCircle className="h-8 w-8 text-red-600 dark:text-red-400" />
-              <p className="text-sm font-medium text-red-700 dark:text-red-300">
-                {alertError}
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-slate-50/80 dark:bg-slate-800/60">
-                    <TableHead>{t("auditLogs.table.action", "Hành động")}</TableHead>
-                    <TableHead>
-                      {t("auditLogs.table.transition", "Chuyển trạng thái")}
-                    </TableHead>
-                    <TableHead>{t("auditLogs.table.actor", "Người thực hiện")}</TableHead>
-                    <TableHead>{t("auditLogs.table.reason", "Lý do")}</TableHead>
-                    <TableHead>{t("auditLogs.table.ip", "Địa chỉ IP")}</TableHead>
-                    <TableHead className="text-right">
-                      {t("auditLogs.table.details", "Dữ liệu")}
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isAlertLoading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell colSpan={6}>
-                          <Skeleton className="h-10 w-full rounded-lg" />
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : alertEvents.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={6}
-                        className="py-14 text-center text-sm text-slate-500 dark:text-slate-400"
-                      >
-                        {queriedAlertId
-                          ? t(
-                              "auditLogs.careAlert.noEventsFound",
-                              "Không tìm thấy sự kiện kiểm toán nào cho mã cảnh báo này.",
-                            )
-                          : t(
-                              "auditLogs.careAlert.idlePrompt",
-                              "Hãy nhập mã cảnh báo để xem chi tiết lịch sử kiểm toán.",
-                            )}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    alertEvents.map((ev) => (
-                      <TableRow key={ev.id}>
-                        <TableCell>
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">
-                            {ev.action}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {ev.domain} · {ev.entityType}
-                          </div>
-                        </TableCell>
-
-                        <TableCell>
-                          {ev.fromStatus || ev.toStatus ? (
-                            <div className="flex items-center gap-1.5 text-xs">
-                              <Badge variant="outline">
-                                {ev.fromStatus ?? "--"}
-                              </Badge>
-                              <span>→</span>
-                              <Badge
-                                variant="outline"
-                                className="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-300"
-                              >
-                                {ev.toStatus ?? "--"}
-                              </Badge>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">--</span>
-                          )}
-                        </TableCell>
-
-                        <TableCell className="font-mono text-xs text-slate-600 dark:text-slate-300">
-                          {ev.actorId ?? ev.userId ?? "--"}
-                        </TableCell>
-
-                        <TableCell className="max-w-xs text-sm text-slate-700 dark:text-slate-300">
-                          {ev.reason ?? "--"}
-                        </TableCell>
-
-                        <TableCell className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                          {ev.ipAddress ?? "--"}
-                        </TableCell>
-
-                        <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setInspectPayload({
-                                title: `${ev.entityType} — ${ev.action}`,
-                                data: ev.metadata ?? ev.raw,
-                              })
-                            }
-                            className="gap-1.5"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t("auditLogs.inspect", "Xem")}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </div>
-      ) : activeTab === "operations" ? (
+      {activeTab === "operations" ? (
         <div className="space-y-5">
           <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
@@ -572,7 +319,10 @@ export function AuditLogs() {
               <input
                 type="text"
                 value={feedSearch}
-                onChange={(e) => setFeedSearch(e.target.value)}
+                onChange={(e) => {
+                  setOpsPage(1);
+                  setFeedSearch(e.target.value);
+                }}
                 placeholder={t(
                   "auditLogs.operations.searchPlaceholder",
                   "Lọc theo hành động, chủ thể hoặc nội dung...",
@@ -583,9 +333,10 @@ export function AuditLogs() {
 
             <select
               value={sourceFilter}
-              onChange={(e) =>
-                setSourceFilter(e.target.value as OperationsSourceFilter)
-              }
+              onChange={(e) => {
+                setOpsPage(1);
+                setSourceFilter(e.target.value as OperationsSourceFilter);
+              }}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
               <option value="all">
@@ -642,7 +393,7 @@ export function AuditLogs() {
                         </TableCell>
                       </TableRow>
                     ))
-                  ) : filteredFeed.length === 0 ? (
+                  ) : paginatedFeed.length === 0 ? (
                     <TableRow>
                       <TableCell
                         colSpan={6}
@@ -655,7 +406,7 @@ export function AuditLogs() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredFeed.map((entry) => {
+                    paginatedFeed.map((entry) => {
                       const SourceIcon =
                         entry.source === "violation"
                           ? ShieldAlert
@@ -697,24 +448,34 @@ export function AuditLogs() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() =>
-                                setInspectPayload({
-                                  title: `${entry.source.toUpperCase()} — ${entry.action}`,
-                                  data: entry.raw,
-                                })
-                              }
-                              className="gap-1.5"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              {t("auditLogs.inspect", "Xem")}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
+                                onClick={() =>
+                                  setInspectPayload({
+                                    title: `${entry.source.toUpperCase()} — ${entry.action}`,
+                                    data: entry.raw,
+                                  })
+                                }
+                                className="gap-1.5"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                {t("auditLogs.inspect", "Xem")}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
                 </TableBody>
               </Table>
+
+              <TablePagination
+                page={safeOpsPage}
+                totalPages={opsTotalPages}
+                totalItems={filteredFeed.length}
+                pageSize={OPS_PAGE_SIZE}
+                shownCount={paginatedFeed.length}
+                disabled={isFeedLoading}
+                onPageChange={setOpsPage}
+              />
             </div>
           )}
         </div>
@@ -882,35 +643,15 @@ export function AuditLogs() {
                 </TableBody>
               </Table>
 
-              <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                <span>
-                  {t("auditLogs.familyLinks.paginationSummary", {
-                    page: familyPage,
-                    totalPages: familyTotalPages,
-                    total: familyLinksData?.total ?? 0,
-                  })}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={familyPage <= 1 || isFamilyLoading}
-                    onClick={() => setFamilyPage((p) => Math.max(1, p - 1))}
-                  >
-                    {t("common.previous")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={familyPage >= familyTotalPages || isFamilyLoading}
-                    onClick={() => setFamilyPage((p) => Math.min(familyTotalPages, p + 1))}
-                  >
-                    {t("common.next")}
-                  </Button>
-                </div>
-              </div>
+              <TablePagination
+                page={familyPage}
+                totalPages={familyTotalPages}
+                totalItems={familyLinksData?.total ?? 0}
+                pageSize={FAMILY_PAGE_SIZE}
+                shownCount={familyLinks.length}
+                disabled={isFamilyLoading}
+                onPageChange={setFamilyPage}
+              />
             </div>
           )}
         </div>

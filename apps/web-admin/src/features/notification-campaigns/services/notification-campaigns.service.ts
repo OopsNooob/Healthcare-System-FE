@@ -68,7 +68,7 @@ export const notificationCampaignsService = {
     hasNextPage: boolean;
   }> {
     const page = params?.page ?? 1;
-    const limit = params?.limit ?? 20;
+    const limit = params?.limit ?? 10;
     const res = await webAdminApi.adminNotificationCampaignsList({
       query: {
         page,

@@ -2083,6 +2083,7 @@
         "activeRules": "Quy tắc đã tải",
         "careAlerts": "Cảnh báo chăm sóc",
         "draftPrograms": "Chương trình nháp",
+        "educationMaterials": "Tài liệu giáo dục",
         "publishedPrograms": "Chương trình đã phát hành"
       }
     },
@@ -2327,6 +2328,13 @@
       "langCode": "vi",
       "previous": "Trước",
       "next": "Sau",
+      "pagination": {
+        "showingRange": "Hiển thị {{from}}–{{to}} trong {{total}} kết quả",
+        "showingOf": "Hiển thị {{shown}} trong {{total}} kết quả",
+        "showingCursor": "Trang {{page}} • Hiển thị {{count}} kết quả",
+        "pageOf": "Trang {{page}} / {{totalPages}}",
+        "empty": "Hiển thị 0 kết quả"
+      },
       "select": "Chọn..."
     },
     "auditLogs": {
@@ -2335,7 +2343,7 @@
       "allDomains": "Tất cả Phân hệ",
       "allRoles": "Tất cả Vai trò",
       "title": "Nhật ký Kiểm toán & Liên kết Gia đình",
-      "subtitle": "Tra cứu lịch sử thao tác quản trị và trạng thái vận hành hệ thống",
+      "subtitle": "Theo dõi hoạt động vận hành hệ thống và quản lý liên kết gia đình.",
       "searchPlaceholder": "Tìm theo mã nhật ký, hành động, người thực hiện...",
       "privacyTitle": "Bảo mật dữ liệu y tế:",
       "privacyDesc": "Nhật ký hệ thống chỉ lưu trữ lịch sử chuyển đổi trạng thái, lý do thao tác và thông tin vận hành. Nội dung tin nhắn khám, triệu chứng chi tiết và ghi chú lâm sàng của Bác sĩ được bảo mật tuyệt đối.",

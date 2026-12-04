@@ -2083,6 +2083,7 @@
         "activeRules": "Loaded Rules",
         "careAlerts": "Care Inbox Alerts",
         "draftPrograms": "Draft Programs",
+        "educationMaterials": "Educational Materials",
         "publishedPrograms": "Published Programs"
       }
     },
@@ -2327,6 +2328,13 @@
       "langCode": "en",
       "previous": "Previous",
       "next": "Next",
+      "pagination": {
+        "showingRange": "Showing {{from}}–{{to}} of {{total}} results",
+        "showingOf": "Showing {{shown}} of {{total}} results",
+        "showingCursor": "Page {{page}} • Showing {{count}} results",
+        "pageOf": "Page {{page}} / {{totalPages}}",
+        "empty": "Showing 0 results"
+      },
       "select": "Select..."
     },
     "auditLogs": {
@@ -2335,7 +2343,7 @@
       "allDomains": "All Domains",
       "allRoles": "All Roles",
       "title": "System Audit Logs & Family Links",
-      "subtitle": "Track administrative actions and system operational health",
+      "subtitle": "Monitor system operational activity and family companion links.",
       "searchPlaceholder": "Search by log ID, action, actor...",
       "privacyTitle": "Clinical Privacy Protection:",
       "privacyDesc": "System audit logs only record status transitions, action reasons, and operational metadata. Consultation messages, patient symptoms, and clinical notes are strictly hidden.",

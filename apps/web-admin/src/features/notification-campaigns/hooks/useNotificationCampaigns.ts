@@ -40,7 +40,7 @@ export function useNotificationCampaigns() {
       try {
         const res = await notificationCampaignsService.listCampaigns({
           page: targetPage,
-          limit: 20,
+          limit: 10,
           ...(targetStatus !== "all" ? { status: targetStatus } : {}),
         });
         setCampaigns(res.items);

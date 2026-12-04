@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
 import { Badge } from "@repo/ui/components/ui/badge";
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
 import { showToast } from "@repo/ui/components/ui/toasts";
+import { TablePagination } from "@/components/TablePagination";
 import {
   generateIdempotencyKey,
   normalizePaginatedList,
@@ -44,6 +45,12 @@ import { SpecialtyFormModal } from "../components/specialty-form-modal";
 import { MappingFormModal } from "../components/mapping-form-modal";
 
 type DirectoryTab = "facilities" | "specialties" | "mappings";
+
+const FACILITY_PAGE_SIZE = 10;
+const FACILITY_SEARCH_BATCH_LIMIT = 50;
+const FACILITY_SEARCH_MAX_PAGES = 10;
+const SPECIALTY_PAGE_SIZE = 10;
+const MAPPING_PAGE_SIZE = 10;
 
 type PendingDuplicateRetry =
   | {
@@ -94,18 +101,22 @@ export function MedicalFacilities() {
   >([]);
   const [facilitiesTotal, setFacilitiesTotal] = useState(0);
   const [facilityPage, setFacilityPage] = useState(1);
-  const facilityLimit = 20;
   const [facilityStatusFilter, setFacilityStatusFilter] = useState<
     "all" | FeTypes.DirectoryFacilityStatus
   >("all");
   const [needsRecheckOnly, setNeedsRecheckOnly] = useState(false);
   const [facilitySearch, setFacilitySearch] = useState("");
+  const deferredFacilitySearch = useDeferredValue(facilitySearch.trim());
+  const isFacilitySearchActive = deferredFacilitySearch.length > 0;
+  const serverFetchPage = isFacilitySearchActive ? 1 : facilityPage;
+  const facilitiesReqSeqRef = useRef(0);
   const [loadingFacilities, setLoadingFacilities] = useState(true);
 
   // Specialties state
   const [specialties, setSpecialties] = useState<
     FeTypes.FacilityDirectoryAdminSpecialty[]
   >([]);
+  const [specialtyPage, setSpecialtyPage] = useState(1);
   const [specialtyStatusFilter, setSpecialtyStatusFilter] = useState<
     "all" | "active" | "retired"
   >("all");
@@ -115,6 +126,7 @@ export function MedicalFacilities() {
   const [mappings, setMappings] = useState<FeTypes.FacilityDirectoryMapping[]>(
     [],
   );
+  const [mappingPage, setMappingPage] = useState(1);
   const [mappingScopeFilter, setMappingScopeFilter] = useState<
     "all" | FeTypes.DirectoryMappingScope
   >("all");
@@ -174,29 +186,73 @@ export function MedicalFacilities() {
     useState<FeTypes.FacilityDirectoryMapping | null>(null);
 
   const loadFacilities = useCallback(async () => {
+    const reqSeq = ++facilitiesReqSeqRef.current;
     setLoadingFacilities(true);
     try {
-      const res = await medicalFacilitiesAdminService.listFacilities({
+      const baseFilter = {
         ...(facilityStatusFilter !== "all"
           ? { status: facilityStatusFilter }
           : {}),
         ...(needsRecheckOnly ? { needsRecheck: true } : {}),
-        page: facilityPage,
-        limit: facilityLimit,
-      });
-      setFacilities(res.items);
-      setFacilitiesTotal(res.total);
+      };
+
+      if (!isFacilitySearchActive) {
+        const res = await medicalFacilitiesAdminService.listFacilities({
+          ...baseFilter,
+          page: serverFetchPage,
+          limit: FACILITY_PAGE_SIZE,
+        });
+        if (reqSeq !== facilitiesReqSeqRef.current) return;
+        if (res.items.length === 0 && res.total > 0 && serverFetchPage > 1) {
+          setFacilityPage(Math.max(1, Math.ceil(res.total / FACILITY_PAGE_SIZE)));
+          return;
+        }
+        setFacilities(res.items);
+        setFacilitiesTotal(res.total);
+      } else {
+        const collected: FeTypes.FacilityDirectoryAdminRecord[] = [];
+        let totalCount = 0;
+        for (let p = 1; p <= FACILITY_SEARCH_MAX_PAGES; p++) {
+          const res = await medicalFacilitiesAdminService.listFacilities({
+            ...baseFilter,
+            page: p,
+            limit: FACILITY_SEARCH_BATCH_LIMIT,
+          });
+          if (reqSeq !== facilitiesReqSeqRef.current) return;
+          totalCount = res.total;
+          if (res.items.length === 0) break;
+          collected.push(...res.items);
+          if (
+            collected.length >= res.total ||
+            res.items.length < FACILITY_SEARCH_BATCH_LIMIT
+          ) {
+            break;
+          }
+        }
+        if (reqSeq !== facilitiesReqSeqRef.current) return;
+        setFacilities(collected);
+        setFacilitiesTotal(totalCount || collected.length);
+      }
+
       setDirectoryDisabled(false);
       setForbiddenError(false);
     } catch (err) {
+      if (reqSeq !== facilitiesReqSeqRef.current) return;
       const parsed = parseFacilityError(err);
       if (parsed.kind === "directory_disabled") setDirectoryDisabled(true);
       else if (parsed.kind === "forbidden") setForbiddenError(true);
       else showToast.error(parsed.message);
     } finally {
-      setLoadingFacilities(false);
+      if (reqSeq === facilitiesReqSeqRef.current) {
+        setLoadingFacilities(false);
+      }
     }
-  }, [facilityPage, facilityStatusFilter, needsRecheckOnly]);
+  }, [
+    facilityStatusFilter,
+    isFacilitySearchActive,
+    needsRecheckOnly,
+    serverFetchPage,
+  ]);
 
   const loadSpecialties = useCallback(async () => {
     setLoadingSpecialties(true);
@@ -829,19 +885,56 @@ export function MedicalFacilities() {
     }
   };
 
+  const keyword = deferredFacilitySearch.toLowerCase();
   const filteredFacilities = facilities.filter((fac) => {
-    const keyword = facilitySearch.trim().toLowerCase();
     if (!keyword) return true;
     const details = getDisplayFacilityDetails(fac);
     const addr = formatAddress(details?.address).toLowerCase();
+    const specialtyMatch = (details?.specialtyCodes ?? []).some((code) =>
+      code.toLowerCase().includes(keyword),
+    );
     return (
       (details?.name ?? "").toLowerCase().includes(keyword) ||
       addr.includes(keyword) ||
-      (fac.googlePlaceId ?? "").toLowerCase().includes(keyword)
+      (fac.googlePlaceId ?? "").toLowerCase().includes(keyword) ||
+      specialtyMatch
     );
   });
 
-  const totalPages = Math.max(1, Math.ceil(facilitiesTotal / facilityLimit));
+  const displayFacilitiesTotal = isFacilitySearchActive
+    ? filteredFacilities.length
+    : facilitiesTotal;
+  const facilityTotalPages = Math.max(
+    1,
+    Math.ceil(displayFacilitiesTotal / FACILITY_PAGE_SIZE),
+  );
+  const safeFacilityPage = Math.min(facilityPage, facilityTotalPages);
+  const displayedFacilities = isFacilitySearchActive
+    ? filteredFacilities.slice(
+        (safeFacilityPage - 1) * FACILITY_PAGE_SIZE,
+        safeFacilityPage * FACILITY_PAGE_SIZE,
+      )
+    : facilities;
+
+  const specialtyTotalPages = Math.max(
+    1,
+    Math.ceil(specialties.length / SPECIALTY_PAGE_SIZE),
+  );
+  const safeSpecialtyPage = Math.min(specialtyPage, specialtyTotalPages);
+  const paginatedSpecialties = specialties.slice(
+    (safeSpecialtyPage - 1) * SPECIALTY_PAGE_SIZE,
+    safeSpecialtyPage * SPECIALTY_PAGE_SIZE,
+  );
+
+  const mappingTotalPages = Math.max(
+    1,
+    Math.ceil(mappings.length / MAPPING_PAGE_SIZE),
+  );
+  const safeMappingPage = Math.min(mappingPage, mappingTotalPages);
+  const paginatedMappings = mappings.slice(
+    (safeMappingPage - 1) * MAPPING_PAGE_SIZE,
+    safeMappingPage * MAPPING_PAGE_SIZE,
+  );
 
   return (
     <div className="w-full p-6">
@@ -1000,7 +1093,10 @@ export function MedicalFacilities() {
                   type="text"
                   placeholder={t("medicalFacilities.searchPlaceholder")}
                   value={facilitySearch}
-                  onChange={(e) => setFacilitySearch(e.target.value)}
+                  onChange={(e) => {
+                    setFacilityPage(1);
+                    setFacilitySearch(e.target.value);
+                  }}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-brand"
                 />
               </div>
@@ -1039,47 +1135,48 @@ export function MedicalFacilities() {
               </label>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.table.facility")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.table.location")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.tableLastChecked")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.table.status")}
-                    </th>
-                    <th className="px-6 py-4 text-right">
-                      {t("medicalFacilities.table.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
-                  {loadingFacilities ? (
-                    Array.from({ length: 4 }).map((_, idx) => (
-                      <tr key={`fac-skel-${idx}`}>
-                        <td colSpan={5} className="px-6 py-4">
-                          <Skeleton className="h-12 w-full rounded-xl" />
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
+                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.table.facility")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.table.location")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.tableLastChecked")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.table.status")}
+                      </th>
+                      <th className="px-6 py-4 text-right">
+                        {t("medicalFacilities.table.actions")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
+                    {loadingFacilities ? (
+                      Array.from({ length: 4 }).map((_, idx) => (
+                        <tr key={`fac-skel-${idx}`}>
+                          <td colSpan={5} className="px-6 py-4">
+                            <Skeleton className="h-12 w-full rounded-xl" />
+                          </td>
+                        </tr>
+                      ))
+                    ) : displayedFacilities.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          {t("medicalFacilities.emptyFacilities")}
                         </td>
                       </tr>
-                    ))
-                  ) : filteredFacilities.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
-                      >
-                        {t("medicalFacilities.emptyFacilities")}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredFacilities.map((fac) => {
+                    ) : (
+                      displayedFacilities.map((fac) => {
                       const details = getDisplayFacilityDetails(fac);
                       const hasDraftToVerify = Boolean(fac.draftRevisionId);
                       return (
@@ -1234,39 +1331,20 @@ export function MedicalFacilities() {
                       );
                     })
                   )}
-                </tbody>
-              </table>
-            </div>
-
-            {facilitiesTotal > facilityLimit && (
-              <div className="mt-4 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>
-                  {t("medicalFacilities.paginationInfo", {
-                    page: facilityPage,
-                    totalPages,
-                    total: facilitiesTotal,
-                  })}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={facilityPage <= 1 || loadingFacilities}
-                    onClick={() => setFacilityPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
-                  >
-                    {t("common.previous", "Prev")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={facilityPage >= totalPages || loadingFacilities}
-                    onClick={() => setFacilityPage((p) => p + 1)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
-                  >
-                    {t("common.next", "Next")}
-                  </button>
-                </div>
+                  </tbody>
+                </table>
               </div>
-            )}
+
+              <TablePagination
+                page={safeFacilityPage}
+                totalPages={facilityTotalPages}
+                totalItems={displayFacilitiesTotal}
+                pageSize={FACILITY_PAGE_SIZE}
+                shownCount={displayedFacilities.length}
+                disabled={loadingFacilities}
+                onPageChange={setFacilityPage}
+              />
+            </div>
           </>
         )}
 
@@ -1276,11 +1354,12 @@ export function MedicalFacilities() {
             <div className="mb-4 flex items-center justify-end">
               <select
                 value={specialtyStatusFilter}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setSpecialtyPage(1);
                   setSpecialtyStatusFilter(
                     e.target.value as "all" | "active" | "retired",
-                  )
-                }
+                  );
+                }}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-4 py-2 text-xs outline-none text-slate-700 dark:text-slate-300"
               >
                 <option value="all">{t("medicalFacilities.status.all")}</option>
@@ -1293,47 +1372,48 @@ export function MedicalFacilities() {
               </select>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.specialtyModal.codeLabel")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.specialtyModal.nameViLabel")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.specialtyModal.synonymsLabel")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.table.status")}
-                    </th>
-                    <th className="px-6 py-4 text-right">
-                      {t("medicalFacilities.table.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
-                  {loadingSpecialties ? (
-                    Array.from({ length: 3 }).map((_, idx) => (
-                      <tr key={`sp-skel-${idx}`}>
-                        <td colSpan={5} className="px-6 py-4">
-                          <Skeleton className="h-10 w-full rounded-xl" />
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
+                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.specialtyModal.codeLabel")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.specialtyModal.nameViLabel")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.specialtyModal.synonymsLabel")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.table.status")}
+                      </th>
+                      <th className="px-6 py-4 text-right">
+                        {t("medicalFacilities.table.actions")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
+                    {loadingSpecialties ? (
+                      Array.from({ length: 3 }).map((_, idx) => (
+                        <tr key={`sp-skel-${idx}`}>
+                          <td colSpan={5} className="px-6 py-4">
+                            <Skeleton className="h-10 w-full rounded-xl" />
+                          </td>
+                        </tr>
+                      ))
+                    ) : specialties.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          {t("medicalFacilities.emptySpecialties")}
                         </td>
                       </tr>
-                    ))
-                  ) : specialties.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
-                      >
-                        {t("medicalFacilities.emptySpecialties")}
-                      </td>
-                    </tr>
-                  ) : (
-                    specialties.map((sp) => (
+                    ) : (
+                      paginatedSpecialties.map((sp) => (
                       <tr
                         key={sp.code}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/50"
@@ -1410,8 +1490,19 @@ export function MedicalFacilities() {
                       </tr>
                     ))
                   )}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+
+              <TablePagination
+                page={safeSpecialtyPage}
+                totalPages={specialtyTotalPages}
+                totalItems={specialties.length}
+                pageSize={SPECIALTY_PAGE_SIZE}
+                shownCount={paginatedSpecialties.length}
+                disabled={loadingSpecialties}
+                onPageChange={setSpecialtyPage}
+              />
             </div>
           </>
         )}
@@ -1423,7 +1514,10 @@ export function MedicalFacilities() {
               <input
                 type="text"
                 value={mappingScopeKeyFilter}
-                onChange={(e) => setMappingScopeKeyFilter(e.target.value)}
+                onChange={(e) => {
+                  setMappingPage(1);
+                  setMappingScopeKeyFilter(e.target.value);
+                }}
                 placeholder={t(
                   "medicalFacilities.diseaseSpecialty.filterScopeKeyPlaceholder",
                 )}
@@ -1431,11 +1525,12 @@ export function MedicalFacilities() {
               />
               <select
                 value={mappingScopeFilter}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setMappingPage(1);
                   setMappingScopeFilter(
                     e.target.value as "all" | FeTypes.DirectoryMappingScope,
-                  )
-                }
+                  );
+                }}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-700 dark:text-slate-300"
               >
                 <option value="all">
@@ -1450,11 +1545,12 @@ export function MedicalFacilities() {
               </select>
               <select
                 value={mappingStatusFilter}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setMappingPage(1);
                   setMappingStatusFilter(
                     e.target.value as "all" | FeTypes.DirectoryMappingStatus,
-                  )
-                }
+                  );
+                }}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-xs outline-none text-slate-700 dark:text-slate-300"
               >
                 <option value="all">{t("medicalFacilities.status.all")}</option>
@@ -1470,49 +1566,50 @@ export function MedicalFacilities() {
               </select>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.diseaseSpecialty.tableDiseaseCode")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t(
-                        "medicalFacilities.diseaseSpecialty.tableRecommendedSpecialties",
-                      )}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.diseaseSpecialty.sourcesColumn")}
-                    </th>
-                    <th className="px-6 py-4">
-                      {t("medicalFacilities.diseaseSpecialty.tableStatus")}
-                    </th>
-                    <th className="px-6 py-4 text-right">
-                      {t("medicalFacilities.diseaseSpecialty.tableActions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
-                  {loadingMappings ? (
-                    Array.from({ length: 3 }).map((_, idx) => (
-                      <tr key={`map-skel-${idx}`}>
-                        <td colSpan={5} className="px-6 py-4">
-                          <Skeleton className="h-10 w-full rounded-xl" />
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
+                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.diseaseSpecialty.tableDiseaseCode")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t(
+                          "medicalFacilities.diseaseSpecialty.tableRecommendedSpecialties",
+                        )}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.diseaseSpecialty.sourcesColumn")}
+                      </th>
+                      <th className="px-6 py-4">
+                        {t("medicalFacilities.diseaseSpecialty.tableStatus")}
+                      </th>
+                      <th className="px-6 py-4 text-right">
+                        {t("medicalFacilities.diseaseSpecialty.tableActions")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
+                    {loadingMappings ? (
+                      Array.from({ length: 3 }).map((_, idx) => (
+                        <tr key={`map-skel-${idx}`}>
+                          <td colSpan={5} className="px-6 py-4">
+                            <Skeleton className="h-10 w-full rounded-xl" />
+                          </td>
+                        </tr>
+                      ))
+                    ) : mappings.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          {t("medicalFacilities.emptyMappings")}
                         </td>
                       </tr>
-                    ))
-                  ) : mappings.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="px-6 py-12 text-center text-sm text-slate-500 dark:text-slate-400"
-                      >
-                        {t("medicalFacilities.emptyMappings")}
-                      </td>
-                    </tr>
-                  ) : (
-                    mappings.map((m) => (
+                    ) : (
+                      paginatedMappings.map((m) => (
                       <tr
                         key={m.id}
                         className="hover:bg-slate-50 dark:hover:bg-slate-800/50"
@@ -1626,8 +1723,19 @@ export function MedicalFacilities() {
                       </tr>
                     ))
                   )}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
+
+              <TablePagination
+                page={safeMappingPage}
+                totalPages={mappingTotalPages}
+                totalItems={mappings.length}
+                pageSize={MAPPING_PAGE_SIZE}
+                shownCount={paginatedMappings.length}
+                disabled={loadingMappings}
+                onPageChange={setMappingPage}
+              />
             </div>
           </>
         )}

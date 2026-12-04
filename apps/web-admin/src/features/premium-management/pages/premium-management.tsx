@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { TablePagination } from "@/components/TablePagination";
 import { EditPlanModal } from "../components/edit-plan-modal";
 import { PlanDetailModal } from "../components/plan-detail-modal";
 import {
@@ -21,6 +22,8 @@ import {
   type CreatePlanDraftInput,
   type PlanVersionRecord,
 } from "../services/premium-management.service";
+
+const PLANS_PAGE_SIZE = 10;
 
 export function PremiumManagement() {
   const { t } = useTranslation();
@@ -30,6 +33,7 @@ export function PremiumManagement() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [planVersions, setPlanVersions] = useState<PlanVersionRecord[]>([]);
+  const [planPage, setPlanPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Pull-to-refresh touch tracking
@@ -194,6 +198,13 @@ export function PremiumManagement() {
   const publishedPlans = planVersions.filter((p) => p.status === "published");
   const draftPlans = planVersions.filter((p) => p.status === "draft");
   const retiredPlans = planVersions.filter((p) => p.status === "retired");
+
+  const planTotalPages = Math.max(1, Math.ceil(planVersions.length / PLANS_PAGE_SIZE));
+  const safePlanPage = Math.min(planPage, planTotalPages);
+  const paginatedPlans = planVersions.slice(
+    (safePlanPage - 1) * PLANS_PAGE_SIZE,
+    safePlanPage * PLANS_PAGE_SIZE
+  );
 
   return (
     <div
@@ -399,7 +410,7 @@ export function PremiumManagement() {
                         </td>
                       </tr>
                     ) : (
-                      planVersions.map((pv) => (
+                      paginatedPlans.map((pv) => (
                         <tr
                           key={pv.id}
                           className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30"
@@ -497,6 +508,16 @@ export function PremiumManagement() {
                   </tbody>
                 </table>
               </div>
+
+              <TablePagination
+                page={safePlanPage}
+                totalPages={planTotalPages}
+                totalItems={planVersions.length}
+                pageSize={PLANS_PAGE_SIZE}
+                shownCount={paginatedPlans.length}
+                disabled={loading || isRefreshing}
+                onPageChange={setPlanPage}
+              />
             </div>
           )}
         </div>
