@@ -230,8 +230,8 @@ export function AppointmentDetailModal({
             </div>
           ) : (
             <>
-              {/* Telemetry / Call room metadata */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs">
+              {/* Consultation Duration & Channel Type */}
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs">
                 <div>
                   <span className="text-slate-500 dark:text-slate-400 block">
                     {t("appointmentManagement.detailModal.duration")}
@@ -243,20 +243,21 @@ export function AppointmentDetailModal({
                 </div>
                 <div>
                   <span className="text-slate-500 dark:text-slate-400 block">
-                    {t("appointmentManagement.detailModal.waitTime", "Thời gian chờ")}
+                    {t("appointmentManagement.detailModal.channelType", "Hình thức")}
                   </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5 block">
-                    {typeof detail.estimatedWaitMinutes === "number"
-                      ? `${detail.estimatedWaitMinutes} ${t("appointmentManagement.stats.minutesUnit", "phút")}`
-                      : "—"}
-                  </span>
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <span className="text-slate-500 dark:text-slate-400 block">
-                    {t("appointmentManagement.detailModal.roomCode", "Phòng khám")}
-                  </span>
-                  <span className="font-mono font-medium text-slate-800 dark:text-slate-200 mt-0.5 block truncate">
-                    {detail.roomId ?? "—"}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5 mt-0.5">
+                    {isVideo ? (
+                      <Video className="w-3.5 h-3.5 text-brand" />
+                    ) : isChat ? (
+                      <MessageSquare className="w-3.5 h-3.5 text-blue-500" />
+                    ) : (
+                      <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
+                    )}
+                    {isVideo
+                      ? t("appointmentManagement.types.videoCall")
+                      : isChat
+                        ? t("appointmentManagement.types.chat")
+                        : t("appointmentManagement.types.consultation")}
                   </span>
                 </div>
               </div>

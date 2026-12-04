@@ -2,14 +2,29 @@ import XLSX from 'xlsx-js-style';
 import i18n from '@/i18n';
 import type { HealthReportExportOptions } from './nativeMedia';
 
+export interface ExcelHealthMetricSummaryRow {
+  metricLabel: string;
+  count: number;
+  average: string;
+  minMax: string;
+  latest: string;
+  unit: string;
+}
+
 export interface ExcelHealthReadingRow {
   time: string;
+  metricType?: string;
+  metricLabel: string;
+  valueDisplay: string;
+  unit: string;
+  assessment: string;
+  isWarning?: boolean;
+  isCritical?: boolean;
+  sourceLabel?: string;
   systolic?: number | null;
   diastolic?: number | null;
   glucose?: number | null;
   heartRate?: number | null;
-  assessment: string;
-  isWarning?: boolean;
 }
 
 export interface ExcelHealthAlertRow {
@@ -23,7 +38,9 @@ export interface ExcelHealthAlertRow {
 export interface DynamicHealthReportExportOptions extends HealthReportExportOptions {
   patientCode?: string;
   periodText?: string;
+  metricScopeLabel?: string;
   aiSummaryText?: string;
+  metricSummaries?: ExcelHealthMetricSummaryRow[];
   readings?: ExcelHealthReadingRow[];
   alerts?: ExcelHealthAlertRow[];
 }
@@ -209,7 +226,11 @@ export const buildHealthReportExcel = (
     alignment: { horizontal: 'right', vertical: 'center' },
     border: thinBorder,
   });
-  fillMergedRange(ws, 1, 4, 2, 4, timeRangeLabel, 's', {
+  const periodDisplay = options.metricScopeLabel
+    ? `${timeRangeLabel} · ${options.metricScopeLabel}`
+    : timeRangeLabel;
+
+  fillMergedRange(ws, 1, 4, 2, 4, periodDisplay, 's', {
     font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '047857' } },
     alignment: { horizontal: 'left', vertical: 'center' },
     border: thinBorder,
@@ -261,6 +282,90 @@ export const buildHealthReportExcel = (
   }
 
   if (options.includeCharts) {
+    const metricSummaries = options.metricSummaries ?? [];
+    if (metricSummaries.length > 0) {
+      fillMergedRange(
+        ws,
+        0,
+        currentRow,
+        5,
+        currentRow,
+        i18n.t('mobile.excel_summary_section_title', 'TÓM TẮT THỐNG KÊ CHỈ SỐ SỨC KHỎE'),
+        's',
+        {
+          font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '065F46' } },
+          fill: { fgColor: { rgb: 'ECFDF5' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: headerBorder,
+        }
+      );
+      currentRow++;
+
+      const summaryHeaders = [
+        i18n.t('mobile.excel_col_metric_type', 'Loại chỉ số'),
+        i18n.t('mobile.excel_col_count', 'Số lần đo'),
+        i18n.t('mobile.excel_col_average', 'Trung bình'),
+        i18n.t('mobile.excel_col_min_max', 'Thấp – Cao'),
+        i18n.t('mobile.excel_col_latest', 'Gần nhất'),
+        i18n.t('mobile.excel_col_unit', 'Đơn vị'),
+      ];
+
+      summaryHeaders.forEach((headerText, colIdx) => {
+        setCell(ws, colIdx, currentRow, headerText, 's', {
+          font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '065F46' } },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+          border: headerBorder,
+        });
+      });
+      currentRow++;
+
+      metricSummaries.forEach((summary, idx) => {
+        const bgRgb = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+
+        setCell(ws, 0, currentRow, summary.metricLabel, 's', {
+          font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '0F172A' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: thinBorder,
+        });
+        setCell(ws, 1, currentRow, summary.count, 'n', {
+          font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '047857' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+        setCell(ws, 2, currentRow, summary.average, 's', {
+          font: { name: 'Segoe UI', sz: 10, color: { rgb: '0F172A' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+        setCell(ws, 3, currentRow, summary.minMax, 's', {
+          font: { name: 'Segoe UI', sz: 10, color: { rgb: '334155' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+        setCell(ws, 4, currentRow, summary.latest, 's', {
+          font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '0F172A' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+        setCell(ws, 5, currentRow, summary.unit || '—', 's', {
+          font: { name: 'Segoe UI', sz: 9.5, color: { rgb: '64748B' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+
+        currentRow++;
+      });
+
+      currentRow++;
+    }
+
     fillMergedRange(
       ws,
       0,
@@ -280,11 +385,11 @@ export const buildHealthReportExcel = (
 
     const telemetryHeaders = [
       i18n.t('mobile.excel_col_timestamp', 'Thời gian'),
-      i18n.t('mobile.excel_col_sys_bp', 'Huyết áp tâm thu (mmHg)'),
-      i18n.t('mobile.excel_col_dia_bp', 'Huyết áp tâm trương (mmHg)'),
-      i18n.t('mobile.excel_col_glucose', 'Đường huyết (mg/dL)'),
-      i18n.t('mobile.excel_col_hr', 'Nhịp tim (BPM)'),
+      i18n.t('mobile.excel_col_metric_type', 'Loại chỉ số'),
+      i18n.t('mobile.excel_col_value', 'Giá trị'),
+      i18n.t('mobile.excel_col_unit', 'Đơn vị'),
       i18n.t('mobile.excel_col_assessment', 'Đánh giá lâm sàng'),
+      i18n.t('mobile.excel_col_source', 'Nguồn ghi nhận'),
     ];
 
     telemetryHeaders.forEach((headerText, colIdx) => {
@@ -319,6 +424,18 @@ export const buildHealthReportExcel = (
       readings.forEach((row, idx) => {
         const isZebra = idx % 2 === 1;
         const bgRgb = isZebra ? 'F8FAFC' : 'FFFFFF';
+        const isCritical = Boolean(row.isCritical);
+        const isWarning = Boolean(row.isWarning) && !isCritical;
+        const valueBg = isCritical ? 'FEE2E2' : isWarning ? 'FEF3C7' : bgRgb;
+        const valueColor = isCritical ? '991B1B' : isWarning ? 'B45309' : '0F172A';
+        const assessBg = isCritical
+          ? 'FEE2E2'
+          : isWarning
+            ? 'FFEDD5'
+            : isZebra
+              ? 'F0FDF4'
+              : 'ECFDF5';
+        const assessColor = isCritical ? '991B1B' : isWarning ? '9A3412' : '047857';
 
         setCell(ws, 0, currentRow, row.time, 's', {
           font: { name: 'Segoe UI', sz: 9.5, color: { rgb: '334155' } },
@@ -327,57 +444,47 @@ export const buildHealthReportExcel = (
           border: thinBorder,
         });
 
-        const hasSys = typeof row.systolic === 'number' && Number.isFinite(row.systolic);
-        setCell(ws, 1, currentRow, hasSys ? (row.systolic as number) : '—', hasSys ? 'n' : 's', {
+        setCell(ws, 1, currentRow, row.metricLabel || '—', 's', {
+          font: { name: 'Segoe UI', sz: 9.5, bold: true, color: { rgb: '1E293B' } },
+          fill: { fgColor: { rgb: bgRgb } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: thinBorder,
+        });
+
+        setCell(ws, 2, currentRow, row.valueDisplay || '—', 's', {
           font: {
             name: 'Segoe UI',
             sz: 10,
-            bold: hasSys && (row.systolic as number) >= 135,
-            color: { rgb: hasSys && (row.systolic as number) >= 135 ? 'B45309' : '0F172A' },
+            bold: true,
+            color: { rgb: valueColor },
           },
-          fill: { fgColor: { rgb: hasSys && (row.systolic as number) >= 135 ? 'FEF3C7' : bgRgb } },
+          fill: { fgColor: { rgb: valueBg } },
           alignment: { horizontal: 'center', vertical: 'center' },
           border: thinBorder,
         });
 
-        const hasDia = typeof row.diastolic === 'number' && Number.isFinite(row.diastolic);
-        setCell(ws, 2, currentRow, hasDia ? (row.diastolic as number) : '—', hasDia ? 'n' : 's', {
-          font: { name: 'Segoe UI', sz: 10, color: { rgb: '0F172A' } },
+        setCell(ws, 3, currentRow, row.unit || '—', 's', {
+          font: { name: 'Segoe UI', sz: 9.5, color: { rgb: '475569' } },
           fill: { fgColor: { rgb: bgRgb } },
           alignment: { horizontal: 'center', vertical: 'center' },
           border: thinBorder,
         });
 
-        const hasGlucose = typeof row.glucose === 'number' && Number.isFinite(row.glucose);
-        setCell(ws, 3, currentRow, hasGlucose ? (row.glucose as number) : '—', hasGlucose ? 'n' : 's', {
-          font: {
-            name: 'Segoe UI',
-            sz: 10,
-            bold: hasGlucose && (row.glucose as number) >= 126,
-            color: { rgb: hasGlucose && (row.glucose as number) >= 126 ? 'B45309' : '0F172A' },
-          },
-          fill: { fgColor: { rgb: hasGlucose && (row.glucose as number) >= 126 ? 'FEF3C7' : bgRgb } },
-          alignment: { horizontal: 'center', vertical: 'center' },
-          border: thinBorder,
-        });
-
-        const hasHr = typeof row.heartRate === 'number' && Number.isFinite(row.heartRate);
-        setCell(ws, 4, currentRow, hasHr ? (row.heartRate as number) : '—', hasHr ? 'n' : 's', {
-          font: { name: 'Segoe UI', sz: 10, color: { rgb: '0F172A' } },
-          fill: { fgColor: { rgb: bgRgb } },
-          alignment: { horizontal: 'center', vertical: 'center' },
-          border: thinBorder,
-        });
-
-        const isWarning = Boolean(row.isWarning);
-        setCell(ws, 5, currentRow, row.assessment, 's', {
+        setCell(ws, 4, currentRow, row.assessment, 's', {
           font: {
             name: 'Segoe UI',
             sz: 9.5,
             bold: true,
-            color: { rgb: isWarning ? '9A3412' : '047857' },
+            color: { rgb: assessColor },
           },
-          fill: { fgColor: { rgb: isWarning ? 'FFEDD5' : isZebra ? 'F0FDF4' : 'ECFDF5' } },
+          fill: { fgColor: { rgb: assessBg } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+          border: thinBorder,
+        });
+
+        setCell(ws, 5, currentRow, row.sourceLabel || '—', 's', {
+          font: { name: 'Segoe UI', sz: 9.5, color: { rgb: '475569' } },
+          fill: { fgColor: { rgb: bgRgb } },
           alignment: { horizontal: 'center', vertical: 'center' },
           border: thinBorder,
         });
@@ -528,11 +635,11 @@ export const buildHealthReportExcel = (
 
   ws['!cols'] = [
     { wch: 22 },
-    { wch: 26 },
-    { wch: 26 },
     { wch: 24 },
     { wch: 18 },
-    { wch: 28 },
+    { wch: 22 },
+    { wch: 24 },
+    { wch: 22 },
   ];
 
   ws['!ref'] = XLSX.utils.encode_range({

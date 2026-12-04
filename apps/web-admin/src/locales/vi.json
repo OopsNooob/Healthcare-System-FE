@@ -1098,7 +1098,7 @@
     },
     "appointmentManagement": {
       "title": "Lịch hẹn & Hàng chờ",
-      "subtitle": "Theo dõi lịch hẹn, thời gian chờ và hàng chờ hệ thống",
+      "subtitle": "Theo dõi lịch hẹn và hàng chờ hệ thống",
       "types": {
         "videoCall": "Cuộc gọi Video",
         "chat": "Nhắn tin Chat",
@@ -1210,7 +1210,8 @@
         "reviewTitle": "Đánh giá của bệnh nhân",
         "roomCode": "Phòng khám",
         "statusReason": "Lý do và ghi nhận trạng thái",
-        "waitTime": "Thời gian chờ"
+        "waitTime": "Thời gian chờ",
+        "channelType": "Hình thức"
       },
       "errors": {
         "loadFailed": "Không thể tải danh sách lịch hẹn."
@@ -1423,6 +1424,7 @@
         "unverified": "Chờ xem xét",
         "verified": "Đã xác minh",
         "verifiedSuccess": "Đã xác nhận phản hồi AI.",
+        "helpfulUpdated": "Đã cập nhật đánh dấu hữu ích.",
         "verifyBtn": "Xác minh",
         "verifyCol": "Trạng thái"
       },
@@ -1511,9 +1513,10 @@
       "pendingCount": "Bạn có <1>{{count}}</1> báo cáo đang chờ.",
       "types": {
         "harassment": "Quấy rối",
-        "spam": "Spam",
+        "spam": "Tin nhắn rác",
         "misinformation": "Thông tin sai lệch",
         "inappropriate": "Không phù hợp",
+        "inappropriate_content": "Nội dung không phù hợp",
         "impersonation": "Giả mạo",
         "fraud": "Lừa đảo",
         "ai_hallucination": "AI ảo giác",
@@ -1719,7 +1722,8 @@
       },
       "genders": {
         "female": "Nữ",
-        "male": "Nam"
+        "male": "Nam",
+        "other": "Khác"
       },
       "roles": {
         "admin": "Quản trị viên",
@@ -3207,6 +3211,95 @@
       "audienceEligibilityHint": "Tài khoản Admin, tài khoản bị khóa và bác sĩ chưa duyệt tự động không thuộc danh sách nhận chiến dịch.",
       "rolePatientSingle": "Bệnh nhân",
       "roleDoctorSingle": "Bác sĩ"
+    },
+    "profileModal": {
+      "title": "Hồ sơ người dùng",
+      "avatarAlt": "Ảnh đại diện",
+      "reportProfile": "Báo cáo hồ sơ này",
+      "notAvailable": "Chưa cập nhật",
+      "yearsExperience": "{{count}} năm",
+      "tabs": {
+        "overview": "Tổng quan",
+        "reviews": "Đánh giá"
+      },
+      "sections": {
+        "basicInfo": "Thông tin cơ bản",
+        "professionalInfo": "Thông tin chuyên môn"
+      },
+      "fields": {
+        "email": "Email",
+        "phone_number": "Số điện thoại",
+        "gender": "Giới tính",
+        "created_at": "Ngày tham gia",
+        "address_display": "Địa chỉ",
+        "specialty": "Chuyên khoa",
+        "experience_years": "Kinh nghiệm",
+        "workplace": "Nơi làm việc",
+        "verified_at": "Xác thực lúc"
+      },
+      "roles": {
+        "admin": "Quản trị viên",
+        "doctor": "Bác sĩ",
+        "patient": "Bệnh nhân"
+      },
+      "status": {
+        "active": "Hoạt động",
+        "banned": "Đã khóa",
+        "pending_verification": "Chờ xác thực"
+      },
+      "genders": {
+        "male": "Nam",
+        "female": "Nữ",
+        "other": "Khác"
+      },
+      "reports": {
+        "total": "Tổng số báo cáo: {{count}}",
+        "resolved": "Đã xử lý",
+        "pending": "Chờ xử lý"
+      },
+      "reportReasons": {
+        "spam": "Spam",
+        "harassment": "Quấy rối",
+        "misinformation": "Thông tin sai lệch",
+        "inappropriate_content": "Nội dung không phù hợp",
+        "impersonation": "Mạo danh",
+        "fraud": "Lừa đảo",
+        "ai_hallucination": "AI suy diễn sai",
+        "other": "Khác"
+      },
+      "reviews": {
+        "outOfFive": "trên 5.0",
+        "totalCount": "{{count}} đánh giá từ bệnh nhân",
+        "empty": "Chưa có đánh giá nào."
+      }
+    },
+    "reportModal": {
+      "closeAriaLabel": "Đóng hộp thoại báo cáo",
+      "title": "Báo cáo {{role}}",
+      "descriptionPrefix": "Gửi báo cáo vi phạm đối với",
+      "descriptionSuffix": ". Báo cáo này sẽ được đội ngũ kiểm duyệt xem xét.",
+      "reportTypeLabel": "Loại vi phạm",
+      "reasonLabel": "Lý do",
+      "reasonPlaceholder": "Mô tả sự việc và lý do cần xem xét báo cáo này...",
+      "maxLengthReached": "Đã đạt độ dài tối đa của lý do.",
+      "submitting": "Đang gửi...",
+      "submit": "Gửi báo cáo",
+      "roles": {
+        "patient": "bệnh nhân",
+        "doctor": "bác sĩ",
+        "ai": "AI",
+        "admin": "quản trị viên"
+      },
+      "types": {
+        "harassment": "Quấy rối",
+        "spam": "Spam",
+        "misinformation": "Thông tin sai lệch",
+        "inappropriate_content": "Nội dung không phù hợp",
+        "impersonation": "Mạo danh",
+        "fraud": "Lừa đảo",
+        "ai_hallucination": "AI suy diễn sai",
+        "other": "Khác"
+      }
     }
   }
 }

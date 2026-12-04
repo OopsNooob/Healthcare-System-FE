@@ -1098,7 +1098,7 @@
     },
     "appointmentManagement": {
       "title": "Appointments & Queue",
-      "subtitle": "Monitor all appointments, wait times, and system queue",
+      "subtitle": "Monitor appointments and consultation queues",
       "types": {
         "videoCall": "Video Call",
         "chat": "Chat",
@@ -1210,7 +1210,8 @@
         "reviewTitle": "Patient Review",
         "roomCode": "Room Code",
         "statusReason": "Status Reason",
-        "waitTime": "Wait Time"
+        "waitTime": "Wait Time",
+        "channelType": "Consultation Type"
       },
       "errors": {
         "loadFailed": "Failed to load appointments."
@@ -1423,6 +1424,7 @@
         "unverified": "Pending Review",
         "verified": "Verified",
         "verifiedSuccess": "Verified AI response feedback.",
+        "helpfulUpdated": "Updated helpful mark.",
         "verifyBtn": "Verify",
         "verifyCol": "Status"
       },
@@ -1514,6 +1516,7 @@
         "spam": "Spam",
         "misinformation": "Misinformation",
         "inappropriate": "Inappropriate",
+        "inappropriate_content": "Inappropriate Content",
         "impersonation": "Impersonation",
         "fraud": "Fraud",
         "ai_hallucination": "AI Hallucination",
@@ -1719,7 +1722,8 @@
       },
       "genders": {
         "female": "Female",
-        "male": "Male"
+        "male": "Male",
+        "other": "Other"
       },
       "roles": {
         "admin": "Admin",
@@ -3207,6 +3211,95 @@
       "audienceEligibilityHint": "Admin accounts, banned accounts, and unapproved doctors are automatically excluded.",
       "rolePatientSingle": "Patient",
       "roleDoctorSingle": "Doctor"
+    },
+    "profileModal": {
+      "title": "User Profile",
+      "avatarAlt": "Profile avatar",
+      "reportProfile": "Report this profile",
+      "notAvailable": "N/A",
+      "yearsExperience": "{{count}} years",
+      "tabs": {
+        "overview": "Overview",
+        "reviews": "Reviews"
+      },
+      "sections": {
+        "basicInfo": "Basic Information",
+        "professionalInfo": "Professional Information"
+      },
+      "fields": {
+        "email": "Email",
+        "phone_number": "Phone",
+        "gender": "Gender",
+        "created_at": "Member since",
+        "address_display": "Address",
+        "specialty": "Specialty",
+        "experience_years": "Experience",
+        "workplace": "Workplace",
+        "verified_at": "Verified at"
+      },
+      "roles": {
+        "admin": "Admin",
+        "doctor": "Doctor",
+        "patient": "Patient"
+      },
+      "status": {
+        "active": "Active",
+        "banned": "Banned",
+        "pending_verification": "Pending verification"
+      },
+      "genders": {
+        "male": "Male",
+        "female": "Female",
+        "other": "Other"
+      },
+      "reports": {
+        "total": "Total Reports: {{count}}",
+        "resolved": "Resolved",
+        "pending": "Pending"
+      },
+      "reportReasons": {
+        "spam": "Spam",
+        "harassment": "Harassment",
+        "misinformation": "Misinformation",
+        "inappropriate_content": "Inappropriate",
+        "impersonation": "Impersonation",
+        "fraud": "Fraud",
+        "ai_hallucination": "AI Hallucination",
+        "other": "Other"
+      },
+      "reviews": {
+        "outOfFive": "out of 5.0",
+        "totalCount": "{{count}} patient reviews",
+        "empty": "No reviews yet."
+      }
+    },
+    "reportModal": {
+      "closeAriaLabel": "Close report modal",
+      "title": "Report {{role}}",
+      "descriptionPrefix": "Submit a report for",
+      "descriptionSuffix": ". This report will be reviewed by the moderation team.",
+      "reportTypeLabel": "Report Type",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Describe what happened and why this profile should be reviewed...",
+      "maxLengthReached": "Maximum reason length reached.",
+      "submitting": "Submitting...",
+      "submit": "Submit Report",
+      "roles": {
+        "patient": "Patient",
+        "doctor": "Doctor",
+        "ai": "AI",
+        "admin": "Admin"
+      },
+      "types": {
+        "harassment": "Harassment",
+        "spam": "Spam",
+        "misinformation": "Misinformation",
+        "inappropriate_content": "Inappropriate content",
+        "impersonation": "Impersonation",
+        "fraud": "Fraud",
+        "ai_hallucination": "AI hallucination",
+        "other": "Other"
+      }
     }
   }
 }

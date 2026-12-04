@@ -52,6 +52,10 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { AppModalToast } from '@/components/ui/AppToast';
 import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { AiSummaryModal, ClinicalNotesModal } from '@/components/modals';
+import {
+  USER_VIOLATION_REPORT_TYPES,
+  type UserViolationReportType,
+} from '@/constants/violationReportTypes';
 
 type TabKey = 'queue' | 'all';
 type StatusFilter = 'all' | 'pending' | 'waiting' | 'in_consultation' | 'completed' | 'cancelled';
@@ -87,14 +91,6 @@ interface QueueRow {
   calledAt?: string;
   isCurrent: boolean;
 }
-
-const REPORT_TYPES: Array<{ value: FeTypes.ViolationsCreateRequest['report_type']; labelKey: string; defaultLabel: string }> = [
-  { value: 'harassment', labelKey: 'mobile.report_type_harassment', defaultLabel: 'Harassment' },
-  { value: 'inappropriate_content', labelKey: 'mobile.report_type_inappropriate', defaultLabel: 'Inappropriate behavior' },
-  { value: 'spam', labelKey: 'mobile.report_type_spam', defaultLabel: 'Spam' },
-  { value: 'fraud', labelKey: 'mobile.report_type_fraud', defaultLabel: 'Fraud' },
-  { value: 'other', labelKey: 'mobile.report_type_other', defaultLabel: 'Other' },
-];
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -195,7 +191,7 @@ export default function DoctorConsultationsScreen() {
   const [completeNotes, setCompleteNotes] = useState('');
 
   const [reportTarget, setReportTarget] = useState<ConsultationRow | null>(null);
-  const [reportType, setReportType] = useState<FeTypes.ViolationsCreateRequest['report_type']>('inappropriate_content');
+  const [reportType, setReportType] = useState<UserViolationReportType>('inappropriate_content');
   const [reportReason, setReportReason] = useState('');
 
   const patientNameCacheRef = useRef<Map<string, string>>(new Map());
@@ -1553,7 +1549,7 @@ export default function DoctorConsultationsScreen() {
               {reportTarget?.patientName}
             </Text>
             <View style={tw('flex-row flex-wrap gap-2 mt-3')}>
-              {REPORT_TYPES.map((item) => {
+              {USER_VIOLATION_REPORT_TYPES.map((item) => {
                 const selected = reportType === item.value;
                 return (
                   <TouchableOpacity

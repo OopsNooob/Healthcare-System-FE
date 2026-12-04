@@ -34,6 +34,7 @@ import {
   Trash2,
   Edit3,
   BarChart3,
+  CheckCircle2,
   RefreshCw,
 } from 'lucide-react-native';
 import { tw, twInstance } from '@/tw';
@@ -112,7 +113,9 @@ type FeedbackItem = FeTypes.AiFeedbacksGetConversationFeedbacksResponse['data'][
   id?: string;
   helpfulCount?: number;
   isHelpful?: boolean;
+  isHelpfulByMe?: boolean;
   isVerified?: boolean;
+  verifiedAt?: string | null;
   createdAt?: string;
 };
 
@@ -784,9 +787,25 @@ export default function AiChatSessionScreen() {
     setBusyFeedbackId(fbId);
     try {
       const updated = await mobileApi.aiFeedbacksMarkHelpful({ params: { id: fbId } });
+      const updatedObj = updated as unknown as Record<string, unknown> | null | undefined;
+      const rawUpdated =
+        updatedObj &&
+        typeof updatedObj === 'object' &&
+        updatedObj.data &&
+        typeof updatedObj.data === 'object'
+          ? (updatedObj.data as FeedbackItem)
+          : (updated as FeedbackItem);
+
       setFeedbacks((prev) =>
-        prev.map((item) => (getRecordId(item) === fbId ? { ...item, ...(updated as FeedbackItem) } : item))
+        prev.map((item) => (getRecordId(item) === fbId ? { ...item, ...rawUpdated } : item))
       );
+      const likedNow = Boolean(rawUpdated?.isHelpfulByMe ?? rawUpdated?.isHelpful);
+      Toast.show({
+        type: 'success',
+        text1: likedNow
+          ? t('mobile.ai_feedback_helpful_added', 'Marked feedback as helpful.')
+          : t('mobile.ai_feedback_helpful_removed', 'Removed helpful mark.'),
+      });
     } catch (error) {
       Toast.show({
         type: 'error',
@@ -901,11 +920,11 @@ export default function AiChatSessionScreen() {
           <View style={tw('bg-amber-50 dark:bg-amber-900/20 px-4 py-2 flex-row items-center justify-between border-b border-amber-100 dark:border-amber-900/30')}>
             <View style={tw('flex-row items-center flex-1 mr-2')}>
               <Crown color="#f59e0b" size={15} />
-              <Text style={tw('text-amber-800 dark:text-amber-300 text-xs font-medium ml-2')} numberOfLines={1}>
+              <Text style={tw('flex-1 text-amber-800 dark:text-amber-300 text-xs font-medium ml-2 leading-4')} numberOfLines={2}>
                 {planQuotaLabel || t('mobile.ai_upgrade_plus_hint', 'Need higher AI daily capacity? Upgrade your care plan.')}
               </Text>
             </View>
-            <TouchableOpacity onPress={() => router.push('/(patient)/premium')} style={tw('bg-amber-500 px-3 py-1 rounded-full')}>
+            <TouchableOpacity onPress={() => router.push('/(patient)/premium')} style={tw('bg-amber-500 px-3 py-1 rounded-full shrink-0')}>
               <Text style={tw('text-white text-xs font-bold')}>{t('mobile.upgrade', 'Upgrade')}</Text>
             </TouchableOpacity>
           </View>
@@ -1412,19 +1431,50 @@ export default function AiChatSessionScreen() {
                           </View>
                         ) : (
                           <>
+                            {Boolean(fb.isVerified) && (
+                              <View style={tw('self-start flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800')}>
+                                <CheckCircle2 color="#10b981" size={12} />
+                                <Text style={tw('text-[11px] font-semibold text-emerald-700 dark:text-emerald-300')}>
+                                  {t('mobile.ai_feedback_verified', 'Verified')}
+                                </Text>
+                              </View>
+                            )}
                             <Text style={tw('text-sm text-slate-800 dark:text-slate-100')}>{fb.content}</Text>
                             <View style={tw('flex-row items-center justify-between')}>
-                              <TouchableOpacity
-                                disabled={!fbId || busyFeedbackId === fbId}
-                                onPress={() => void handleMarkFeedbackHelpful(fb)}
-                                style={tw('flex-row items-center gap-1')}
-                              >
-                                <ThumbsUp color="#6366f1" size={14} />
-                                <Text style={tw('text-xs font-semibold text-indigo-600 dark:text-indigo-400')}>
-                                  {t('mobile.helpful', 'Helpful')}
-                                  {typeof fb.helpfulCount === 'number' ? ` (${fb.helpfulCount})` : ''}
-                                </Text>
-                              </TouchableOpacity>
+                              {(() => {
+                                const isLiked = Boolean(fb.isHelpfulByMe ?? fb.isHelpful);
+                                const helpfulCount = typeof fb.helpfulCount === 'number' ? fb.helpfulCount : 0;
+                                return (
+                                  <TouchableOpacity
+                                    disabled={!fbId || busyFeedbackId === fbId}
+                                    onPress={() => void handleMarkFeedbackHelpful(fb)}
+                                    style={tw(
+                                      `flex-row items-center gap-1 px-2.5 py-1 rounded-full border ${
+                                        isLiked
+                                          ? 'bg-indigo-100 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700'
+                                          : 'bg-transparent border-transparent'
+                                      }`
+                                    )}
+                                  >
+                                    <ThumbsUp
+                                      color={isLiked ? '#4f46e5' : '#6366f1'}
+                                      fill={isLiked ? '#4f46e5' : 'none'}
+                                      size={14}
+                                    />
+                                    <Text
+                                      style={tw(
+                                        `text-xs font-semibold ${
+                                          isLiked
+                                            ? 'text-indigo-700 dark:text-indigo-300'
+                                            : 'text-indigo-600 dark:text-indigo-400'
+                                        }`
+                                      )}
+                                    >
+                                      {t('mobile.helpful', 'Helpful')} ({helpfulCount})
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })()}
                               {!!fbId && (
                                 <View style={tw('flex-row items-center gap-2')}>
                                   <TouchableOpacity

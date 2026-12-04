@@ -98,6 +98,16 @@ export interface ReportTypeMeta {
   badgeClassName: string;
 }
 
+export const FILTERABLE_REPORT_TYPES: readonly ReportType[] = [
+  "inappropriate_content",
+  "harassment",
+  "misinformation",
+  "spam",
+  "impersonation",
+  "fraud",
+  "other",
+];
+
 export const REPORT_TYPE_META: Record<ReportType, ReportTypeMeta> = {
   harassment: {
     label: "Harassment",

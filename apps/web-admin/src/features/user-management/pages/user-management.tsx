@@ -214,16 +214,24 @@ export function UserManagement() {
     setSelectedUserId(null);
   };
 
+  const closeActionMenu = () => {
+    setOpenActionUserId(null);
+    setOpenActionRect(null);
+  };
+
   const handleToggleActionMenu = (
     event: React.MouseEvent<HTMLButtonElement>,
     userId: string,
   ) => {
     const nextIsOpen = openActionUserId !== userId;
 
-    setOpenActionUserId(nextIsOpen ? userId : null);
-    setOpenActionRect(
-      nextIsOpen ? event.currentTarget.getBoundingClientRect() : null,
-    );
+    if (!nextIsOpen) {
+      closeActionMenu();
+      return;
+    }
+
+    setOpenActionUserId(userId);
+    setOpenActionRect(event.currentTarget.getBoundingClientRect());
   };
 
   useEffect(() => {
@@ -274,8 +282,7 @@ export function UserManagement() {
     const handleClickOutsideMenu = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (!target.closest('[data-actions-root="true"]')) {
-        setOpenActionUserId(null);
-        setOpenActionRect(null);
+        closeActionMenu();
       }
     };
 
@@ -398,7 +405,7 @@ export function UserManagement() {
       await refresh();
       setCurrentPage(1);
       setSelectedRole("admin");
-      setOpenActionUserId(null);
+      closeActionMenu();
       setIsAddAdminModalOpen(false);
       resetAddAdminForm();
       showToast.success(
@@ -451,28 +458,26 @@ export function UserManagement() {
 
   const goToPage = (page: number) => {
     setCurrentPage(Math.min(Math.max(page, 1), totalPages));
-    setOpenActionUserId(null);
-    setOpenActionRect(null);
+    closeActionMenu();
   };
 
   const changeRole = (role: UserRole | "all") => {
     setSelectedRole(role);
     setCurrentPage(1);
-    setOpenActionUserId(null);
-    setOpenActionRect(null);
+    closeActionMenu();
   };
 
   const handleSearch = (value: string) => {
     setSearchQuery(value);
     setCurrentPage(1);
-    setOpenActionUserId(null);
-    setOpenActionRect(null);
+    closeActionMenu();
   };
 
   const isTogglingStatus = isBanning || isUnbanning;
 
   const handleToggleStatus = async (userId: string) => {
     const currentUser = users.find((item) => item.id === userId);
+    closeActionMenu();
 
     if (!currentUser) {
       return;
@@ -483,8 +488,6 @@ export function UserManagement() {
     if (isBanningAction) {
       setLockModalUser(currentUser);
       setLockReason("");
-      setOpenActionUserId(null);
-      setOpenActionRect(null);
       return;
     }
 
@@ -494,8 +497,6 @@ export function UserManagement() {
 
     if (result) {
       await refresh();
-      setOpenActionUserId(null);
-      setOpenActionRect(null);
       showToast.success(t("userManagement.toasts.unlockedSuccess"));
     }
   };
@@ -523,6 +524,7 @@ export function UserManagement() {
     nextRole: AdminAssignedRole,
   ) => {
     const currentUser = users.find((item) => item.id === userId);
+    closeActionMenu();
 
     if (!currentUser || currentUser.role !== "admin") {
       return;
@@ -541,8 +543,6 @@ export function UserManagement() {
       );
       await refresh();
       setCurrentPage(1);
-      setOpenActionUserId(null);
-      setOpenActionRect(null);
       showToast.success(
         t("userManagement.toasts.roleUpdated", {
           role: getAdminRoleLabel(nextRole),
@@ -555,8 +555,6 @@ export function UserManagement() {
           : t("userManagement.toasts.roleUpdateFailed"),
       );
     }
-
-    setOpenActionUserId(null);
   };
 
   const createActionList = (user: UserRecord): ActionCardItem[] => {
@@ -568,6 +566,7 @@ export function UserManagement() {
         title: t("userManagement.actions.viewProfile"),
         icon: <Eye className="h-4 w-4" />,
         onHandle: () => {
+          closeActionMenu();
           setSelectedUserId(user.id);
           setProfileModalOpen(true);
         },
@@ -578,9 +577,8 @@ export function UserManagement() {
         icon: <ShieldCheck className="h-4 w-4" />,
         iconColor: "text-blue-600",
         onHandle: () => {
+          closeActionMenu();
           setOperationalSummaryUser(user);
-          setOpenActionUserId(null);
-          setOpenActionRect(null);
         },
       },
     ];
@@ -592,9 +590,8 @@ export function UserManagement() {
         icon: <SlidersHorizontal className="h-4 w-4" />,
         iconColor: "text-indigo-600",
         onHandle: () => {
+          closeActionMenu();
           setBookingSettingsDoctor(user);
-          setOpenActionUserId(null);
-          setOpenActionRect(null);
         },
       });
     }
@@ -777,7 +774,14 @@ export function UserManagement() {
             </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
+          <div
+            className="overflow-x-auto max-h-[500px] overflow-y-auto"
+            onScroll={() => {
+              if (openActionUserId) {
+                closeActionMenu();
+              }
+            }}
+          >
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent sticky top-0 bg-white dark:bg-slate-900 z-10 shadow-sm">
@@ -882,6 +886,7 @@ export function UserManagement() {
                       >
                         <button
                           type="button"
+                          onMouseDown={(event) => event.stopPropagation()}
                           className="h-6 w-6 cursor-pointer rounded-md p-1 transition-colors hover:bg-slate-100 dark:bg-slate-800"
                           onClick={(event) =>
                             handleToggleActionMenu(event, user.id)
@@ -892,7 +897,7 @@ export function UserManagement() {
 
                         {openActionUserId === user.id ? (
                           <ActionCard
-                            onClickOutside={() => setOpenActionUserId(null)}
+                            onClickOutside={closeActionMenu}
                             actions={createActionList(user)}
                             anchorRect={openActionRect}
                           />
@@ -1035,15 +1040,24 @@ export function UserManagement() {
                     email: selectedUser.email,
                     role: selectedUser.role,
                     account_status: selectedUser.status,
+                    created_at: selectedUser.joined,
                     address_display: selectedUser.location,
+                    avatar_url: selectedUser.avatarUrl,
                   }
                 : undefined
           }
-          reportViewer={{
-            id: "admin-current",
-            name: "Current Admin",
-            role: "admin",
-          }}
+          reportViewer={
+            currentAdmin && currentAdmin.id !== selectedUserId
+              ? {
+                  id: currentAdmin.id,
+                  name:
+                    currentAdmin.name ||
+                    currentAdmin.email ||
+                    t("profile.roles.admin", "Admin"),
+                  role: "admin",
+                }
+              : undefined
+          }
           onSubmitReport={handleSubmitProfileReport}
         />
 
@@ -1063,7 +1077,10 @@ export function UserManagement() {
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
                   {lockModalUser.name}
                 </div>
-                <div className="text-slate-500">{lockModalUser.email} • {lockModalUser.role}</div>
+                <div className="text-slate-500">
+                  {lockModalUser.email} •{" "}
+                  {t(`profile.roles.${lockModalUser.role}`, lockModalUser.role)}
+                </div>
               </div>
 
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

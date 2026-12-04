@@ -37,6 +37,10 @@ import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import {
+  USER_VIOLATION_REPORT_TYPES,
+  type UserViolationReportType,
+} from '@/constants/violationReportTypes';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
 import { AttachmentPickerModal, DocViewerModal, ImageViewerModal } from '@/components/modals';
 import { downloadMediaFileToDevice, type NativeMediaFile } from '@/services/nativeMedia';
@@ -75,13 +79,6 @@ interface ChatMessage {
   type: 'text' | 'image' | 'file';
   attachment?: ChatAttachment;
 }
-
-type ReportCategory =
-  | 'harassment'
-  | 'spam'
-  | 'misinformation'
-  | 'inappropriate_content'
-  | 'other';
 
 function formatBytesLabel(size?: number): string {
   if (!size || size <= 0) return '';
@@ -163,7 +160,7 @@ export default function PatientDoctorChatScreen() {
 
   // Report violation modal
   const [reportModalVisible, setReportModalVisible] = useState(false);
-  const [reportCategory, setReportCategory] = useState<ReportCategory>('inappropriate_content');
+  const [reportCategory, setReportCategory] = useState<UserViolationReportType>('inappropriate_content');
   const [reportReason, setReportReason] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
 
@@ -1240,21 +1237,13 @@ export default function PatientDoctorChatScreen() {
               </TouchableOpacity>
             </View>
             <View style={tw('flex-row flex-wrap gap-2 mb-4')}>
-              {(
-                [
-                  ['inappropriate_content', t('mobile.report_type_inappropriate', 'Inappropriate content')],
-                  ['harassment', t('mobile.report_type_harassment', 'Harassment')],
-                  ['misinformation', t('mobile.report_type_misinformation', 'Misinformation')],
-                  ['spam', t('mobile.report_type_spam', 'Spam')],
-                  ['other', t('mobile.report_type_other', 'Other')],
-                ] as const
-              ).map(([key, label]) => (
+              {USER_VIOLATION_REPORT_TYPES.map((opt) => (
                 <TouchableOpacity
-                  key={key}
-                  onPress={() => setReportCategory(key)}
+                  key={opt.value}
+                  onPress={() => setReportCategory(opt.value)}
                   style={tw(
                     `px-3 py-1.5 rounded-xl border ${
-                      reportCategory === key
+                      reportCategory === opt.value
                         ? 'bg-red-600 border-red-600'
                         : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
                     }`,
@@ -1263,11 +1252,11 @@ export default function PatientDoctorChatScreen() {
                   <Text
                     style={tw(
                       `text-xs font-bold ${
-                        reportCategory === key ? 'text-white' : 'text-slate-600 dark:text-slate-300'
+                        reportCategory === opt.value ? 'text-white' : 'text-slate-600 dark:text-slate-300'
                       }`,
                     )}
                   >
-                    {label}
+                    {t(opt.labelKey, opt.defaultLabel)}
                   </Text>
                 </TouchableOpacity>
               ))}

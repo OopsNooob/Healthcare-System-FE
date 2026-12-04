@@ -5,7 +5,6 @@ import {
   Alert,
   RefreshControl,
   ScrollView,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -31,7 +30,6 @@ import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { resolveApiError } from '@healthcare/api-client';
-import { extractUserProfileData } from '@/utils/userProfile';
 import { bookingPolicyLabel, timezoneLabel } from '@/utils/bookingLabels';
 import {
   AddSlotModal,
@@ -86,8 +84,6 @@ export default function DoctorScheduleScreen() {
 
   const [selectedDate, setSelectedDate] = useState(todayYyyyMmDd);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [isAcceptingAppts, setIsAcceptingAppts] = useState(false);
-  const [updatingOnline, setUpdatingOnline] = useState(false);
 
   const [addSlotModalVisible, setAddSlotModalVisible] = useState(false);
   const [editingSlot, setEditingSlot] = useState<EditableSlotTarget | null>(null);
@@ -172,8 +168,7 @@ export default function DoctorScheduleScreen() {
       try {
         const { from, to } = dayRangeIso(selectedDate, bookingSettings.timezone);
 
-        const [meRes, bookingSettingsRes, slotsRes, consultsRes] = await Promise.allSettled([
-          mobileApi.usersGetMe(),
+        const [bookingSettingsRes, slotsRes, consultsRes] = await Promise.allSettled([
           mobileApi.doctorBookingSettingsGetMine(),
           mobileApi.availabilitySlotsListMine({
             query: { from, to, page: 1, limit: 100, sortOrder: 1 },
@@ -184,11 +179,6 @@ export default function DoctorScheduleScreen() {
         ]);
 
         if (seq !== reqSeqRef.current) return;
-
-        if (meRes.status === 'fulfilled') {
-          const parsedMe = extractUserProfileData(meRes.value);
-          setIsAcceptingAppts(parsedMe.isOnline);
-        }
 
         if (bookingSettingsRes.status === 'fulfilled') {
           const remote = bookingSettingsRes.value?.data;
@@ -301,25 +291,6 @@ export default function DoctorScheduleScreen() {
     setRefreshing(true);
     void loadScheduleData(true);
   }, [loadScheduleData]);
-
-  const handleToggleAcceptingAppts = async (next: boolean) => {
-    if (updatingOnline) return;
-    const prev = isAcceptingAppts;
-    setIsAcceptingAppts(next);
-    setUpdatingOnline(true);
-    try {
-      await mobileApi.usersUpdateMe({ isOnline: next });
-    } catch (err) {
-      setIsAcceptingAppts(prev);
-      Toast.show({
-        type: 'error',
-        text1: t('mobile.error', 'Error'),
-        text2: extractApiErrorMessage(err, 'mobile.profile_update_failed'),
-      });
-    } finally {
-      setUpdatingOnline(false);
-    }
-  };
 
   const handleSavePrefs = async (next: DoctorBookingSettingsDto) => {
     const res = await mobileApi.doctorBookingSettingsUpdateMine({
@@ -492,28 +463,6 @@ export default function DoctorScheduleScreen() {
               {t('mobile.booking_settings')}
             </Text>
           </TouchableOpacity>
-        </View>
-
-        <View
-          style={tw(
-            'flex-row items-center justify-between mt-5 bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl'
-          )}
-        >
-          <View style={tw('flex-1 mr-3')}>
-            <Text style={tw('font-bold text-slate-900 dark:text-white')}>
-              {t('mobile.accepting_appointments')}
-            </Text>
-            <Text style={tw('text-xs text-slate-500 dark:text-slate-400')}>
-              {t('mobile.patients_can_book_available_sl')}
-            </Text>
-          </View>
-          <Switch
-            value={isAcceptingAppts}
-            disabled={updatingOnline}
-            onValueChange={(v) => void handleToggleAcceptingAppts(v)}
-            trackColor={{ false: '#cbd5e1', true: '#34d399' }}
-            thumbColor="#ffffff"
-          />
         </View>
       </View>
 

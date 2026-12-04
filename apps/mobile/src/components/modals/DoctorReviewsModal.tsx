@@ -19,6 +19,10 @@ import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import {
+  USER_VIOLATION_REPORT_TYPES,
+  type UserViolationReportType,
+} from '@/constants/violationReportTypes';
 import { mobileApi, normalizePaginatedList, type FeTypes } from '@repo/shared-hooks';
 
 interface DoctorReviewsModalProps {
@@ -27,13 +31,6 @@ interface DoctorReviewsModalProps {
   doctorId?: string;
   doctorName?: string;
 }
-
-type ReportReasonType =
-  | 'harassment'
-  | 'spam'
-  | 'misinformation'
-  | 'inappropriate_content'
-  | 'other';
 
 interface ReviewViewItem {
   id: string;
@@ -88,7 +85,7 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [reportTarget, setReportTarget] = useState<ReviewViewItem | null>(null);
-  const [reportType, setReportType] = useState<ReportReasonType>('inappropriate_content');
+  const [reportType, setReportType] = useState<UserViolationReportType>('inappropriate_content');
   const [reportReason, setReportReason] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
 
@@ -402,13 +399,12 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
     }));
   }, [reviews.length, starDistribution, totalReviews]);
 
-  const reasonOptions: { key: ReportReasonType; label: string }[] = [
-    { key: 'inappropriate_content', label: t('mobile.report_type_inappropriate', 'Inappropriate content') },
-    { key: 'harassment', label: t('mobile.report_type_harassment', 'Harassment') },
-    { key: 'spam', label: t('mobile.report_type_spam', 'Spam') },
-    { key: 'misinformation', label: t('mobile.report_type_misinformation', 'Misinformation') },
-    { key: 'other', label: t('mobile.report_type_other', 'Other') },
-  ];
+  const reasonOptions: { key: UserViolationReportType; label: string }[] = USER_VIOLATION_REPORT_TYPES.map(
+    (opt) => ({
+      key: opt.value,
+      label: t(opt.labelKey, opt.defaultLabel),
+    }),
+  );
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>

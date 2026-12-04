@@ -7,7 +7,6 @@ import { useAuthStore } from "@repo/ui/store/useAuthStore";
 import {
   Calendar,
   CheckCircle2,
-  Clock,
   Database,
   Eye,
   Filter,
@@ -180,16 +179,6 @@ export function AppointmentManagement() {
     const canceled = appointments.filter(
       (a) => a.status === "Canceled",
     ).length;
-    const waitValues = appointments
-      .map((a) => a.estimatedWaitMinutes)
-      .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-    const avgWait =
-      waitValues.length > 0
-        ? Math.round(
-            (waitValues.reduce((acc, v) => acc + v, 0) / waitValues.length) *
-              10,
-          ) / 10
-        : null;
 
     const completionRate =
       pageLen > 0 ? Math.round((completed / pageLen) * 100) : 0;
@@ -202,12 +191,8 @@ export function AppointmentManagement() {
       canceled,
       completionRate,
       cancelRate,
-      avgWaitText:
-        avgWait !== null
-          ? `${avgWait} ${t("appointmentManagement.stats.minutesUnit", "phút")}`
-          : "—",
     };
-  }, [appointments, t, totalCount]);
+  }, [appointments, totalCount]);
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -252,7 +237,7 @@ export function AppointmentManagement() {
       )}
 
       {/* Overview Stats */}
-      <ul className="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <ul className="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-3 gap-4">
         <OverviewCard
           title={t("appointmentManagement.stats.totalAll", "Tổng ca tư vấn")}
           stats={statsSummary.total}
@@ -276,13 +261,6 @@ export function AppointmentManagement() {
           subText={`${t("appointmentManagement.stats.cancelationRate")}: ${statsSummary.cancelRate}%`}
           icon={<XCircle className="w-5 h-5" />}
           iconClassName="bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400"
-        />
-        <OverviewCard
-          title={t("appointmentManagement.stats.avgWaitTime")}
-          stats={statsSummary.avgWaitText}
-          subText={t("appointmentManagement.stats.liveQueueSub", "Theo dữ liệu hàng chờ")}
-          icon={<Clock className="w-5 h-5" />}
-          iconClassName="bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
         />
       </ul>
 

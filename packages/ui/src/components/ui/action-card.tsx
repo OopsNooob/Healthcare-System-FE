@@ -16,6 +16,7 @@ interface ActionCardProps {
   className?: string;
   onClickOutside?: () => void;
   anchorRect?: DOMRect | null;
+  closeOnSelect?: boolean;
 }
 
 export function ActionCard({
@@ -23,6 +24,7 @@ export function ActionCard({
   className = "",
   onClickOutside,
   anchorRect = null,
+  closeOnSelect = true,
 }: ActionCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
 
@@ -35,9 +37,17 @@ export function ActionCard({
       }
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClickOutside?.();
+      }
+    };
+
     document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClickOutside]);
 
@@ -67,7 +77,7 @@ export function ActionCard({
         top: "auto",
         bottom: Math.max(viewportPadding, window.innerHeight - anchorRect.top + 6),
         right,
-        zIndex: 9999,
+        zIndex: 45,
       };
     }
 
@@ -76,7 +86,7 @@ export function ActionCard({
       top: Math.max(viewportPadding, anchorRect.bottom + 8),
       bottom: "auto",
       right,
-      zIndex: 9999,
+      zIndex: 45,
     };
   }, [actions.length, anchorRect]);
 
@@ -96,7 +106,14 @@ export function ActionCard({
           <li key={item.id}>
             <button
               type="button"
-              onClick={item.disabled ? undefined : item.onHandle}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (item.disabled) return;
+                item.onHandle();
+                if (closeOnSelect) {
+                  onClickOutside?.();
+                }
+              }}
               disabled={item.disabled}
               className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-gray-50 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
