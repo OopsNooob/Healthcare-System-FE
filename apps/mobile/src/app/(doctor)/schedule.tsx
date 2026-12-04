@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -111,6 +111,7 @@ export default function DoctorScheduleScreen() {
   const [bookingSettingsConfigured, setBookingSettingsConfigured] = useState(true);
   const [slots, setSlots] = useState<DoctorSlotItem[]>([]);
   const [busySlotId, setBusySlotId] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   useEffect(() => {
     AsyncStorage.getItem(SCHEDULE_PREFS_KEY)
@@ -165,6 +166,7 @@ export default function DoctorScheduleScreen() {
 
   const loadScheduleData = useCallback(
     async (silent = false) => {
+      const seq = ++reqSeqRef.current;
       if (!silent) setLoading(true);
       setLoadError(null);
       try {
@@ -177,9 +179,11 @@ export default function DoctorScheduleScreen() {
             query: { from, to, page: 1, limit: 100, sortOrder: 1 },
           }),
           mobileApi.consultationsFindAll({
-            query: { page: 1, limit: 50, sortOrder: -1 },
+            query: { from, to, mode: 'scheduled', page: 1, limit: 100, sortOrder: 1 },
           }),
         ]);
+
+        if (seq !== reqSeqRef.current) return;
 
         if (meRes.status === 'fulfilled') {
           const parsedMe = extractUserProfileData(meRes.value);
@@ -222,13 +226,22 @@ export default function DoctorScheduleScreen() {
           const consultItems = normalizePaginatedList<Record<string, unknown>>(
             consultsRes.value,
             1,
-            50
+            100
           ).items;
           for (const c of consultItems) {
             const slotId = typeof c.availabilitySlotId === 'string' ? c.availabilitySlotId : '';
-            const patientObj = c.patient as Record<string, unknown> | undefined;
+            const patientObj =
+              c.patientId && typeof c.patientId === 'object'
+                ? (c.patientId as Record<string, unknown>)
+                : c.patient && typeof c.patient === 'object'
+                  ? (c.patient as Record<string, unknown>)
+                  : undefined;
             const pName =
-              (typeof patientObj?.fullName === 'string' && patientObj.fullName) ||
+              (typeof patientObj?.fullName === 'string' && patientObj.fullName.trim()) ||
+              [patientObj?.firstName, patientObj?.lastName]
+                .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                .join(' ')
+                .trim() ||
               (typeof c.patientName === 'string' ? c.patientName : '');
             if (slotId && pName) {
               slotPatientMap.set(slotId, pName);
@@ -268,10 +281,13 @@ export default function DoctorScheduleScreen() {
 
         setSlots(mappedSlots);
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         setLoadError(extractApiErrorMessage(err, 'mobile.schedule_load_failed'));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [selectedDate, bookingSettings.timezone]

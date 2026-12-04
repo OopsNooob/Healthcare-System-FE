@@ -148,7 +148,9 @@ export default function PatientProfileScreen() {
         const [meRes, authMeRes, subsRes, usageRes, enrollListRes] = await Promise.allSettled([
           mobileApi.usersGetMe(),
           mobileApi.authGetProfile(),
-          mobileApi.patientBillingReadSubscriptions({ query: { page: 1, limit: 10 } }),
+          mobileApi.patientBillingReadSubscriptions({
+            query: { page: 1, limit: 10, status: 'active', sortOrder: -1 },
+          }),
           mobileApi.patientBillingReadUsage(),
           mobileApi.careEnrollmentList({
             query: { page: 1, limit: 10, sortBy: 'updatedAt', sortOrder: -1 },
@@ -193,8 +195,10 @@ export default function PatientProfileScreen() {
         });
 
         if (subsRes.status === 'fulfilled') {
-          const subs = normalizePaginatedList<SubscriptionItem>(subsRes.value, 1, 10).items;
+          const rawSubs = subsRes.value;
+          const subs = normalizePaginatedList<SubscriptionItem>(rawSubs, 1, 10).items;
           const active =
+            rawSubs?.effective ??
             subs.find((sub) => sub.status === 'active') ??
             subs.find((sub) => sub.status === 'pending_activation') ??
             subs[0] ??

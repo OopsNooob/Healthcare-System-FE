@@ -34,6 +34,7 @@ import Toast from 'react-native-toast-message';
 import {
   generateIdempotencyKey,
   mobileApi,
+  normalizeCursorList,
   normalizePaginatedList,
   notificationsSocket,
 } from '@repo/shared-hooks';
@@ -97,6 +98,7 @@ export default function DoctorHomeScreen() {
   const [callingNext, setCallingNext] = useState(false);
 
   const [alerts, setAlerts] = useState<PriorityAlertItem[]>([]);
+  const [alertsHasNextPage, setAlertsHasNextPage] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<'all' | 'urgent' | 'attention'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'acknowledged'>('all');
 
@@ -104,6 +106,7 @@ export default function DoctorHomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   const [resolveModalVisible, setResolveModalVisible] = useState(false);
   const [dismissModalVisible, setDismissModalVisible] = useState(false);
@@ -119,6 +122,7 @@ export default function DoctorHomeScreen() {
   ];
 
   const loadDashboard = useCallback(async () => {
+    const reqSeq = ++reqSeqRef.current;
     setErrorMsg(null);
     try {
       const [meRes, unreadRes, enrollRes, upcomingRes, queueRes, alertsRes, pendingRes] =
@@ -128,11 +132,18 @@ export default function DoctorHomeScreen() {
           mobileApi.careEnrollmentList({ query: { page: 1, limit: 1 } }),
           mobileApi.consultationsUpcoming({ query: { days: 7 } }),
           mobileApi.doctorQueueList({ query: { page: 1, limit: 10 } }),
-          mobileApi.careAlertInbox({ query: { limit: 25 } }),
+          mobileApi.careAlertInbox({
+            query: {
+              limit: 25,
+              ...(severityFilter !== 'all' ? { severity: severityFilter } : {}),
+            },
+          }),
           mobileApi
             .consultationsFindAll({ query: { requestStatus: 'pending', page: 1, limit: 1 } })
             .catch(() => null),
         ]);
+
+      if (reqSeq !== reqSeqRef.current) return;
 
       const profile = extractUserProfileData(meRes);
       setDoctorName(profile.fullName);
@@ -211,10 +222,11 @@ export default function DoctorHomeScreen() {
         })
       );
 
-      const rawAlerts = normalizePaginatedList<Record<string, unknown>>(alertsRes).items;
+      const alertsCursor = normalizeCursorList<Record<string, unknown>>(alertsRes);
+      const rawAlerts = alertsCursor.items;
       const patientIds = Array.from(
         new Set(rawAlerts.map((a) => String(a.patientId ?? '')).filter(Boolean))
-      ).slice(0, 15);
+      );
       const nameMap: Record<string, string> = {};
       await Promise.allSettled(
         patientIds.map(async (id) => {
@@ -225,6 +237,9 @@ export default function DoctorHomeScreen() {
         })
       );
 
+      if (reqSeq !== reqSeqRef.current) return;
+
+      setAlertsHasNextPage(Boolean(alertsCursor.hasNextPage));
       setAlerts(
         rawAlerts
           .map((item) => {
@@ -250,12 +265,15 @@ export default function DoctorHomeScreen() {
           .filter((a) => Boolean(a.id))
       );
     } catch (err) {
+      if (reqSeq !== reqSeqRef.current) return;
       setErrorMsg(extractApiErrorMessage(err, 'mobile.load_dashboard_failed'));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqSeq === reqSeqRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [severityFilter, t]);
 
   const refreshUnreadCount = useCallback(async () => {
     try {
@@ -826,7 +844,7 @@ export default function DoctorHomeScreen() {
                 </Text>
                 <TouchableOpacity onPress={() => setAllAlertsModalVisible(true)}>
                   <Text style={tw('text-xs font-bold text-brand-dark dark:text-brand-light')}>
-                    {t('mobile.view_all')} ({alerts.length})
+                    {t('mobile.view_all')} ({alertsHasNextPage ? `${alerts.length}+` : alerts.length})
                   </Text>
                 </TouchableOpacity>
               </View>

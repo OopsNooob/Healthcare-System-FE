@@ -46,6 +46,7 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { VoidDataModal } from '@/components/modals';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { formatHealthMetricUnit } from '@/utils/healthMetricUnit';
@@ -178,17 +179,34 @@ export default function HealthMetricScreen() {
     alerts,
     isLoading,
     error,
+    total,
+    hasMore,
+    isLoadingMore,
     addEntry,
     correctEntry,
     voidEntry,
     refresh,
     refreshAlerts,
+    loadMore,
   } = useHealthMetrics({
     metricType: selectedMetricId,
-    limit: 50,
+    limit: 20,
+    paginated: true,
     sortBy: 'recordedAt',
     sortOrder: -1,
   });
+
+  const handleLoadMore = useCallback(async () => {
+    try {
+      await loadMore();
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error_generic', 'Error'),
+        text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+      });
+    }
+  }, [loadMore, t]);
 
   const [stats, setStats] = useState<FeTypes.HealthMetricsGetStatisticsResponse['data'] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -318,9 +336,16 @@ export default function HealthMetricScreen() {
       }
 
       setModalVisible(false);
-      await Promise.allSettled([refresh(), refreshAlerts(), loadStatistics()]);
+      const [, alertsResult] = await Promise.allSettled([
+        refresh(),
+        refreshAlerts(),
+        loadStatistics(),
+      ]);
 
-      const latestAlerts = await refreshAlerts().catch(() => []);
+      const latestAlerts =
+        alertsResult.status === 'fulfilled' && Array.isArray(alertsResult.value)
+          ? alertsResult.value
+          : [];
       const isAlerted =
         latestAlerts.some((a) => a.id === savedMetric.id) ||
         (savedMetric.validationReasonCodes?.length ?? 0) > 0 ||
@@ -638,6 +663,16 @@ export default function HealthMetricScreen() {
               </TouchableOpacity>
             );
           })
+        )}
+
+        {!isLoading && !error && (
+          <ListPaginationFooter
+            shownCount={entries.length}
+            totalCount={total}
+            hasMore={hasMore}
+            loadingMore={isLoadingMore}
+            onLoadMore={() => void handleLoadMore()}
+          />
         )}
       </ScrollView>
 

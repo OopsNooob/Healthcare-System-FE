@@ -14,6 +14,7 @@ import {
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
 import { ConfirmationModal } from "@repo/ui/components/complex-modal/ConfirmationModal";
 import { showToast } from "@repo/ui/components/ui/toasts";
+import { TablePagination } from "@/components/TablePagination";
 import { type FeTypes } from "@/lib/api";
 import { useNotificationCampaigns } from "../hooks/useNotificationCampaigns";
 import {
@@ -252,8 +253,9 @@ export function NotificationCampaigns() {
           })}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/70">
               <tr>
                 <th className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
@@ -487,35 +489,19 @@ export function NotificationCampaigns() {
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
-
-        {(page > 1 || hasNextPage) && (
-          <div className="flex items-center justify-between pt-2">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t("notificationCampaigns.pageLabel", "Page")} {page}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={page <= 1 || isLoading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
-              >
-                {t("notificationCampaigns.prevPage", "Previous")}
-              </button>
-              <button
-                type="button"
-                disabled={!hasNextPage || isLoading}
-                onClick={() => setPage((p) => p + 1)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
-              >
-                {t("notificationCampaigns.nextPage", "Next")}
-              </button>
-            </div>
+              </tbody>
+            </table>
           </div>
-        )}
+
+          <TablePagination
+            mode="cursor"
+            page={page}
+            hasNextPage={hasNextPage}
+            shownCount={campaigns.length}
+            disabled={isLoading || isRefreshing}
+            onPageChange={setPage}
+          />
+        </div>
       </div>
 
       <CampaignFormModal

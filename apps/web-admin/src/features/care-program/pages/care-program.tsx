@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@repo/ui/components/ui/badge";
 import { showToast } from "@repo/ui/components/ui/toasts";
+import { TablePagination } from "@/components/TablePagination";
 import { CreateProgramModal, type CreateProgramData } from "../components/create-program-modal";
 import { EditProgramModal, type EditProgramSavePayload } from "../components/edit-program-modal";
 import { AddRuleModal } from "../components/add-rule-modal";
@@ -48,6 +49,10 @@ interface EducationTableRow {
   retiredCount: number;
 }
 
+const TEMPLATES_PAGE_SIZE = 6;
+const RULES_PAGE_SIZE = 10;
+const EDUCATION_PAGE_SIZE = 10;
+
 export function CareProgram() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<"templates" | "rules" | "education">("templates");
@@ -56,7 +61,9 @@ export function CareProgram() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [programsList, setProgramsList] = useState<CareProgramRecord[]>([]);
   const [rulesList, setRulesList] = useState<CareRuleRecord[]>([]);
-  const [activeAlertCount, setActiveAlertCount] = useState<number>(0);
+  const [templatesPage, setTemplatesPage] = useState(1);
+  const [rulesPage, setRulesPage] = useState(1);
+  const [educationPage, setEducationPage] = useState(1);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<CareProgramRecord | null>(null);
@@ -70,18 +77,30 @@ export function CareProgram() {
       setIsLoading(true);
       setLoadError(null);
       try {
-        const [programsRes, alertSummary] = await Promise.all([
-          careProgramService.listPrograms({ page: 1, limit: 50 }),
-          careProgramService.getInboxAlertSummary().catch(() => ({ items: [], total: 0 })),
-        ]);
+        const collectedPrograms: CareProgramRecord[] = [];
+        const seenProgramIds = new Set<string>();
+        for (let p = 1; p <= 5; p++) {
+          const programsRes = await careProgramService.listPrograms({
+            page: p,
+            limit: 50,
+          });
+          for (const item of programsRes.items) {
+            if (!seenProgramIds.has(item.id)) {
+              seenProgramIds.add(item.id);
+              collectedPrograms.push(item);
+            }
+          }
+          if (programsRes.items.length < 50 || !programsRes.hasNextPage) {
+            break;
+          }
+        }
 
         const detailedPrograms = await Promise.all(
-          programsRes.items.map((p) =>
+          collectedPrograms.map((p) =>
             careProgramService.getProgramDetail(p.id, p).catch(() => p)
           )
         );
         setProgramsList(detailedPrograms);
-        setActiveAlertCount(alertSummary.total ?? alertSummary.items.length);
 
         const projections = await Promise.all(
           detailedPrograms.map((prog) => careProgramService.getRuleProjection(prog, view))
@@ -328,6 +347,7 @@ export function CareProgram() {
     try {
       await careProgramService.createRuleDraft(data);
       setIsAddRuleOpen(false);
+      setRulesPage(1);
       setRuleView("draft");
       showToast.success(
         t("careProgram.toasts.addedRule", "Added new rule draft for {{metric}}", {
@@ -450,6 +470,33 @@ export function CareProgram() {
   const publishedCount = programsList.filter((p) => p.status === "published").length;
   const draftCount = programsList.filter((p) => p.status === "draft").length;
 
+  const templatesTotalPages = Math.max(
+    1,
+    Math.ceil(programsList.length / TEMPLATES_PAGE_SIZE)
+  );
+  const safeTemplatesPage = Math.min(templatesPage, templatesTotalPages);
+  const paginatedPrograms = programsList.slice(
+    (safeTemplatesPage - 1) * TEMPLATES_PAGE_SIZE,
+    safeTemplatesPage * TEMPLATES_PAGE_SIZE
+  );
+
+  const rulesTotalPages = Math.max(1, Math.ceil(rulesList.length / RULES_PAGE_SIZE));
+  const safeRulesPage = Math.min(rulesPage, rulesTotalPages);
+  const paginatedRules = rulesList.slice(
+    (safeRulesPage - 1) * RULES_PAGE_SIZE,
+    safeRulesPage * RULES_PAGE_SIZE
+  );
+
+  const educationTotalPages = Math.max(
+    1,
+    Math.ceil(educationRows.length / EDUCATION_PAGE_SIZE)
+  );
+  const safeEducationPage = Math.min(educationPage, educationTotalPages);
+  const paginatedEducationRows = educationRows.slice(
+    (safeEducationPage - 1) * EDUCATION_PAGE_SIZE,
+    safeEducationPage * EDUCATION_PAGE_SIZE
+  );
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -544,13 +591,13 @@ export function CareProgram() {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {t("careProgram.stats.careAlerts", "Care Inbox Alerts")}
+              {t("careProgram.stats.educationMaterials", "Educational Materials")}
             </p>
             <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {activeAlertCount}
+              {educationRows.length}
             </p>
           </div>
-          <AlertTriangle size={20} className="text-rose-500" />
+          <BookOpen size={20} className="text-sky-500" />
         </div>
       </div>
 
@@ -598,7 +645,10 @@ export function CareProgram() {
               <button
                 key={view}
                 type="button"
-                onClick={() => setRuleView(view)}
+                onClick={() => {
+                  setRulesPage(1);
+                  setRuleView(view);
+                }}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
                   ruleView === view
                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm"
@@ -666,8 +716,9 @@ export function CareProgram() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {programsList.map((prog) => (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {paginatedPrograms.map((prog) => (
                     <div
                       key={prog.id}
                       className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm flex flex-col justify-between transition-all hover:shadow-md"
@@ -779,6 +830,18 @@ export function CareProgram() {
                       </div>
                     </div>
                   ))}
+                  </div>
+
+                  <TablePagination
+                    page={safeTemplatesPage}
+                    totalPages={templatesTotalPages}
+                    totalItems={programsList.length}
+                    pageSize={TEMPLATES_PAGE_SIZE}
+                    shownCount={paginatedPrograms.length}
+                    disabled={isLoading}
+                    onPageChange={setTemplatesPage}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm"
+                  />
                 </div>
               ))}
 
@@ -837,7 +900,7 @@ export function CareProgram() {
                             </td>
                           </tr>
                         ) : (
-                          rulesList.map((rule) => (
+                          paginatedRules.map((rule) => (
                             <tr
                               key={rule.id}
                               className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
@@ -959,6 +1022,16 @@ export function CareProgram() {
                       </tbody>
                     </table>
                   </div>
+
+                  <TablePagination
+                    page={safeRulesPage}
+                    totalPages={rulesTotalPages}
+                    totalItems={rulesList.length}
+                    pageSize={RULES_PAGE_SIZE}
+                    shownCount={paginatedRules.length}
+                    disabled={isLoading}
+                    onPageChange={setRulesPage}
+                  />
                 </div>
               </div>
             )}
@@ -1011,7 +1084,7 @@ export function CareProgram() {
                             </td>
                           </tr>
                         ) : (
-                          educationRows.map((row) => {
+                          paginatedEducationRows.map((row) => {
                             const item = row.material;
                             return (
                               <tr
@@ -1092,6 +1165,16 @@ export function CareProgram() {
                       </tbody>
                     </table>
                   </div>
+
+                  <TablePagination
+                    page={safeEducationPage}
+                    totalPages={educationTotalPages}
+                    totalItems={educationRows.length}
+                    pageSize={EDUCATION_PAGE_SIZE}
+                    shownCount={paginatedEducationRows.length}
+                    disabled={isLoading}
+                    onPageChange={setEducationPage}
+                  />
                 </div>
               </div>
             )}

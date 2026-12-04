@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   correctHealthMetric,
   createHealthMetric,
   deleteHealthMetric,
   getAllHealthMetrics,
   getHealthMetricAlerts,
+  getHealthMetricsPage,
   markHealthMetricAsReviewed,
   voidHealthMetric,
   type HealthMetric,
@@ -16,6 +17,7 @@ import type { MetricReading, MetricsTypes } from "../utils/useMetricStatus";
 
 type UseHealthMetricsOptions = HealthMetricsQuery & {
   enabled?: boolean;
+  paginated?: boolean;
 };
 
 export type CreateEntryInput = {
@@ -34,6 +36,7 @@ export type UpdateEntryInput = CreateEntryInput & {
 export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
   const {
     enabled = true,
+    paginated = false,
     type,
     metricType,
     patientId,
@@ -49,8 +52,21 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
   const [alerts, setAlerts] = useState<HealthMetric[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
 
   const fetchMetrics = useCallback(async () => {
+    const reqSeq = ++reqSeqRef.current;
+    loadMoreLockRef.current = false;
+    setIsLoadingMore(false);
+    setLoadMoreError(null);
     if (!enabled) return;
 
     setIsLoading(true);
@@ -69,17 +85,52 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
         ...(sortBy !== undefined ? { sortBy } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
       };
-      const metrics = await getAllHealthMetrics(requestQuery);
-      setData(metrics);
+
+      if (paginated) {
+        const targetPage = page ?? 1;
+        const pageRes = await getHealthMetricsPage({
+          ...requestQuery,
+          page: targetPage,
+          limit: limit ?? 20,
+        });
+        if (reqSeq !== reqSeqRef.current) return;
+        setData(pageRes.data);
+        const resolvedPage = pageRes.pagination?.page ?? targetPage;
+        const resolvedPages = Math.max(
+          1,
+          pageRes.pagination?.pages ?? resolvedPage,
+        );
+        const resolvedTotal = pageRes.pagination?.total ?? pageRes.data.length;
+        setCurrentPage(resolvedPage);
+        setTotalPages(resolvedPages);
+        setTotal(resolvedTotal);
+        setHasMore(
+          typeof pageRes.hasNextPage === "boolean"
+            ? pageRes.hasNextPage
+            : resolvedPage < resolvedPages,
+        );
+      } else {
+        const metrics = await getAllHealthMetrics(requestQuery);
+        if (reqSeq !== reqSeqRef.current) return;
+        setData(metrics);
+        setCurrentPage(1);
+        setTotalPages(1);
+        setTotal(metrics.length);
+        setHasMore(false);
+      }
     } catch (err) {
+      if (reqSeq !== reqSeqRef.current) return;
       setError(
         err instanceof Error ? err.message : "Failed to load health metrics",
       );
     } finally {
-      setIsLoading(false);
+      if (reqSeq === reqSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [
     enabled,
+    paginated,
     type,
     metricType,
     patientId,
@@ -90,6 +141,96 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     cursor,
     sortBy,
     sortOrder,
+  ]);
+
+  const loadMore = useCallback(async () => {
+    if (
+      !enabled ||
+      !paginated ||
+      isLoading ||
+      isLoadingMore ||
+      !hasMore ||
+      loadMoreLockRef.current
+    ) {
+      return;
+    }
+
+    loadMoreLockRef.current = true;
+    const reqSeq = reqSeqRef.current;
+    setIsLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      const nextPageNum = currentPage + 1;
+      const pageRes = await getHealthMetricsPage({
+        ...(type !== undefined ? { type } : {}),
+        ...(metricType !== undefined ? { metricType } : {}),
+        ...(patientId !== undefined ? { patientId } : {}),
+        ...(startDate !== undefined ? { startDate } : {}),
+        ...(endDate !== undefined ? { endDate } : {}),
+        ...(sortBy !== undefined ? { sortBy } : {}),
+        ...(sortOrder !== undefined ? { sortOrder } : {}),
+        page: nextPageNum,
+        limit: limit ?? 20,
+      });
+      if (reqSeq !== reqSeqRef.current) return;
+
+      setData((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const merged = [...prev];
+        for (const item of pageRes.data) {
+          if (item.id && seen.has(item.id)) continue;
+          if (item.id) seen.add(item.id);
+          merged.push(item);
+        }
+        return merged;
+      });
+
+      const resolvedPage = pageRes.pagination?.page ?? nextPageNum;
+      const resolvedPages = Math.max(
+        1,
+        pageRes.pagination?.pages ?? resolvedPage,
+      );
+      setCurrentPage(resolvedPage);
+      setTotalPages(resolvedPages);
+      if (pageRes.pagination?.total !== undefined) {
+        setTotal(pageRes.pagination.total);
+      }
+      setHasMore(
+        typeof pageRes.hasNextPage === "boolean"
+          ? pageRes.hasNextPage
+          : resolvedPage < resolvedPages,
+      );
+    } catch (err) {
+      if (reqSeq === reqSeqRef.current) {
+        setLoadMoreError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load more health metrics",
+        );
+      }
+      throw err;
+    } finally {
+      loadMoreLockRef.current = false;
+      if (reqSeq === reqSeqRef.current) {
+        setIsLoadingMore(false);
+      }
+    }
+  }, [
+    currentPage,
+    enabled,
+    endDate,
+    hasMore,
+    isLoading,
+    isLoadingMore,
+    limit,
+    metricType,
+    paginated,
+    patientId,
+    sortBy,
+    sortOrder,
+    startDate,
+    type,
   ]);
 
   const refreshAlerts = useCallback(async () => {
@@ -129,6 +270,7 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     });
 
     setData((prev) => [created, ...prev]);
+    setTotal((prev) => prev + 1);
     return created;
   }, []);
 
@@ -194,6 +336,7 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     setError(null);
     const voided = await voidHealthMetric(id, reason);
     setData((prev) => prev.filter((item) => item.id !== id));
+    setTotal((prev) => Math.max(0, prev - 1));
     return voided;
   }, []);
 
@@ -208,6 +351,7 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     setError(null);
     await deleteHealthMetric(id);
     setData((prev) => prev.filter((item) => item.id !== id));
+    setTotal((prev) => Math.max(0, prev - 1));
   }, []);
 
   return {
@@ -216,6 +360,12 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     readings,
     isLoading,
     error,
+    page: currentPage,
+    total,
+    totalPages,
+    hasMore,
+    isLoadingMore,
+    loadMoreError,
     addEntry,
     updateEntry,
     correctEntry,
@@ -224,6 +374,7 @@ export function useHealthMetrics(options: UseHealthMetricsOptions = {}) {
     removeEntry,
     refresh: fetchMetrics,
     refreshAlerts,
+    loadMore,
   };
 }
 

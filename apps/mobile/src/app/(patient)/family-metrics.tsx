@@ -27,6 +27,7 @@ import { resolveApiError } from '@healthcare/api-client';
 import { mobileApi, type FeTypes } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { DEFAULT_METRIC_UNIT, formatHealthMetricUnit } from '@/utils/healthMetricUnit';
@@ -323,7 +324,16 @@ export default function FamilyMetricsScreen() {
   }, [loadSharingAndMetrics]);
 
   const handleLoadMore = async () => {
-    if (!nextCursor || loadingMore || loadMoreLockRef.current || !linkId) return;
+    if (
+      !nextCursor ||
+      refreshing ||
+      loading ||
+      loadingMore ||
+      loadMoreLockRef.current ||
+      !linkId
+    ) {
+      return;
+    }
     const seq = requestSeqRef.current;
     loadMoreLockRef.current = true;
     setLoadingMore(true);
@@ -334,9 +344,15 @@ export default function FamilyMetricsScreen() {
       });
       if (seq !== requestSeqRef.current) return;
       const more = Array.isArray(res?.data?.items) ? res.data.items : [];
-      setTrendItems((prev) => [...prev, ...more]);
+      setTrendItems((prev) => {
+        const getKey = (pt: FeTypes.FamilyHealthMetricPoint) =>
+          String((pt as { id?: string }).id ?? pt.recordedAt);
+        const seen = new Set(prev.map(getKey));
+        return [...prev, ...more.filter((pt) => !seen.has(getKey(pt)))];
+      });
       setNextCursor(res?.data?.nextCursor ?? null);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       Toast.show({
         type: 'error',
         text1: t('mobile.error'),
@@ -344,7 +360,9 @@ export default function FamilyMetricsScreen() {
       });
     } finally {
       loadMoreLockRef.current = false;
-      setLoadingMore(false);
+      if (seq === requestSeqRef.current) {
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -785,23 +803,13 @@ export default function FamilyMetricsScreen() {
                 </View>
               ))}
 
-              {nextCursor ? (
-                <TouchableOpacity
-                  disabled={loadingMore}
-                  onPress={() => void handleLoadMore()}
-                  style={tw(
-                    'mt-1 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center',
-                  )}
-                >
-                  {loadingMore ? (
-                    <ActivityIndicator size="small" color="#10b981" />
-                  ) : (
-                    <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-200')}>
-                      {t('mobile.load_more')}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              ) : null}
+              <ListPaginationFooter
+                shownCount={trendItems.length}
+                hasMore={Boolean(nextCursor)}
+                loadingMore={loadingMore}
+                onLoadMore={() => void handleLoadMore()}
+                compact
+              />
             </View>
           </>
         )}

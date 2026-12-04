@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Image,
   Modal,
@@ -134,9 +134,26 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const [recentMetrics, setRecentMetrics] = useState<Array<{ id: string; label: string; value: string; recordedAt: string }>>([]);
   const [baselineSummary, setBaselineSummary] = useState('');
   const [adherenceRate, setAdherenceRate] = useState<number | null>(null);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    reqSeqRef.current += 1;
+    setProfileName('');
+    setAvatarUrl('');
+    setPhoneNumber('');
+    setEmail('');
+    setGender('');
+    setDateOfBirth('');
+    setAddressText('');
+    setRecentMetrics([]);
+    setBaselineSummary('');
+    setAdherenceRate(null);
+    setErrorMsg(null);
+  }, [patientId, visible]);
 
   const loadData = useCallback(async () => {
     if (!visible || !patientId) return;
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -146,7 +163,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
           mobileApi.healthMetricsFindAll({
             query: {
               patientId,
-              limit: 10,
+              limit: 5,
               sortBy: 'recordedAt',
               sortOrder: -1,
             },
@@ -158,6 +175,8 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
             ? mobileApi.careTaskCompletionRate({ params: { id: enrollmentId } })
             : Promise.resolve(null),
         ]);
+
+      if (seq !== reqSeqRef.current) return;
 
       if (profileRes.status === 'fulfilled') {
         const normalized = extractUserProfileData(profileRes.value);
@@ -173,7 +192,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
       }
 
       if (metricsRes.status === 'fulfilled') {
-        const items = normalizePaginatedList<Record<string, unknown>>(metricsRes.value).items;
+        const items = normalizePaginatedList<Record<string, unknown>>(metricsRes.value, 1, 5).items;
         setRecentMetrics(
           items
             .map((m) => ({
@@ -218,22 +237,29 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
           rawRate.data && typeof rawRate.data === 'object'
             ? (rawRate.data as Record<string, unknown>)
             : rawRate;
-        const pct =
+        const rawRateVal =
           typeof dataRate.completionRate === 'number'
             ? dataRate.completionRate
             : typeof dataRate.rate === 'number'
-            ? dataRate.rate <= 1
-              ? Math.round(dataRate.rate * 100)
-              : Math.round(dataRate.rate)
+              ? dataRate.rate
+              : null;
+        const pct =
+          rawRateVal !== null
+            ? rawRateVal <= 1
+              ? Math.round(rawRateVal * 100)
+              : Math.round(rawRateVal)
             : null;
         setAdherenceRate(pct);
       } else {
         setAdherenceRate(typeof patient?.adherence === 'number' ? patient.adherence : null);
       }
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       setErrorMsg(extractApiErrorMessage(err, 'mobile.load_patient_profile_failed'));
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [enrollmentId, patient?.adherence, patient?.baseline, patient?.name, patientId, t, visible]);
 

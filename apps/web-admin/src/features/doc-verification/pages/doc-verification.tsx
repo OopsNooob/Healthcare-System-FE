@@ -9,14 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@repo/ui/components/ui/table";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@repo/ui/components/ui/pagination";
+import { TablePagination } from "@/components/TablePagination";
 import {
   useGetDoctorDocuments,
   useApproveDoctor,
@@ -384,6 +377,7 @@ export function DocumentVerification() {
   const { t } = useTranslation();
   const dateLocale = t("common.dateLocale", "vi-VN");
   type StatusFilter = "all" | "pending" | "approved" | "rejected";
+  const storagePageSize = 10;
 
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -403,6 +397,7 @@ export function DocumentVerification() {
 
   const [isStorageOpen, setIsStorageOpen] = useState(false);
   const [storageFiles, setStorageFiles] = useState<DebugUploadFileItem[]>([]);
+  const [storagePage, setStoragePage] = useState(1);
   const [isStorageLoading, setIsStorageLoading] = useState(false);
   const [selectedPublicIds, setSelectedPublicIds] = useState<string[]>([]);
   const [inspectingFileInfo, setInspectingFileInfo] = useState<{
@@ -475,6 +470,15 @@ export function DocumentVerification() {
     },
   ];
   const totalPages = Math.max(1, pagination?.pages ?? 1);
+  const storageTotalPages = Math.max(
+    1,
+    Math.ceil(storageFiles.length / storagePageSize),
+  );
+  const safeStoragePage = Math.min(storagePage, storageTotalPages);
+  const paginatedStorageFiles = storageFiles.slice(
+    (safeStoragePage - 1) * storagePageSize,
+    safeStoragePage * storagePageSize,
+  );
 
   // Count by status
   const pendingCount = summary?.pending ?? 0;
@@ -580,6 +584,7 @@ export function DocumentVerification() {
     try {
       const files = await listStorageFiles();
       setStorageFiles(files);
+      setStoragePage(1);
       setSelectedPublicIds([]);
     } catch (err) {
       showToast.error(
@@ -922,70 +927,15 @@ export function DocumentVerification() {
           </Table>
         </div>
 
-          <div className="flex flex-col gap-3 border-t border-slate-200 dark:border-slate-800 px-3 py-2 text-xs text-slate-400 dark:text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              {t("docVerification.pagination.showing")} {mergedDocuments.length} {t("docVerification.pagination.of")} {pagination?.total ?? 0}{" "}
-              {t("docVerification.pagination.results")}
-            </p>
-
-            {totalPages > 1 && (
-              <Pagination className="mx-0 w-auto justify-end">
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      href="#"
-                      text=""
-                      className={
-                        currentPage === 1
-                          ? "pointer-events-none opacity-40"
-                          : ""
-                      }
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (currentPage > 1) setCurrentPage(currentPage - 1);
-                      }}
-                    />
-                  </PaginationItem>
-
-                  {Array.from({ length: totalPages }).map((_, index) => {
-                    const page = index + 1;
-                    return (
-                      <PaginationItem key={page}>
-                        <PaginationLink
-                          href="#"
-                          isActive={page === currentPage}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            setCurrentPage(page);
-                          }}
-                          className="h-7 w-7 rounded-lg text-xs"
-                        >
-                          {page}
-                        </PaginationLink>
-                      </PaginationItem>
-                    );
-                  })}
-
-                  <PaginationItem>
-                    <PaginationNext
-                      href="#"
-                      text=""
-                      className={
-                        currentPage === totalPages
-                          ? "pointer-events-none opacity-40"
-                          : ""
-                      }
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (currentPage < totalPages)
-                          setCurrentPage(currentPage + 1);
-                      }}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            )}
-          </div>
+          <TablePagination
+            page={currentPage}
+            totalPages={totalPages}
+            totalItems={pagination?.total ?? 0}
+            pageSize={itemsPerPage}
+            shownCount={mergedDocuments.length}
+            disabled={isLoading}
+            onPageChange={setCurrentPage}
+          />
         </div>
 
         <ReviewModal
@@ -1136,7 +1086,7 @@ export function DocumentVerification() {
                     {t("docVerification.storage.empty", "No storage files found")}
                   </div>
                 ) : (
-                  storageFiles.map((file) => {
+                  paginatedStorageFiles.map((file) => {
                     const checked = selectedPublicIds.includes(file.publicId);
                     return (
                       <div
@@ -1191,6 +1141,17 @@ export function DocumentVerification() {
                   })
                 )}
               </div>
+
+              <TablePagination
+                page={safeStoragePage}
+                totalPages={storageTotalPages}
+                totalItems={storageFiles.length}
+                pageSize={storagePageSize}
+                shownCount={paginatedStorageFiles.length}
+                disabled={isStorageLoading || isStorageBusy}
+                onPageChange={setStoragePage}
+                className="mt-3 px-0"
+              />
 
               {inspectingFileInfo && (
                 <div className="mt-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-3 text-xs space-y-1">

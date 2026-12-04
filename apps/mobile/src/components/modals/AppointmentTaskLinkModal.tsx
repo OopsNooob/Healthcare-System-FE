@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Modal, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { X, Calendar, Link2, CheckCircle2, Info, ArrowRight, RefreshCw, AlertCircle } from 'lucide-react-native';
@@ -6,6 +6,7 @@ import Toast from 'react-native-toast-message';
 import { mobileApi, normalizePaginatedList, type FeTypes } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -20,6 +21,15 @@ export interface CandidateConsultation {
 }
 
 export type AppointmentConsultationOutcome = 'completed' | 'missed' | 'rescheduled' | 'cancelled';
+
+function extractRefId(field: unknown): string {
+  if (typeof field === 'string') return field;
+  if (field && typeof field === 'object') {
+    const obj = field as Record<string, unknown>;
+    return String(obj._id ?? obj.id ?? obj.userId ?? '');
+  }
+  return '';
+}
 
 interface AppointmentTaskLinkModalProps {
   visible: boolean;
@@ -48,126 +58,231 @@ export const AppointmentTaskLinkModal: React.FC<AppointmentTaskLinkModalProps> =
   const [candidates, setCandidates] = useState<CandidateConsultation[]>([]);
   const [selectedId, setSelectedId] = useState<string>(linkedConsultationId ?? '');
   const [serverLinkedId, setServerLinkedId] = useState<string | null>(linkedConsultationId ?? null);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
+  const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const loadCandidates = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const [taskResult, upcomingResult, allResult] = await Promise.allSettled([
-        taskId ? mobileApi.careTaskDetail({ params: { id: taskId } }) : Promise.resolve(null),
-        mobileApi.consultationsUpcoming(),
-        mobileApi.consultationsFindAll({
-          query: {
-            mode: 'scheduled',
-            sortBy: 'scheduledStartAt',
-            sortOrder: 1,
-            limit: 30,
-            ...(doctorId ? { doctorId } : {}),
-          },
-        }),
-      ]);
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const isLoadingRef = useRef(false);
+  const isLoadingMoreRef = useRef(false);
+  const hasMoreRef = useRef(false);
+  const fromIsoRef = useRef<string>('');
+  const docProfilesRef = useRef<Map<string, { fullName?: string; specialty?: string }>>(new Map());
 
-      if (taskResult.status === 'fulfilled' && taskResult.value?.consultationReference) {
-        const refId = (taskResult.value.consultationReference as Record<string, unknown>).consultationId;
-        if (typeof refId === 'string' && refId) {
-          setServerLinkedId(refId);
-          setSelectedId((prev) => prev || refId);
-        }
+  const loadCandidates = useCallback(
+    async (targetPage = 1, append = false) => {
+      if (
+        append &&
+        (isLoadingRef.current ||
+          isLoadingMoreRef.current ||
+          loadMoreLockRef.current ||
+          !hasMoreRef.current)
+      ) {
+        return;
+      }
+      const seq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        isLoadingMoreRef.current = true;
+        setIsLoadingMore(true);
       } else {
-        setServerLinkedId(linkedConsultationId ?? null);
+        loadMoreLockRef.current = false;
+        isLoadingRef.current = true;
+        setIsLoading(true);
+        setPage(1);
+        setTotalCount(undefined);
+        hasMoreRef.current = false;
+        setHasMore(false);
+        setLoadError(null);
+        fromIsoRef.current = new Date().toISOString();
       }
+      try {
+        const fromIso = fromIsoRef.current || new Date().toISOString();
+        const [taskResult, upcomingResult, allResult] = await Promise.allSettled([
+          !append && taskId ? mobileApi.careTaskDetail({ params: { id: taskId } }) : Promise.resolve(null),
+          !append ? mobileApi.consultationsUpcoming() : Promise.resolve(null),
+          mobileApi.consultationsFindAll({
+            query: {
+              mode: 'scheduled',
+              from: fromIso,
+              sortBy: 'scheduledStartAt',
+              sortOrder: 1,
+              page: targetPage,
+              limit: 20,
+              ...(doctorId ? { doctorId } : {}),
+            },
+          }),
+        ]);
 
-      if (upcomingResult.status === 'rejected' && allResult.status === 'rejected') {
-        throw allResult.reason;
-      }
+        if (seq !== reqSeqRef.current) return;
 
-      const rawList: Array<Record<string, unknown>> = [];
-      if (allResult.status === 'fulfilled') {
-        const paged = normalizePaginatedList<Record<string, unknown>>(allResult.value);
-        rawList.push(...paged.items);
-      }
-      if (upcomingResult.status === 'fulfilled') {
-        const up = (upcomingResult.value as FeTypes.ConsultationsUpcomingResponse)?.data ?? [];
-        for (const item of up) {
-          rawList.push(item as unknown as Record<string, unknown>);
+        if (!append) {
+          if (taskResult.status === 'fulfilled' && taskResult.value?.consultationReference) {
+            const refId = (taskResult.value.consultationReference as Record<string, unknown>).consultationId;
+            if (typeof refId === 'string' && refId) {
+              setServerLinkedId(refId);
+              setSelectedId((prev) => prev || refId);
+            }
+          } else {
+            setServerLinkedId(linkedConsultationId ?? null);
+          }
+        }
+
+        if (upcomingResult.status === 'rejected' && allResult.status === 'rejected') {
+          throw allResult.reason;
+        }
+        if (append && allResult.status === 'rejected') {
+          throw allResult.reason;
+        }
+
+        const rawList: Array<Record<string, unknown>> = [];
+        let allPageMeta = { page: targetPage, total: 0, hasNextPage: false };
+        if (allResult.status === 'fulfilled' && allResult.value) {
+          const paged = normalizePaginatedList<Record<string, unknown>>(
+            allResult.value,
+            targetPage,
+            20,
+          );
+          allPageMeta = {
+            page: paged.page,
+            total: paged.total,
+            hasNextPage: paged.hasNextPage,
+          };
+          rawList.push(...paged.items);
+        }
+        if (!append && upcomingResult.status === 'fulfilled' && upcomingResult.value) {
+          const up = (upcomingResult.value as FeTypes.ConsultationsUpcomingResponse)?.data ?? [];
+          for (const item of up) {
+            rawList.push(item as unknown as Record<string, unknown>);
+          }
+        }
+
+        const seen = new Set<string>();
+        const filtered = rawList.filter((item) => {
+          const id = String(item.id ?? item._id ?? '');
+          if (!id || seen.has(id)) return false;
+          const reqStatus = String(item.requestStatus ?? '');
+          const sessStatus = String(item.sessionStatus ?? '');
+          const itemDoctorId = extractRefId(item.doctorId);
+          if (doctorId && itemDoctorId && itemDoctorId !== doctorId) return false;
+          if (item.mode && item.mode !== 'scheduled') return false;
+          if (!['accepted', 'pending'].includes(reqStatus)) return false;
+          if (['completed', 'no_show'].includes(sessStatus)) return false;
+          seen.add(id);
+          return true;
+        });
+
+        for (const item of filtered) {
+          if (item.doctorId && typeof item.doctorId === 'object') {
+            const docObj = item.doctorId as Record<string, unknown>;
+            const did = extractRefId(docObj);
+            if (did && typeof docObj.fullName === 'string' && !docProfilesRef.current.has(did)) {
+              docProfilesRef.current.set(did, {
+                fullName: docObj.fullName,
+                specialty: typeof docObj.specialty === 'string' ? docObj.specialty : undefined,
+              });
+            }
+          }
+        }
+
+        const docIds = [
+          ...new Set(
+            filtered
+              .map((c) => extractRefId(c.doctorId))
+              .filter((id) => Boolean(id) && !docProfilesRef.current.has(id)),
+          ),
+        ];
+        await Promise.allSettled(
+          docIds.map(async (id) => {
+            try {
+              const doc = await mobileApi.usersFindOne({ params: { id } });
+              const raw = (doc as unknown as { data?: Record<string, unknown> })?.data ?? (doc as unknown as Record<string, unknown>);
+              docProfilesRef.current.set(id, {
+                fullName: typeof raw?.fullName === 'string' ? raw.fullName : undefined,
+                specialty: typeof raw?.specialty === 'string' ? raw.specialty : undefined,
+              });
+            } catch {
+              // ignore profile lookup error
+            }
+          })
+        );
+
+        if (seq !== reqSeqRef.current) return;
+
+        const locale = t('mobile.date_locale', 'vi-VN');
+        const mapped: CandidateConsultation[] = filtered.map((item) => {
+          const id = String(item.id ?? item._id ?? '');
+          const docId = extractRefId(item.doctorId);
+          const doc = docProfilesRef.current.get(docId);
+          const rawDate = typeof item.scheduledStartAt === 'string' ? item.scheduledStartAt : '';
+          const parsedDate = rawDate ? new Date(rawDate) : null;
+          const formattedTime =
+            parsedDate && !Number.isNaN(parsedDate.getTime())
+              ? parsedDate.toLocaleString(locale, {
+                  month: 'short',
+                  day: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : rawDate || t('mobile.scheduled_slot', 'Scheduled Appointment');
+
+          return {
+            id,
+            doctorName: doc?.fullName || t('mobile.assigned_doctor', 'Assigned Doctor'),
+            specialty: doc?.specialty || t('mobile.specialist', 'Specialist'),
+            scheduledStartAt: formattedTime,
+            requestStatus: String(item.requestStatus ?? 'accepted'),
+            sessionStatus: String(item.sessionStatus ?? 'not_started'),
+          };
+        });
+
+        setCandidates((prev) => {
+          if (!append) return mapped;
+          const prevSeen = new Set(prev.map((m) => m.id));
+          return [...prev, ...mapped.filter((m) => !prevSeen.has(m.id))];
+        });
+        setPage(allPageMeta.page);
+        if (allPageMeta.total > 0 || !append) {
+          setTotalCount(allPageMeta.total || undefined);
+        }
+        hasMoreRef.current = allPageMeta.hasNextPage;
+        setHasMore(allPageMeta.hasNextPage);
+        if (!append && mapped.length > 0) {
+          setSelectedId((prev) =>
+            mapped.some((m) => m.id === prev) ? prev : mapped[0].id
+          );
+        }
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error', 'Error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
+        } else {
+          setLoadError(extractApiErrorMessage(err, 'mobile.load_consultations_failed'));
+        }
+      } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          isLoadingRef.current = false;
+          isLoadingMoreRef.current = false;
+          setIsLoading(false);
+          setIsLoadingMore(false);
         }
       }
-
-      const seen = new Set<string>();
-      const filtered = rawList.filter((item) => {
-        const id = String(item.id ?? item._id ?? '');
-        if (!id || seen.has(id)) return false;
-        const reqStatus = String(item.requestStatus ?? '');
-        const sessStatus = String(item.sessionStatus ?? '');
-        const itemDoctorId = String(item.doctorId ?? '');
-        if (doctorId && itemDoctorId && itemDoctorId !== doctorId) return false;
-        if (item.mode && item.mode !== 'scheduled') return false;
-        if (!['accepted', 'pending'].includes(reqStatus)) return false;
-        if (['completed', 'no_show'].includes(sessStatus)) return false;
-        seen.add(id);
-        return true;
-      });
-
-      const docIds = [...new Set(filtered.map((c) => String(c.doctorId ?? '')).filter(Boolean))];
-      const docProfiles = new Map<string, { fullName?: string; specialty?: string }>();
-      await Promise.allSettled(
-        docIds.map(async (id) => {
-          try {
-            const doc = await mobileApi.usersFindOne({ params: { id } });
-            const raw = (doc as unknown as { data?: Record<string, unknown> })?.data ?? (doc as unknown as Record<string, unknown>);
-            docProfiles.set(id, {
-              fullName: typeof raw?.fullName === 'string' ? raw.fullName : undefined,
-              specialty: typeof raw?.specialty === 'string' ? raw.specialty : undefined,
-            });
-          } catch {
-            // ignore profile lookup error
-          }
-        })
-      );
-
-      const locale = t('mobile.date_locale', 'vi-VN');
-      const mapped: CandidateConsultation[] = filtered.map((item) => {
-        const id = String(item.id ?? item._id ?? '');
-        const docId = String(item.doctorId ?? '');
-        const doc = docProfiles.get(docId);
-        const rawDate = typeof item.scheduledStartAt === 'string' ? item.scheduledStartAt : '';
-        const parsedDate = rawDate ? new Date(rawDate) : null;
-        const formattedTime =
-          parsedDate && !Number.isNaN(parsedDate.getTime())
-            ? parsedDate.toLocaleString(locale, {
-                month: 'short',
-                day: '2-digit',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })
-            : rawDate || t('mobile.scheduled_slot', 'Scheduled Appointment');
-
-        return {
-          id,
-          doctorName: doc?.fullName || t('mobile.assigned_doctor', 'Assigned Doctor'),
-          specialty: doc?.specialty || t('mobile.specialist', 'Specialist'),
-          scheduledStartAt: formattedTime,
-          requestStatus: String(item.requestStatus ?? 'accepted'),
-          sessionStatus: String(item.sessionStatus ?? 'not_started'),
-        };
-      });
-
-      setCandidates(mapped);
-      if (mapped.length > 0) {
-        setSelectedId((prev) =>
-          mapped.some((m) => m.id === prev) ? prev : mapped[0].id
-        );
-      }
-    } catch (err) {
-      setLoadError(extractApiErrorMessage(err, 'mobile.load_consultations_failed'));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [taskId, doctorId, linkedConsultationId, t]);
+    },
+    [taskId, doctorId, linkedConsultationId, t],
+  );
 
   useEffect(() => {
     if (visible) {
@@ -310,6 +425,14 @@ export const AppointmentTaskLinkModal: React.FC<AppointmentTaskLinkModalProps> =
                     </TouchableOpacity>
                   );
                 })}
+                <ListPaginationFooter
+                  shownCount={candidates.length}
+                  totalCount={totalCount}
+                  hasMore={hasMore}
+                  loadingMore={isLoadingMore}
+                  onLoadMore={() => void loadCandidates(page + 1, true)}
+                  compact
+                />
               </View>
             )}
 

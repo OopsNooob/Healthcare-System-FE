@@ -63,6 +63,8 @@ export type HealthMetricsResponse = {
   statusCode: number;
   message: string;
   data: ApiHealthMetric[];
+  nextCursor?: string | null;
+  hasNextPage?: boolean;
   pagination?: {
     page: number;
     limit: number;
@@ -191,15 +193,24 @@ export async function getHealthMetricsPage(
 ): Promise<{
   data: HealthMetric[];
   pagination?: HealthMetricsResponse["pagination"];
+  nextCursor: string | null;
+  hasNextPage: boolean;
 }> {
   const response = await mobileApi.healthMetricsFindAll({
     query: normalizeQuery(query),
   });
   const typed = response as unknown as HealthMetricsResponse;
   const items = typed?.data ?? [];
+  const pagination = typed?.pagination;
+  const hasNextPage =
+    typeof typed?.hasNextPage === "boolean"
+      ? typed.hasNextPage
+      : Boolean(pagination && pagination.page < pagination.pages);
   return {
     data: items.map(mapApiMetric),
-    pagination: typed?.pagination,
+    pagination,
+    nextCursor: typed?.nextCursor ?? null,
+    hasNextPage,
   };
 }
 
@@ -207,9 +218,20 @@ export async function getAllHealthMetrics(
   query: HealthMetricsQuery = {},
 ): Promise<HealthMetric[]> {
   const limit = Math.min(query.limit ?? 100, 100);
-  let page = query.page ?? 1;
-  let all: HealthMetric[] = [];
-  let totalPages = 1;
+  if (query.cursor) {
+    const singlePage = await getHealthMetricsPage({
+      ...query,
+      limit,
+    });
+    return singlePage.data;
+  }
+
+  const startPage = query.page ?? 1;
+  const maxPages = 20;
+  let page = startPage;
+  let totalPages = startPage;
+  const all: HealthMetric[] = [];
+  const seenIds = new Set<string>();
 
   do {
     const { data, pagination } = await getHealthMetricsPage({
@@ -218,8 +240,13 @@ export async function getAllHealthMetrics(
       limit,
     });
 
-    all = all.concat(data);
-    totalPages = pagination?.pages ?? page;
+    for (const item of data) {
+      if (item.id && seenIds.has(item.id)) continue;
+      if (item.id) seenIds.add(item.id);
+      all.push(item);
+    }
+
+    totalPages = Math.min(pagination?.pages ?? page, startPage + maxPages - 1);
     page += 1;
   } while (page <= totalPages);
 

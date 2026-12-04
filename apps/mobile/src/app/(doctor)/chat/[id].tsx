@@ -294,6 +294,7 @@ export default function DoctorChatSessionScreen() {
         }
       }
 
+      patientIdRef.current = resolvedPatientId;
       setPatientId(resolvedPatientId);
       setPatientName(resolvedName);
       setPatientAvatar(resolvedAvatar);
@@ -314,23 +315,67 @@ export default function DoctorChatSessionScreen() {
       }
 
       const cursorPage = normalizeCursorList<RawRecord>(messagesRes);
-      setMessages(cursorPage.items.map(mapRawMessage).reverse());
-      setNextCursor(cursorPage.nextCursor);
-      setHasMoreMessages(Boolean(cursorPage.hasNextPage));
+      const newestBatch = cursorPage.items.map(mapRawMessage).reverse();
+      const shouldPreserve =
+        preserveEarlierRef.current &&
+        hasLoadedEarlierRef.current &&
+        loadedConsultationIdRef.current === consultationId;
+      loadedConsultationIdRef.current = consultationId;
+      if (shouldPreserve) {
+        suppressAutoScrollRef.current = true;
+        setMessages((prev) => {
+          const freshById = new Map<string, (typeof newestBatch)[number]>();
+          const freshClientIds = new Set<string>();
+          for (const m of newestBatch) {
+            freshById.set(m.id, m);
+            if (m.clientMessageId) freshClientIds.add(m.clientMessageId);
+          }
+          const olderPreserved = prev.filter(
+            (m) =>
+              !freshById.has(m.id) &&
+              !(m.clientMessageId && freshClientIds.has(m.clientMessageId)),
+          );
+          return [...olderPreserved, ...newestBatch];
+        });
+      } else {
+        setMessages(newestBatch);
+        setNextCursor(cursorPage.nextCursor);
+        setHasMoreMessages(Boolean(cursorPage.hasNextPage));
+      }
     } catch (err) {
       setLoadError(extractApiErrorMessage(err));
     }
   }, [consultationId, t]);
 
   const didMountFocusRef = useRef(false);
+  const patientIdRef = useRef('');
+  const suppressAutoScrollRef = useRef(false);
+  const preserveEarlierRef = useRef(false);
+  const hasLoadedEarlierRef = useRef(false);
+  const loadedConsultationIdRef = useRef('');
+  const loadEarlierLockRef = useRef(false);
+
+  useEffect(() => {
+    patientIdRef.current = '';
+    hasLoadedEarlierRef.current = false;
+    preserveEarlierRef.current = false;
+    setVitals([]);
+    setShowVitalsBanner(false);
+  }, [consultationId]);
 
   useEffect(() => {
     let active = true;
+    preserveEarlierRef.current = false;
+    hasLoadedEarlierRef.current = false;
     setIsLoading(true);
     loadSession().finally(() => {
       if (active) {
         setIsLoading(false);
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 120);
+        setTimeout(() => {
+          if (!suppressAutoScrollRef.current) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }
+        }, 120);
       }
     });
     return () => {
@@ -344,6 +389,7 @@ export default function DoctorChatSessionScreen() {
         didMountFocusRef.current = true;
         return;
       }
+      preserveEarlierRef.current = true;
       void loadSession();
     }, [loadSession]),
   );
@@ -375,16 +421,22 @@ export default function DoctorChatSessionScreen() {
         }
         return [...prev, incoming];
       });
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(() => {
+        if (!suppressAutoScrollRef.current) {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        }
+      }, 80);
     };
 
     const onPresence = (event: FeTypes.RealtimePresenceChanged) => {
-      if (patientId && String(event?.userId ?? '') === patientId) {
+      const targetPatientId = patientIdRef.current;
+      if (targetPatientId && String(event?.userId ?? '') === targetPatientId) {
         setIsPatientOnline(event?.status === 'online');
       }
     };
 
     const onConsultationChanged = (payload: unknown) => {
+      preserveEarlierRef.current = true;
       if (!payload || typeof payload !== 'object') {
         void loadSession();
         return;
@@ -408,10 +460,13 @@ export default function DoctorChatSessionScreen() {
       consultationsSocket.off(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationChanged);
       consultationsSocket.off(SOCKET_EVENTS.QUEUE_CALLED, onConsultationChanged);
     };
-  }, [consultationId, loadSession, patientId, token]);
+  }, [consultationId, loadSession, token]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
+    preserveEarlierRef.current = false;
+    hasLoadedEarlierRef.current = false;
+    setVitals([]);
     await loadSession();
     setIsRefreshing(false);
   }, [loadSession]);
@@ -437,7 +492,16 @@ export default function DoctorChatSessionScreen() {
   }, [consultationId, isStartingSession, t]);
 
   const handleLoadEarlier = useCallback(async () => {
-    if (!consultationId || !nextCursor || isLoadingEarlier || !hasMoreMessages) return;
+    if (
+      !consultationId ||
+      !nextCursor ||
+      isLoadingEarlier ||
+      loadEarlierLockRef.current ||
+      !hasMoreMessages
+    ) {
+      return;
+    }
+    loadEarlierLockRef.current = true;
     setIsLoadingEarlier(true);
     try {
       const res = await mobileApi.chatGetConsultationMessages({
@@ -446,6 +510,8 @@ export default function DoctorChatSessionScreen() {
       });
       const cursorPage = normalizeCursorList<RawRecord>(res);
       const older = cursorPage.items.map(mapRawMessage).reverse();
+      suppressAutoScrollRef.current = true;
+      hasLoadedEarlierRef.current = true;
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         const filteredOlder = older.filter((m) => !seen.has(m.id));
@@ -456,6 +522,7 @@ export default function DoctorChatSessionScreen() {
     } catch (err) {
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
     } finally {
+      loadEarlierLockRef.current = false;
       setIsLoadingEarlier(false);
     }
   }, [consultationId, hasMoreMessages, isLoadingEarlier, nextCursor]);
@@ -463,26 +530,45 @@ export default function DoctorChatSessionScreen() {
   const handleToggleVitals = useCallback(async () => {
     const nextOpen = !showVitalsBanner;
     setShowVitalsBanner(nextOpen);
-    if (!nextOpen || !patientId || vitals.length > 0 || loadingVitals) return;
+    const targetPatientId = patientId || patientIdRef.current;
+    if (!nextOpen || !targetPatientId || vitals.length > 0 || loadingVitals) return;
     setLoadingVitals(true);
     try {
       const res = await mobileApi.healthMetricsFindAll({
-        query: { patientId, limit: 4, sortOrder: -1 },
+        query: { patientId: targetPatientId, limit: 4, sortBy: 'recordedAt', sortOrder: -1 },
       });
       const normalized = normalizePaginatedList<RawRecord>(res);
-      const mapped: VitalPeekItem[] = normalized.items.map((item) => {
-        const type = String(item.type ?? 'metric');
+      const mapped: VitalPeekItem[] = normalized.items.map((item, idx) => {
+        const type = String(item.metricType ?? item.type ?? 'metric');
+        const vals =
+          item.values && typeof item.values === 'object'
+            ? (item.values as RawRecord)
+            : item;
         let valueLabel = '—';
         if (type === 'blood_pressure') {
-          valueLabel = `${item.systolic ?? '—'}/${item.diastolic ?? '—'} mmHg`;
-        } else if (typeof item.value === 'number' || typeof item.value === 'string') {
-          valueLabel = `${item.value}${item.unit ? ` ${item.unit}` : ''}`;
+          const sys = vals.systolic ?? item.systolic ?? '—';
+          const dia = vals.diastolic ?? item.diastolic ?? '—';
+          valueLabel = `${sys}/${dia} ${item.unit || 'mmHg'}`;
+        } else {
+          const rawVal =
+            vals.value ??
+            vals.bpm ??
+            vals.heartRate ??
+            vals.glucose ??
+            vals.spo2 ??
+            vals.temperature ??
+            vals.weight ??
+            vals.bmi ??
+            item.value;
+          if (typeof rawVal === 'number' || typeof rawVal === 'string') {
+            valueLabel = `${rawVal}${item.unit ? ` ${item.unit}` : ''}`;
+          }
         }
         return {
-          id: String(item._id ?? item.id ?? Math.random()),
+          id: String(item.id ?? item._id ?? `${type}-${String(item.recordedAt ?? idx)}`),
           type,
           valueLabel,
-          measuredAt: String(item.measuredAt ?? item.createdAt ?? ''),
+          measuredAt: String(item.recordedAt ?? item.measuredAt ?? item.createdAt ?? ''),
         };
       });
       setVitals(mapped);
@@ -898,6 +984,12 @@ export default function DoctorChatSessionScreen() {
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={tw('px-4 pt-4 pb-6 gap-3')}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            onContentSizeChange={() => {
+              if (suppressAutoScrollRef.current) {
+                suppressAutoScrollRef.current = false;
+              }
+            }}
             refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />}
           >
             {hasMoreMessages && (

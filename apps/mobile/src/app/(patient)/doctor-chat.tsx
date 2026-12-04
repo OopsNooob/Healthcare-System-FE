@@ -134,6 +134,10 @@ export default function PatientDoctorChatScreen() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const suppressAutoScrollRef = useRef(false);
+  const doctorNameRef = useRef(doctorName);
+  doctorNameRef.current = doctorName;
+  const reqSeqRef = useRef(0);
 
   const [msgText, setMsgText] = useState('');
   const [sending, setSending] = useState(false);
@@ -216,7 +220,8 @@ export default function PatientDoctorChatScreen() {
   );
 
   const loadInitialChat = useCallback(
-    async (isRefresh = false) => {
+    async (isRefresh = false, preserveHistory = false) => {
+      const reqSeq = ++reqSeqRef.current;
       if (!isRefresh) setLoading(true);
       setErrorMsg(null);
       try {
@@ -255,6 +260,8 @@ export default function PatientDoctorChatScreen() {
           }
         }
 
+        if (reqSeq !== reqSeqRef.current) return;
+
         if (!activeConsultId || !consultData) {
           setConsultationId('');
           setConsultationStatus({
@@ -292,7 +299,7 @@ export default function PatientDoctorChatScreen() {
         if (resolvedDocId) {
           setDoctorId(resolvedDocId);
           const [docUser, presenceRes] = await Promise.all([
-            !doctorName
+            !doctorNameRef.current
               ? mobileApi.usersFindOne({ params: { id: resolvedDocId } }).catch(() => null)
               : Promise.resolve(null),
             mobileApi
@@ -301,6 +308,7 @@ export default function PatientDoctorChatScreen() {
               } as unknown as FeTypes.PresenceCheckUsersStatusRequest)
               .catch(() => null),
           ]);
+          if (reqSeq !== reqSeqRef.current) return;
           if (docUser) {
             const u = docUser as unknown as Record<string, unknown>;
             setDoctorName(String(u.fullName ?? t('mobile.specialist_doctor', 'Doctor')));
@@ -324,6 +332,8 @@ export default function PatientDoctorChatScreen() {
             : Promise.resolve(null),
         ]);
 
+        if (reqSeq !== reqSeqRef.current) return;
+
         if (reviewRes?.data) {
           const rev = reviewRes.data as Record<string, unknown>;
           setExistingReviewId(String(rev._id ?? rev.id ?? ''));
@@ -335,17 +345,43 @@ export default function PatientDoctorChatScreen() {
 
         const cursorPage = normalizeCursorList<Record<string, unknown>>(messagesRes);
         const mapped = cursorPage.items.map(mapRawMessage).reverse();
-        setMessages(mapped);
-        setNextCursor(cursorPage.nextCursor);
-        setHasMoreMessages(cursorPage.hasNextPage);
+
+        if (preserveHistory) {
+          suppressAutoScrollRef.current = true;
+          setMessages((prev) => {
+            if (prev.length === 0) return mapped;
+            const freshById = new Map(mapped.map((m) => [m.id, m]));
+            const mergedExisting = prev.map((m) => freshById.get(m.id) ?? m);
+            const existingIds = new Set(prev.map((m) => m.id));
+            const existingClientIds = new Set(
+              prev.map((m) => m.clientMessageId).filter((cid): cid is string => Boolean(cid)),
+            );
+            const brandNew = mapped.filter(
+              (m) =>
+                !existingIds.has(m.id) &&
+                (!m.clientMessageId || !existingClientIds.has(m.clientMessageId)),
+            );
+            return [...mergedExisting, ...brandNew];
+          });
+        } else {
+          suppressAutoScrollRef.current = false;
+          setMessages(mapped);
+          setNextCursor(cursorPage.nextCursor);
+          setHasMoreMessages(cursorPage.hasNextPage);
+        }
       } catch (err) {
-        setErrorMsg(extractApiErrorMessage(err));
+        if (reqSeq !== reqSeqRef.current) return;
+        if (!preserveHistory) {
+          setErrorMsg(extractApiErrorMessage(err));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (reqSeq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [consultationId, doctorId, doctorName, mapRawMessage, params.consultationId, params.doctorId, t],
+    [consultationId, doctorId, mapRawMessage, params.consultationId, params.doctorId, t],
   );
 
   const loadInitialChatRef = useRef(loadInitialChat);
@@ -353,7 +389,7 @@ export default function PatientDoctorChatScreen() {
   const didMountFocusRef = useRef(false);
 
   useEffect(() => {
-    void loadInitialChat(false);
+    void loadInitialChat(false, false);
   }, [loadInitialChat]);
 
   useFocusEffect(
@@ -362,7 +398,7 @@ export default function PatientDoctorChatScreen() {
         didMountFocusRef.current = true;
         return;
       }
-      void loadInitialChatRef.current(true);
+      void loadInitialChatRef.current(true, true);
     }, []),
   );
 
@@ -377,6 +413,7 @@ export default function PatientDoctorChatScreen() {
     const onNewMessage = (raw: Record<string, unknown>) => {
       if (String(raw.consultationId ?? '') !== consultationId) return;
       const incoming = mapRawMessage(raw);
+      suppressAutoScrollRef.current = false;
       setMessages((prev) => {
         const exists = prev.some(
           (m) =>
@@ -399,7 +436,7 @@ export default function PatientDoctorChatScreen() {
         const cid = String(p.consultationId ?? p.id ?? p._id ?? '');
         if (cid && cid !== consultationId) return;
       }
-      void loadInitialChatRef.current(true);
+      void loadInitialChatRef.current(true, true);
     };
 
     socket.on(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
@@ -418,14 +455,17 @@ export default function PatientDoctorChatScreen() {
 
   const handleLoadEarlier = async () => {
     if (!consultationId || !nextCursor || loadingMore) return;
+    const reqSeq = reqSeqRef.current;
     setLoadingMore(true);
     try {
       const res = await mobileApi.chatGetConsultationMessages({
         params: { consultationId },
         query: { limit: 30, cursor: nextCursor, sortOrder: -1, sortBy: 'sentAt' },
       });
+      if (reqSeq !== reqSeqRef.current) return;
       const cursorPage = normalizeCursorList<Record<string, unknown>>(res);
       const older = cursorPage.items.map(mapRawMessage).reverse();
+      suppressAutoScrollRef.current = true;
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         const filteredOlder = older.filter((m) => !seen.has(m.id));
@@ -434,6 +474,7 @@ export default function PatientDoctorChatScreen() {
       setNextCursor(cursorPage.nextCursor);
       setHasMoreMessages(cursorPage.hasNextPage);
     } catch (err) {
+      suppressAutoScrollRef.current = false;
       Toast.show({
         type: 'error',
         text1: t('mobile.error_generic', 'Failed to load messages'),
@@ -843,7 +884,11 @@ export default function PatientDoctorChatScreen() {
           style={tw('flex-1 px-4')}
           contentContainerStyle={tw('py-4 gap-3')}
           onContentSizeChange={() => {
-            if (!loadingMore) scrollViewRef.current?.scrollToEnd({ animated: true });
+            if (suppressAutoScrollRef.current) {
+              suppressAutoScrollRef.current = false;
+              return;
+            }
+            scrollViewRef.current?.scrollToEnd({ animated: true });
           }}
           showsVerticalScrollIndicator={false}
           refreshControl={

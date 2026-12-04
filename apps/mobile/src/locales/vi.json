@@ -1400,6 +1400,11 @@
   "mobile.unable_to_load": "Không thể tải dữ liệu",
   "mobile.load_error_title": "Không thể tải dữ liệu",
   "mobile.load_more": "Tải thêm",
+  "mobile.pagination_showing": "Đang hiển thị {{shown}} / {{total}} kết quả",
+  "mobile.pagination_showing_count": "Đang hiển thị {{shown}} kết quả",
+  "mobile.pagination_all_loaded": "Đã hiển thị toàn bộ kết quả",
+  "mobile.pagination_loading_more": "Đang tải thêm...",
+  "mobile.pagination_load_more_error": "Không thể tải thêm dữ liệu. Vui lòng thử lại.",
   "mobile.pull_to_refresh_hint": "Kéo từ trên xuống để làm mới hoặc thay đổi bộ lọc.",
   "mobile.no_documents_selected": "Chưa có tài liệu xác minh nào được đính kèm.",
   "mobile.status_ready_to_upload": "Sẵn sàng tải lên",
@@ -3069,5 +3074,6 @@
   "mobile.ai_assistant_messages": "Phản hồi từ AI",
   "mobile.ai_conversation_type_label": "Chủ đề tư vấn",
   "mobile.ai_conversation_rating_label": "Đánh giá",
-  "mobile.ai_summary_day1_cutoff_note": "Lưu ý: Báo cáo chăm sóc định kỳ tổng hợp các ngày đã chốt trước 00:00. Các chỉ số và nhiệm vụ bạn vừa ghi nhận hôm nay sẽ tự động xuất hiện trong bản tóm tắt AI của kỳ tiếp theo."
+  "mobile.ai_summary_day1_cutoff_note": "Lưu ý: Báo cáo chăm sóc định kỳ tổng hợp các ngày đã chốt trước 00:00. Các chỉ số và nhiệm vụ bạn vừa ghi nhận hôm nay sẽ tự động xuất hiện trong bản tóm tắt AI của kỳ tiếp theo.",
+  "mobile.sessions_load_failed": "Không thể tải danh sách phiên đăng nhập."
 }

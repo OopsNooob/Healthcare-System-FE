@@ -68,7 +68,7 @@
       "userManagement": "Quản lý Người dùng",
       "docVerification": "Xác thực Tài liệu",
       "aiKnowledgeBase": "Cơ sở dữ liệu AI",
-      "premium": "Premium & Thanh toán",
+      "premium": "Gói dịch vụ",
       "appointments": "Lịch hẹn",
       "violationReports": "Báo cáo vi phạm",
       "careProgram": "Chương trình Chăm sóc",
@@ -698,15 +698,16 @@
       "yearsCount": "{{count}} năm"
     },
     "premiumManagement": {
-      "title": "Premium & Thanh toán",
-      "subtitle": "Quản lý dòng tiền vào/ra, hoàn tiền thủ công và cấu hình gói dịch vụ",
+      "title": "Quản lý Gói dịch vụ",
+      "subtitle": "Cấu hình phiên bản, hạn mức và phát hành các gói dịch vụ cho bệnh nhân",
       "stats": {
         "totalRevenue": "Tổng doanh thu",
         "successfulTransactions": "Giao dịch thành công",
         "activeUsers": "Người dùng Premium",
         "draftPlans": "Phiên bản nháp chờ duyệt",
         "inspectedOrders": "Đơn hàng đã tra cứu",
-        "publishedPlans": "Gói dịch vụ đang mở bán"
+        "publishedPlans": "Gói dịch vụ đang mở bán",
+        "retiredPlans": "Phiên bản ngừng lưu hành"
       },
       "tabs": {
         "transactions": "Giao dịch VNPAY",
@@ -925,7 +926,8 @@
         "versionRetired": "Đã ngừng lưu hành phiên bản {{code}} {{version}}",
         "invalidCode": "Mã gói phải bắt đầu bằng chữ in hoa dài 2–32 ký tự gồm A–Z, 0–9 và gạch dưới.",
         "invalidNumbers": "Vui lòng nhập giá và thời hạn là số hợp lệ.",
-        "invalidFamilyLimit": "Số thành viên gia đình liên kết phải là số nguyên từ 0 đến 10."
+        "invalidFamilyLimit": "Số thành viên gia đình liên kết phải là số nguyên từ 0 đến 10.",
+        "plansRefreshed": "Đã làm mới danh sách gói dịch vụ."
       },
       "catalog": {
         "title": "Danh mục Gói & Phiên bản",
@@ -2081,6 +2083,7 @@
         "activeRules": "Quy tắc đã tải",
         "careAlerts": "Cảnh báo chăm sóc",
         "draftPrograms": "Chương trình nháp",
+        "educationMaterials": "Tài liệu giáo dục",
         "publishedPrograms": "Chương trình đã phát hành"
       }
     },
@@ -2325,6 +2328,13 @@
       "langCode": "vi",
       "previous": "Trước",
       "next": "Sau",
+      "pagination": {
+        "showingRange": "Hiển thị {{from}}–{{to}} trong {{total}} kết quả",
+        "showingOf": "Hiển thị {{shown}} trong {{total}} kết quả",
+        "showingCursor": "Trang {{page}} • Hiển thị {{count}} kết quả",
+        "pageOf": "Trang {{page}} / {{totalPages}}",
+        "empty": "Hiển thị 0 kết quả"
+      },
       "select": "Chọn..."
     },
     "auditLogs": {
@@ -2333,7 +2343,7 @@
       "allDomains": "Tất cả Phân hệ",
       "allRoles": "Tất cả Vai trò",
       "title": "Nhật ký Kiểm toán & Liên kết Gia đình",
-      "subtitle": "Tra cứu lịch sử thao tác quản trị và trạng thái vận hành hệ thống",
+      "subtitle": "Theo dõi hoạt động vận hành hệ thống và quản lý liên kết gia đình.",
       "searchPlaceholder": "Tìm theo mã nhật ký, hành động, người thực hiện...",
       "privacyTitle": "Bảo mật dữ liệu y tế:",
       "privacyDesc": "Nhật ký hệ thống chỉ lưu trữ lịch sử chuyển đổi trạng thái, lý do thao tác và thông tin vận hành. Nội dung tin nhắn khám, triệu chứng chi tiết và ghi chú lâm sàng của Bác sĩ được bảo mật tuyệt đối.",
