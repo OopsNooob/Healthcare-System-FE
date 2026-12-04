@@ -331,15 +331,29 @@ export const generateHealthReport = async (
           const rich = options as HealthReportExportOptions & {
             patientCode?: string;
             periodText?: string;
+            metricScopeLabel?: string;
             aiSummaryText?: string;
+            metricSummaries?: Array<{
+              metricLabel: string;
+              count: number;
+              average: string;
+              minMax: string;
+              latest: string;
+              unit: string;
+            }>;
             readings?: Array<{
               time: string;
+              metricLabel?: string;
+              valueDisplay?: string;
+              unit?: string;
               systolic?: number | null;
               diastolic?: number | null;
               glucose?: number | null;
               heartRate?: number | null;
               assessment: string;
               isWarning?: boolean;
+              isCritical?: boolean;
+              sourceLabel?: string;
             }>;
             alerts?: Array<{
               time: string;
@@ -351,8 +365,13 @@ export const generateHealthReport = async (
           const displayPatient = escapeHtmlText(
             rich.patientName || i18n.t('mobile.patient_label', 'Bệnh nhân')
           );
-          const displayPeriod = escapeHtmlText(rich.periodText || rich.timeRange.toUpperCase());
+          const displayPeriod = escapeHtmlText(
+            rich.metricScopeLabel
+              ? `${rich.periodText || rich.timeRange.toUpperCase()} · ${rich.metricScopeLabel}`
+              : rich.periodText || rich.timeRange.toUpperCase()
+          );
           const displayCode = escapeHtmlText(rich.patientCode || '—');
+          const summaryRows = rich.metricSummaries ?? [];
           const readingRows = rich.readings ?? [];
           const alertRows = rich.alerts ?? [];
           const aiText = escapeHtmlText(
@@ -360,16 +379,48 @@ export const generateHealthReport = async (
               i18n.t('mobile.excel_no_ai_summary', 'Chưa có tóm tắt AI cho khoảng thời gian này.')
           );
 
+          const summaryTableHtml =
+            summaryRows.length > 0
+              ? `
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_metric_type', 'Loại chỉ số'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_count', 'Số lần đo'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_average', 'Trung bình'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_min_max', 'Thấp – Cao'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_latest', 'Gần nhất'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_unit', 'Đơn vị'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${summaryRows
+                .map(
+                  (s) => `<tr>
+                    <td><strong>${escapeHtmlText(s.metricLabel)}</strong></td>
+                    <td>${escapeHtmlText(String(s.count))}</td>
+                    <td>${escapeHtmlText(s.average)}</td>
+                    <td>${escapeHtmlText(s.minMax)}</td>
+                    <td>${escapeHtmlText(s.latest)}</td>
+                    <td>${escapeHtmlText(s.unit || '—')}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>`
+              : '';
+
           const vitalsSection = rich.includeCharts
             ? `
           <div class="section-title">${i18n.t('mobile.pdf_section_1_vitals', '1. Tổng hợp Chỉ số Sinh hiệu Lâm sàng')}</div>
+          ${summaryTableHtml}
           <table class="data-table">
             <thead>
               <tr>
                 <th>${i18n.t('mobile.pdf_col_date_time', 'Ngày đo')}</th>
-                <th>${i18n.t('mobile.pdf_col_bp', 'Huyết áp (mmHg)')}</th>
-                <th>${i18n.t('mobile.excel_col_glucose', 'Đường huyết (mg/dL)')}</th>
-                <th>${i18n.t('mobile.excel_col_hr', 'Nhịp tim (BPM)')}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_metric_type', 'Loại chỉ số'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_value', 'Giá trị'))}</th>
+                <th>${escapeHtmlText(i18n.t('mobile.excel_col_unit', 'Đơn vị'))}</th>
                 <th>${i18n.t('mobile.pdf_col_assessment', 'Đánh giá')}</th>
               </tr>
             </thead>
@@ -381,18 +432,21 @@ export const generateHealthReport = async (
                     )}</td></tr>`
                   : readingRows
                       .map((row) => {
-                        const bp =
+                        const fallbackValue =
                           row.systolic != null && row.diastolic != null
-                            ? `${row.systolic} / ${row.diastolic}`
-                            : '—';
-                        const glucose = row.glucose != null ? String(row.glucose) : '—';
-                        const hr = row.heartRate != null ? String(row.heartRate) : '—';
-                        const cls = row.isWarning ? 'status-elevated' : 'status-normal';
+                            ? `${row.systolic}/${row.diastolic}`
+                            : row.glucose != null
+                              ? String(row.glucose)
+                              : row.heartRate != null
+                                ? String(row.heartRate)
+                                : '—';
+                        const valText = row.valueDisplay || fallbackValue;
+                        const cls = row.isWarning || row.isCritical ? 'status-elevated' : 'status-normal';
                         return `<tr>
                           <td>${escapeHtmlText(row.time)}</td>
-                          <td>${escapeHtmlText(bp)}</td>
-                          <td>${escapeHtmlText(glucose)}</td>
-                          <td>${escapeHtmlText(hr)}</td>
+                          <td>${escapeHtmlText(row.metricLabel || '—')}</td>
+                          <td>${escapeHtmlText(valText)}</td>
+                          <td>${escapeHtmlText(row.unit || '—')}</td>
                           <td><span class="${cls}">${escapeHtmlText(row.assessment)}</span></td>
                         </tr>`;
                       })

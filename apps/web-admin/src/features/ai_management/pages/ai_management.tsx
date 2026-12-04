@@ -80,6 +80,7 @@ import { showToast } from "@repo/ui/components/ui/toasts";
 import { Spinner } from "@repo/ui/components/ui/spinner";
 import { useTranslation } from "react-i18next";
 import { DocumentPreviewModal } from "../components/document-preview-modal";
+import { TablePagination } from "@/components/TablePagination";
 
 type TabSwitch = "doc" | "candidates" | "words" | "feedbacks";
 const PAGE_LIMIT = 15;
@@ -166,6 +167,7 @@ export function AIManagement() {
   const [candidateStatusFilter, setCandidateStatusFilter] = useState<
     "all" | CandidateStatus
   >("all");
+  const [candidatePage, setCandidatePage] = useState(1);
   const [isProposeModalOpen, setIsProposeModalOpen] = useState(false);
   const [proposePmid, setProposePmid] = useState("");
   const [proposeTitle, setProposeTitle] = useState("");
@@ -185,6 +187,7 @@ export function AIManagement() {
   const [feedbackPage, setFeedbackPage] = useState(1);
   const [feedbackConvFilter, setFeedbackConvFilter] = useState("");
   const [verifyingFeedbackId, setVerifyingFeedbackId] = useState<string | null>(null);
+  const [markingHelpfulFeedbackId, setMarkingHelpfulFeedbackId] = useState<string | null>(null);
 
   const inputFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -254,6 +257,11 @@ export function AIManagement() {
     isLoading: isCheckingContent,
   } = useCheckBlacklistContent();
 
+  const trimmedFeedbackFilter = feedbackConvFilter.trim();
+  const validFeedbackConvId = /^[0-9a-fA-F]{24}$/.test(trimmedFeedbackFilter)
+    ? trimmedFeedbackFilter
+    : "";
+
   const {
     data: feedbackData,
     isLoading: isFeedbacksLoading,
@@ -263,10 +271,23 @@ export function AIManagement() {
   } = useAiFeedbackList({
     page: feedbackPage,
     limit: PAGE_LIMIT,
-    aiConversationId: feedbackConvFilter,
+    aiConversationId: validFeedbackConvId,
     locale,
     enabled: tab === "feedbacks",
   });
+
+  const displayedFeedbacks = useMemo(() => {
+    const items = feedbackData?.items ?? [];
+    if (!trimmedFeedbackFilter || validFeedbackConvId) return items;
+    const q = trimmedFeedbackFilter.toLowerCase();
+    return items.filter(
+      (fb) =>
+        fb.aiConversationId.toLowerCase().includes(q) ||
+        fb.patientName.toLowerCase().includes(q) ||
+        (fb.patientEmail ? fb.patientEmail.toLowerCase().includes(q) : false) ||
+        fb.content.toLowerCase().includes(q),
+    );
+  }, [feedbackData?.items, trimmedFeedbackFilter, validFeedbackConvId]);
 
   const isProcessing =
     isDeleting ||
@@ -337,6 +358,16 @@ export function AIManagement() {
       );
     });
   }, [candidateList, searchCandidate, candidateStatusFilter]);
+
+  const candidateTotalPages = Math.max(
+    1,
+    Math.ceil(filteredCandidates.length / PAGE_LIMIT),
+  );
+  const safeCandidatePage = Math.min(candidatePage, candidateTotalPages);
+  const paginatedCandidates = useMemo(() => {
+    const start = (safeCandidatePage - 1) * PAGE_LIMIT;
+    return filteredCandidates.slice(start, start + PAGE_LIMIT);
+  }, [filteredCandidates, safeCandidatePage]);
 
   const filteredWords = useMemo(() => {
     const q = searchWord.trim().toLowerCase();
@@ -615,6 +646,7 @@ export function AIManagement() {
       showToast.success(
         t("aiManagement.toasts.candidateProposed", "Đã đề xuất ứng viên PubMed mới"),
       );
+      setCandidatePage(1);
       setIsProposeModalOpen(false);
       setProposePmid("");
       setProposeTitle("");
@@ -877,17 +909,20 @@ export function AIManagement() {
   };
 
   const handleMarkHelpfulFeedback = async (id: string) => {
-    if (verifyingFeedbackId) return;
-    setVerifyingFeedbackId(id);
+    if (markingHelpfulFeedbackId) return;
+    setMarkingHelpfulFeedbackId(id);
     try {
       await markAiFeedbackHelpful(id);
-      void refreshFeedbacks();
+      await refreshFeedbacks();
+      showToast.success(
+        t("aiManagement.feedbacks.helpfulUpdated", "Đã cập nhật đánh dấu hữu ích."),
+      );
     } catch (error) {
       showToast.error(
         error instanceof Error ? error.message : t("common.failed", "Thao tác thất bại"),
       );
     } finally {
-      setVerifyingFeedbackId(null);
+      setMarkingHelpfulFeedbackId(null);
     }
   };
 
@@ -1203,14 +1238,14 @@ export function AIManagement() {
                       const actions = getActionItems(doc);
                       return (
                         <TableRow key={doc.id}>
-                          <TableCell className="px-3 py-3">
+                          <TableCell className="px-3 py-3 max-w-md whitespace-normal break-words">
                             <div className="flex items-center gap-3">
-                              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
+                              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">
                                 <FileText className="h-4 w-4" />
                               </span>
-                              <div>
+                              <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                  <p className="text-sm font-semibold leading-snug text-slate-800 dark:text-slate-200">
                                     {doc.title}
                                   </p>
                                   <Badge
@@ -1360,7 +1395,7 @@ export function AIManagement() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
               <div className="flex flex-col gap-3 border-b border-slate-200 dark:border-slate-800 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
                   <div className="relative">
@@ -1368,7 +1403,10 @@ export function AIManagement() {
                     <input
                       type="text"
                       value={searchCandidate}
-                      onChange={(e) => setSearchCandidate(e.target.value)}
+                      onChange={(e) => {
+                        setSearchCandidate(e.target.value);
+                        setCandidatePage(1);
+                      }}
                       placeholder={t(
                         "aiManagement.candidates.searchPlaceholder",
                         "Tìm theo PMID hoặc tiêu đề...",
@@ -1378,11 +1416,12 @@ export function AIManagement() {
                   </div>
                   <select
                     value={candidateStatusFilter}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setCandidateStatusFilter(
                         e.target.value as "all" | CandidateStatus,
-                      )
-                    }
+                      );
+                      setCandidatePage(1);
+                    }}
                     className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 outline-none"
                   >
                     <option value="all">
@@ -1460,18 +1499,18 @@ export function AIManagement() {
                         </TableCell>
                       </TableRow>
                     ))
-                  ) : filteredCandidates.length > 0 ? (
-                    filteredCandidates.map((cand) => (
+                  ) : paginatedCandidates.length > 0 ? (
+                    paginatedCandidates.map((cand) => (
                       <TableRow key={cand.id}>
                         <TableCell className="px-3 py-3 font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
                           {cand.pmid}
                         </TableCell>
-                        <TableCell className="px-3 py-3 max-w-md">
-                          <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                        <TableCell className="px-3 py-3 max-w-md whitespace-normal break-words">
+                          <p className="text-sm font-medium leading-snug text-slate-800 dark:text-slate-100">
                             {cand.title}
                           </p>
                           {cand.reviewReason && (
-                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            <p className="mt-1 text-xs leading-snug text-slate-500 dark:text-slate-400">
                               {cand.reviewReason}
                             </p>
                           )}
@@ -1566,6 +1605,16 @@ export function AIManagement() {
                   )}
                 </TableBody>
               </Table>
+
+              <TablePagination
+                page={safeCandidatePage}
+                totalPages={candidateTotalPages}
+                totalItems={filteredCandidates.length}
+                pageSize={PAGE_LIMIT}
+                shownCount={paginatedCandidates.length}
+                disabled={isCandidatesLoading}
+                onPageChange={setCandidatePage}
+              />
             </div>
           </div>
         ) : tab === "words" ? (
@@ -1816,26 +1865,43 @@ export function AIManagement() {
                       <TableCell className="px-4"><Skeleton className="h-7 w-20 ml-auto" /></TableCell>
                     </TableRow>
                   ))
-                ) : (feedbackData?.items ?? []).length > 0 ? (
-                  (feedbackData?.items ?? []).map((fb) => (
+                ) : displayedFeedbacks.length > 0 ? (
+                  displayedFeedbacks.map((fb) => (
                     <TableRow key={fb.id}>
                       <TableCell className="px-4 py-3 text-xs font-medium text-slate-800 dark:text-slate-200">
-                        {fb.patientId}
+                        <div>
+                          <p>{fb.patientName}</p>
+                          {fb.patientEmail ? (
+                            <p className="text-[11px] font-normal text-slate-400">
+                              {fb.patientEmail}
+                            </p>
+                          ) : null}
+                        </div>
                       </TableCell>
                       <TableCell className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
                         {fb.aiConversationId}
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300 max-w-md">
+                      <TableCell className="px-4 py-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300 max-w-md whitespace-normal break-words">
                         {fb.content}
                       </TableCell>
                       <TableCell className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                         <button
                           type="button"
-                          disabled={verifyingFeedbackId === fb.id}
+                          disabled={markingHelpfulFeedbackId === fb.id}
                           onClick={() => void handleMarkHelpfulFeedback(fb.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 transition cursor-pointer ${
+                            fb.isHelpful
+                              ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
+                              : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          }`}
                         >
-                          <ThumbsUp className="h-3 w-3 text-blue-500" />
+                          <ThumbsUp
+                            className={`h-3 w-3 ${
+                              fb.isHelpful
+                                ? "fill-current text-blue-600 dark:text-blue-400"
+                                : "text-blue-500"
+                            }`}
+                          />
                           {fb.helpfulCount}
                         </button>
                       </TableCell>
@@ -1854,7 +1920,7 @@ export function AIManagement() {
                         </Badge>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-right">
-                        {!fb.verified && (
+                        {!fb.verified ? (
                           <Button
                             type="button"
                             size="sm"
@@ -1866,6 +1932,11 @@ export function AIManagement() {
                             <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-emerald-500" />
                             {t("aiManagement.feedbacks.verifyBtn", "Xác minh")}
                           </Button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {t("aiManagement.feedbacks.verified", "Đã xác minh")}
+                          </span>
                         )}
                       </TableCell>
                     </TableRow>

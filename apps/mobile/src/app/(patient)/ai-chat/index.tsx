@@ -579,22 +579,45 @@ export default function AiChatHistoryScreen() {
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950')}>
       {/* Header */}
-      <View style={tw('flex-row items-center px-4 py-3.5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800')}>
-        <TouchableOpacity
-          style={tw('p-2 -ml-1 mr-2')}
-          onPress={() => router.back('/(patient)/chat-hub')}
-          accessibilityLabel={t('mobile.back', 'Back')}
-        >
-          <ArrowLeft color={twInstance.color('text-slate-900 dark:text-slate-100')} size={24} />
-        </TouchableOpacity>
-        <View style={tw('w-10 h-10 bg-indigo-100 dark:bg-indigo-900/40 rounded-full items-center justify-center mr-3')}>
-          <Sparkles color={isDark ? '#818cf8' : '#6366f1'} size={20} />
-        </View>
-        <View style={tw('flex-1 mr-2')}>
-          <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')} numberOfLines={1}>
+      <View style={tw('px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800')}>
+        <View style={tw('flex-row items-center')}>
+          <TouchableOpacity
+            style={tw('p-2 -ml-1 mr-2')}
+            onPress={() => router.back('/(patient)/chat-hub')}
+            accessibilityLabel={t('mobile.back', 'Back')}
+          >
+            <ArrowLeft color={twInstance.color('text-slate-900 dark:text-slate-100')} size={24} />
+          </TouchableOpacity>
+          <View style={tw('w-9 h-9 bg-indigo-100 dark:bg-indigo-900/40 rounded-full items-center justify-center mr-2.5')}>
+            <Sparkles color={isDark ? '#818cf8' : '#6366f1'} size={18} />
+          </View>
+          <Text style={tw('flex-1 mr-2 text-lg font-bold text-slate-900 dark:text-white')} numberOfLines={1}>
             {t('mobile.ai_consultations', 'AI Consultations')}
           </Text>
-          <Text style={tw('text-slate-500 dark:text-slate-400 text-xs')} numberOfLines={1}>
+          <View style={tw('flex-row items-center gap-2')}>
+            <TouchableOpacity
+              onPress={handleOpenMyFeedbacks}
+              disabled={loadingMyFeedbacks}
+              style={tw('p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700')}
+              accessibilityLabel={t('mobile.ai_my_feedbacks_btn', 'My Feedback')}
+            >
+              <MessageSquare color={isDark ? '#cbd5e1' : '#334155'} size={17} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleOpenHealthSummary}
+              disabled={loadingHealthSummary}
+              style={tw('flex-row items-center bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 px-3 py-2 rounded-xl')}
+            >
+              <HeartPulse color={isDark ? '#818cf8' : '#4f46e5'} size={16} style={tw('mr-1.5')} />
+              <Text style={tw('text-xs font-bold text-indigo-700 dark:text-indigo-300')}>
+                {t('mobile.ai_health_summary_btn', 'Summary')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+        <View style={tw('mt-1.5 pl-1')}>
+          <Text style={tw('text-slate-500 dark:text-slate-400 text-xs leading-4')} numberOfLines={2}>
             {summary?.totalConversations !== undefined
               ? t('mobile.ai_summary_counts', {
                   count: summary.totalConversations,
@@ -603,27 +626,6 @@ export default function AiChatHistoryScreen() {
                 })
               : t('mobile.your_health_analysis_history', 'Your health analysis history')}
           </Text>
-        </View>
-        <View style={tw('flex-row items-center gap-2')}>
-          <TouchableOpacity
-            onPress={handleOpenMyFeedbacks}
-            disabled={loadingMyFeedbacks}
-            style={tw('p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700')}
-            accessibilityLabel={t('mobile.ai_my_feedbacks_btn', 'My Feedback')}
-          >
-            <MessageSquare color={isDark ? '#cbd5e1' : '#334155'} size={17} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleOpenHealthSummary}
-            disabled={loadingHealthSummary}
-            style={tw('flex-row items-center bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 px-3 py-2 rounded-xl')}
-          >
-            <HeartPulse color={isDark ? '#818cf8' : '#4f46e5'} size={16} style={tw('mr-1.5')} />
-            <Text style={tw('text-xs font-bold text-indigo-700 dark:text-indigo-300')}>
-              {t('mobile.ai_health_summary_btn', 'Summary')}
-            </Text>
-          </TouchableOpacity>
         </View>
       </View>
 

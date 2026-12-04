@@ -69,9 +69,12 @@ export interface DocumentChunkItem {
 export interface AiFeedbackItem {
   id: string;
   patientId: string;
+  patientName: string;
+  patientEmail?: string;
   aiConversationId: string;
   content: string;
   helpfulCount: number;
+  isHelpful: boolean;
   verified: boolean;
   createdAt: string;
 }
@@ -603,12 +606,17 @@ export async function getAllAiFeedbacks(params: {
   const page = params.page ?? 1;
   const limit = params.limit ?? 20;
   const locale = params.locale ?? "vi-VN";
+  const trimmedConvId = params.aiConversationId?.trim();
+  const validConvId =
+    trimmedConvId && /^[0-9a-fA-F]{24}$/.test(trimmedConvId)
+      ? trimmedConvId
+      : undefined;
 
   const raw = await webAdminApi.aiFeedbacksGetAllFeedbacks({
     query: {
       page,
       limit,
-      aiConversationId: params.aiConversationId?.trim() || undefined,
+      aiConversationId: validConvId,
       sortBy: "createdAt",
       sortOrder: -1,
     },
@@ -617,30 +625,62 @@ export async function getAllAiFeedbacks(params: {
   const normalized = normalizePaginatedList<RawRecord>(raw, page, limit);
   return {
     ...normalized,
-    items: normalized.items.map((item, idx) => ({
-      id:
-        typeof item._id === "string"
-          ? item._id
-          : typeof item.id === "string"
-            ? item.id
-            : `fb-${idx}`,
-      patientId:
-        item.patientId && typeof item.patientId === "object"
-          ? String(
-              (item.patientId as RawRecord).fullName ||
-                (item.patientId as RawRecord)._id ||
-                "-",
-            )
-          : String(item.patientId ?? "-"),
-      aiConversationId: String(item.aiConversationId ?? "-"),
-      content: typeof item.content === "string" ? item.content : "",
-      helpfulCount:
-        typeof item.helpfulCount === "number" ? item.helpfulCount : 0,
-      verified: Boolean(
-        item.isVerified ?? item.verified ?? item.verifiedByDoctor,
-      ),
-      createdAt: formatDisplayDate(item.createdAt, locale),
-    })),
+    items: normalized.items.map((item, idx) => {
+      let patientId = "-";
+      let patientName = "-";
+      let patientEmail: string | undefined;
+
+      if (item.patientId && typeof item.patientId === "object") {
+        const obj = item.patientId as RawRecord;
+        patientId =
+          typeof obj._id === "string"
+            ? obj._id
+            : typeof obj.id === "string"
+              ? obj.id
+              : "";
+        patientEmail =
+          typeof obj.email === "string" && obj.email.trim()
+            ? obj.email.trim()
+            : undefined;
+        const fullName =
+          typeof obj.fullName === "string" && obj.fullName.trim()
+            ? obj.fullName.trim()
+            : "";
+        const shortId =
+          patientId && /^[0-9a-f]{24}$/i.test(patientId)
+            ? `#${patientId.slice(-6).toUpperCase()}`
+            : patientId || "-";
+        patientName = fullName || patientEmail || shortId;
+      } else if (item.patientId !== undefined && item.patientId !== null) {
+        const rawStr = String(item.patientId).trim();
+        patientId = rawStr || "-";
+        patientName =
+          rawStr && /^[0-9a-f]{24}$/i.test(rawStr)
+            ? `#${rawStr.slice(-6).toUpperCase()}`
+            : rawStr || "-";
+      }
+
+      return {
+        id:
+          typeof item._id === "string"
+            ? item._id
+            : typeof item.id === "string"
+              ? item.id
+              : `fb-${idx}`,
+        patientId,
+        patientName,
+        patientEmail,
+        aiConversationId: String(item.aiConversationId ?? "-"),
+        content: typeof item.content === "string" ? item.content : "",
+        helpfulCount:
+          typeof item.helpfulCount === "number" ? item.helpfulCount : 0,
+        isHelpful: Boolean(item.isHelpfulByMe ?? item.isHelpful),
+        verified: Boolean(
+          item.isVerified ?? item.verified ?? item.verifiedByDoctor,
+        ),
+        createdAt: formatDisplayDate(item.createdAt, locale),
+      };
+    }),
   };
 }
 

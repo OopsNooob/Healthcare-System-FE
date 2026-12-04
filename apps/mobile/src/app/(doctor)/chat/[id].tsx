@@ -55,6 +55,10 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import {
+  USER_VIOLATION_REPORT_TYPES,
+  type UserViolationReportType,
+} from '@/constants/violationReportTypes';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
 import { downloadMediaFileToDevice, type NativeMediaFile } from '@/services/nativeMedia';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -90,21 +94,6 @@ interface VitalPeekItem {
   valueLabel: string;
   measuredAt: string;
 }
-
-const REPORT_TYPES: Array<{
-  value: FeTypes.ViolationsCreateRequest['report_type'];
-  labelKey: string;
-  defaultLabel: string;
-}> = [
-  { value: 'harassment', labelKey: 'mobile.report_type_harassment', defaultLabel: 'Harassment' },
-  {
-    value: 'inappropriate_content',
-    labelKey: 'mobile.report_type_inappropriate',
-    defaultLabel: 'Inappropriate behavior',
-  },
-  { value: 'spam', labelKey: 'mobile.report_type_spam', defaultLabel: 'Spam' },
-  { value: 'other', labelKey: 'mobile.report_type_other', defaultLabel: 'Other' },
-];
 
 function formatFileSizeLabel(rawSize: unknown): string {
   if (typeof rawSize === 'string' && rawSize.trim()) return rawSize.trim();
@@ -225,7 +214,7 @@ export default function DoctorChatSessionScreen() {
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportType, setReportType] =
-    useState<FeTypes.ViolationsCreateRequest['report_type']>('inappropriate_content');
+    useState<UserViolationReportType>('inappropriate_content');
   const [reportReason, setReportReason] = useState('');
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
@@ -1334,7 +1323,7 @@ export default function DoctorChatSessionScreen() {
               {t('mobile.report_patient_title', 'Report Patient Behavior')}
             </Text>
             <View style={tw('flex-row flex-wrap gap-2 mt-3')}>
-              {REPORT_TYPES.map((item) => {
+              {USER_VIOLATION_REPORT_TYPES.map((item) => {
                 const selected = reportType === item.value;
                 return (
                   <TouchableOpacity

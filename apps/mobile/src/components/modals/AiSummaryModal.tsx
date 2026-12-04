@@ -25,11 +25,8 @@ import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import { isValidHealthMetricRecord } from '@/utils/healthMetricReport';
 import { ReportExportModal } from './ReportExportModal';
-import type {
-  ExcelHealthAlertRow,
-  ExcelHealthReadingRow,
-} from '@/services/excelReportGenerator';
 import {
   mobileApi,
   normalizePaginatedList,
@@ -97,7 +94,6 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
   const apiLanguage: 'vi' | 'en' = i18n.language?.toLowerCase().startsWith('en')
     ? 'en'
     : 'vi';
-  const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [reportType, setReportType] = useState<'weekly' | 'thirty_day'>('weekly');
   const [loading, setLoading] = useState(false);
@@ -108,8 +104,8 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
   const [isUpdatingReportAndAi, setIsUpdatingReportAndAi] = useState(false);
   const [isPreparingExcel, setIsPreparingExcel] = useState(false);
   const [excelModalVisible, setExcelModalVisible] = useState(false);
-  const [excelReadings, setExcelReadings] = useState<ExcelHealthReadingRow[]>([]);
-  const [excelAlerts, setExcelAlerts] = useState<ExcelHealthAlertRow[]>([]);
+  const [excelRawMetrics, setExcelRawMetrics] = useState<Array<Record<string, unknown>>>([]);
+  const [excelCareAlerts, setExcelCareAlerts] = useState<Array<Record<string, unknown>>>([]);
 
   const cancelledRef = useRef(false);
 
@@ -241,10 +237,19 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
     if (isPreparingExcel) return;
     setIsPreparingExcel(true);
     try {
+      const now = new Date();
+      const startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
+      const endDate = now.toISOString();
+
       const [metricsResult, alertsResult] = await Promise.allSettled([
         mobileApi.healthMetricsFindAll({
           query: {
+            page: 1,
             limit: 100,
+            startDate,
+            endDate,
+            sortBy: 'recordedAt',
+            sortOrder: -1,
             ...(resolvedPatientId ? { patientId: resolvedPatientId } : {}),
           },
         }),
@@ -253,43 +258,38 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
         }),
       ]);
 
-      const rawMetrics =
-        metricsResult.status === 'fulfilled'
-          ? normalizePaginatedList<Record<string, unknown>>(metricsResult.value, 1, 100).items
-          : [];
-      const mappedReadings: ExcelHealthReadingRow[] = rawMetrics.slice(0, 50).map((m) => {
-        const mType = String(m.metricType ?? m.type ?? '');
-        const vals = (m.values || m.value || {}) as Record<string, unknown>;
-        const recorded = String(m.recordedAt ?? m.createdAt ?? '');
-        const d = new Date(recorded);
-        const time = Number.isNaN(d.getTime())
-          ? recorded
-          : d.toLocaleString(dateLocale, {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            });
-        const isAlert = Boolean(
-          m.isAlertTriggered || m.severity === 'critical' || m.severity === 'warning'
+      const collectedMetrics: Array<Record<string, unknown>> = [];
+      if (metricsResult.status === 'fulfilled') {
+        let pageData = normalizePaginatedList<Record<string, unknown>>(
+          metricsResult.value,
+          1,
+          100
         );
-        return {
-          time,
-          systolic: mType === 'blood_pressure' ? Number(vals.systolic ?? 0) || null : null,
-          diastolic: mType === 'blood_pressure' ? Number(vals.diastolic ?? 0) || null : null,
-          glucose:
-            mType === 'blood_glucose' || mType === 'blood_sugar'
-              ? Number(vals.glucose ?? vals.value ?? 0) || null
-              : null,
-          heartRate:
-            mType === 'heart_rate' ? Number(vals.bpm ?? vals.heartRate ?? vals.value ?? 0) || null : null,
-          assessment: isAlert
-            ? t('mobile.eval_elevated', 'Cần chú ý')
-            : t('mobile.eval_normal', 'Bình thường'),
-          isWarning: isAlert,
-        };
-      });
+        collectedMetrics.push(...pageData.items);
+        let nextPage = 2;
+        while (pageData.hasNextPage && nextPage <= 3) {
+          const nextRes = await mobileApi
+            .healthMetricsFindAll({
+              query: {
+                page: nextPage,
+                limit: 100,
+                startDate,
+                endDate,
+                sortBy: 'recordedAt',
+                sortOrder: -1,
+                ...(resolvedPatientId ? { patientId: resolvedPatientId } : {}),
+              },
+            })
+            .catch(() => null);
+          if (!nextRes) break;
+          pageData = normalizePaginatedList<Record<string, unknown>>(nextRes, nextPage, 100);
+          if (pageData.items.length === 0) break;
+          collectedMetrics.push(...pageData.items);
+          nextPage += 1;
+        }
+      }
+
+      const validMetrics = collectedMetrics.filter(isValidHealthMetricRecord);
 
       const rawAlertsPayload =
         alertsResult.status === 'fulfilled' ? alertsResult.value : null;
@@ -304,35 +304,8 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
           )
         : alertItems;
 
-      const mappedAlerts: ExcelHealthAlertRow[] = patientFilteredAlerts.slice(0, 20).map((a) => {
-        const ts = String(a.triggeredAt ?? a.detectedAt ?? a.recordedAt ?? a.createdAt ?? '');
-        const d = new Date(ts);
-        const time = Number.isNaN(d.getTime())
-          ? ts || '—'
-          : d.toLocaleString(dateLocale, {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            });
-        const sev = String(a.severity || a.alertLevel || 'warning');
-        const isHigh = sev === 'critical' || sev === 'urgent' || sev === 'high';
-        return {
-          time,
-          severity: isHigh
-            ? t('mobile.severity_urgent', 'Khẩn cấp')
-            : t('mobile.severity_attention', 'Cần chú ý'),
-          isHigh,
-          description: String(
-            a.title || a.alertMessage || a.metricType || t('mobile.alert_detected', 'Chỉ số vượt ngưỡng')
-          ),
-          action: String(a.status || t('mobile.alert_recorded', 'Đã ghi nhận')),
-        };
-      });
-
-      setExcelReadings(mappedReadings);
-      setExcelAlerts(mappedAlerts);
+      setExcelRawMetrics(validMetrics);
+      setExcelCareAlerts(patientFilteredAlerts);
       setExcelModalVisible(true);
     } catch (err) {
       Toast.show({
@@ -776,8 +749,8 @@ export const AiSummaryModal: React.FC<AiSummaryModalProps> = ({
       patientName={patientName}
       patientCode={resolvedPatientId ? resolvedPatientId.slice(-8).toUpperCase() : undefined}
       aiSummaryText={parsedContent?.overview}
-      readings={excelReadings}
-      alerts={excelAlerts}
+      rawMetrics={excelRawMetrics}
+      realCareAlerts={excelCareAlerts}
     />
     </>
   );

@@ -26,11 +26,20 @@ import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import { formatHealthMetricUnit } from '@/utils/healthMetricUnit';
+import {
+  REPORT_METRIC_CONFIGS,
+  REPORT_METRIC_CONFIG_MAP,
+  buildMetricSummaries,
+  evaluateMetricForReport,
+  filterMetricsByDays,
+  formatNormalizedMetricValue,
+  isValidHealthMetricRecord,
+  normalizeRawHealthMetrics,
+  type MetricReportSummary,
+  type ReportMetricType,
+} from '@/utils/healthMetricReport';
 import { ReportExportModal } from '@/components/modals';
-import type {
-  ExcelHealthReadingRow,
-  ExcelHealthAlertRow,
-} from '@/services/excelReportGenerator';
 import { mobileApi, normalizePaginatedList, type FeTypes } from '@repo/shared-hooks';
 
 interface ParsedSummaryContent {
@@ -129,6 +138,8 @@ export default function ReportsScreen() {
     : 'vi';
 
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('7d');
+  const [selectedMetricType, setSelectedMetricType] =
+    useState<ReportMetricType>('blood_pressure');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isRefreshingAi, setIsRefreshingAi] = useState(false);
@@ -137,9 +148,7 @@ export default function ReportsScreen() {
 
   const [patientName, setPatientName] = useState<string>('');
   const [patientCode, setPatientCode] = useState<string>('');
-  const [rawMetrics, setRawMetrics] = useState<Array<Record<string, unknown>>>([]);
-  const [rawAlerts, setRawAlerts] = useState<Array<Record<string, unknown>>>([]);
-  const [bpStats, setBpStats] = useState<Record<string, unknown> | null>(null);
+  const [validRawMetrics90d, setValidRawMetrics90d] = useState<Array<Record<string, unknown>>>([]);
   const [activeReport, setActiveReport] = useState<Record<string, unknown> | null>(null);
   const [liveTaskRate, setLiveTaskRate] = useState<{
     expected: number;
@@ -162,30 +171,25 @@ export default function ReportsScreen() {
 
       try {
         const now = new Date();
-        const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
-        const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+        // Always collect the last 90 days of valid metrics so switching 7d/30d/90d
+        // and exporting inside ReportExportModal stay consistent without missing data.
+        const startDate90d = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
         const endDate = now.toISOString();
 
-        const [meResult, metricsResult, statsResult, alertsResult, enrollmentsResult] =
-          await Promise.allSettled([
-            mobileApi.usersGetMe(),
-            mobileApi.healthMetricsFindAll({
-              query: {
-                page: 1,
-                limit: 100,
-                startDate,
-                endDate,
-                sortBy: 'recordedAt',
-                sortOrder: -1,
-              },
-            }),
-            mobileApi.healthMetricsGetStatistics({
-              params: { type: 'blood_pressure' },
-              query: { metricType: 'blood_pressure', startDate, endDate },
-            }),
-            mobileApi.healthMetricsGetAlerts({ query: { page: 1, limit: 30 } }),
-            mobileApi.careEnrollmentList({ query: { page: 1, limit: 20 } }),
-          ]);
+        const [meResult, metricsResult, enrollmentsResult] = await Promise.allSettled([
+          mobileApi.usersGetMe(),
+          mobileApi.healthMetricsFindAll({
+            query: {
+              page: 1,
+              limit: 100,
+              startDate: startDate90d,
+              endDate,
+              sortBy: 'recordedAt',
+              sortOrder: -1,
+            },
+          }),
+          mobileApi.careEnrollmentList({ query: { page: 1, limit: 20 } }),
+        ]);
 
         if (seq !== reqSeqRef.current) return;
 
@@ -209,7 +213,7 @@ export default function ReportsScreen() {
                 query: {
                   page: nextPage,
                   limit: 100,
-                  startDate,
+                  startDate: startDate90d,
                   endDate,
                   sortBy: 'recordedAt',
                   sortOrder: -1,
@@ -224,7 +228,8 @@ export default function ReportsScreen() {
             nextPage += 1;
           }
           const seenMetricKeys = new Set<string>();
-          const dedupedMetrics = collected.filter((m, idx) => {
+          const dedupedValidMetrics = collected.filter((m, idx) => {
+            if (!isValidHealthMetricRecord(m)) return false;
             const key =
               getObjectId(m) ||
               `${String(m.metricType ?? m.type ?? '')}:${String(m.recordedAt ?? m.createdAt ?? idx)}`;
@@ -232,23 +237,7 @@ export default function ReportsScreen() {
             seenMetricKeys.add(key);
             return true;
           });
-          setRawMetrics(dedupedMetrics);
-        }
-
-        if (statsResult.status === 'fulfilled' && statsResult.value) {
-          const rawStats = statsResult.value as unknown as Record<string, unknown>;
-          const unwrappedStats =
-            rawStats.data && typeof rawStats.data === 'object'
-              ? (rawStats.data as Record<string, unknown>)
-              : rawStats;
-          setBpStats(unwrappedStats);
-        } else {
-          setBpStats(null);
-        }
-
-        if (alertsResult.status === 'fulfilled') {
-          const list = normalizePaginatedList<Record<string, unknown>>(alertsResult.value, 1, 30).items;
-          setRawAlerts(list);
+          setValidRawMetrics90d(dedupedValidMetrics);
         }
 
         if (
@@ -374,111 +363,87 @@ export default function ReportsScreen() {
     }
   };
 
-  const filteredMetrics = useMemo(() => {
-    const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
-    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-    return rawMetrics.filter((item) => {
-      const ts = new Date(String(item.recordedAt ?? item.createdAt ?? '')).getTime();
-      return !Number.isNaN(ts) ? ts >= cutoff : true;
-    });
-  }, [rawMetrics, timeRange]);
+  const normalizedMetrics90d = useMemo(
+    () => normalizeRawHealthMetrics(validRawMetrics90d),
+    [validRawMetrics90d]
+  );
 
-  const bpPoints = useMemo(() => {
+  const activeDays: 7 | 30 | 90 = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
+
+  const filteredMetrics = useMemo(
+    () => filterMetricsByDays(normalizedMetrics90d, activeDays),
+    [normalizedMetrics90d, activeDays]
+  );
+
+  const metricSummaries = useMemo(
+    () => buildMetricSummaries(filteredMetrics, (k, def) => t(k, def)),
+    [filteredMetrics, t]
+  );
+
+  const summaryByType = useMemo(() => {
+    const map = new Map<ReportMetricType, MetricReportSummary>();
+    for (const item of metricSummaries) {
+      map.set(item.metricType, item);
+    }
+    return map;
+  }, [metricSummaries]);
+
+  useEffect(() => {
+    if (metricSummaries.length === 0) return;
+    const hasCurrent = summaryByType.has(selectedMetricType);
+    if (!hasCurrent) {
+      setSelectedMetricType(metricSummaries[0].metricType);
+    }
+  }, [metricSummaries, summaryByType, selectedMetricType]);
+
+  const orderedMetricConfigs = useMemo(() => {
+    const withData = REPORT_METRIC_CONFIGS.filter((cfg) => summaryByType.has(cfg.type));
+    const withoutData = REPORT_METRIC_CONFIGS.filter((cfg) => !summaryByType.has(cfg.type));
+    return [...withData, ...withoutData];
+  }, [summaryByType]);
+
+  const selectedConfig = REPORT_METRIC_CONFIG_MAP[selectedMetricType];
+  const selectedLabel = t(selectedConfig.labelKey, selectedConfig.fallbackLabel);
+  const selectedSummary = summaryByType.get(selectedMetricType) ?? null;
+  const selectedDisplayUnit =
+    selectedSummary?.unit ||
+    formatHealthMetricUnit(selectedConfig.defaultUnit, t, selectedMetricType);
+
+  const selectedChartPoints = useMemo(() => {
     return filteredMetrics
-      .filter((m) => (m.metricType || m.type) === 'blood_pressure')
+      .filter((m) => m.metricType === selectedMetricType)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .slice(-14)
       .map((m) => {
-        const vals = (m.values || m.value || {}) as Record<string, unknown>;
-        const sys = Number(vals.systolic ?? 0);
-        const dia = Number(vals.diastolic ?? 0);
-        const recorded = String(m.recordedAt ?? m.createdAt ?? '');
-        const dateObj = new Date(recorded);
-        const label = Number.isNaN(dateObj.getTime())
+        const dt = new Date(m.recordedAt);
+        const dateLabel = Number.isNaN(dt.getTime())
           ? '—'
-          : dateObj.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit' });
-        return { sys, dia, label, ts: dateObj.getTime() || 0 };
-      })
-      .filter((p) => p.sys > 0 && p.dia > 0)
-      .sort((a, b) => a.ts - b.ts)
-      .slice(-10);
-  }, [filteredMetrics, dateLocale]);
+          : dt.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit' });
+        const evaluation = evaluateMetricForReport(m, (k, def) => t(k, def));
+        return {
+          metric: m,
+          valueText: formatNormalizedMetricValue(m),
+          dateLabel,
+          evaluation,
+        };
+      });
+  }, [filteredMetrics, selectedMetricType, dateLocale, t]);
 
-  const exportReadings: ExcelHealthReadingRow[] = useMemo(() => {
-    return filteredMetrics.slice(0, 50).map((m) => {
-      const mType = String(m.metricType ?? m.type ?? '');
-      const vals = (m.values || m.value || {}) as Record<string, unknown>;
-      const recorded = String(m.recordedAt ?? m.createdAt ?? '');
-      const d = new Date(recorded);
-      const time = Number.isNaN(d.getTime())
-        ? recorded
-        : d.toLocaleString(dateLocale, {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-      const isAlert = Boolean(m.isAlertTriggered || m.severity === 'critical' || m.severity === 'warning');
-      return {
-        time,
-        systolic: mType === 'blood_pressure' ? Number(vals.systolic ?? 0) || null : null,
-        diastolic: mType === 'blood_pressure' ? Number(vals.diastolic ?? 0) || null : null,
-        glucose:
-          mType === 'blood_glucose' || mType === 'blood_sugar'
-            ? Number(vals.glucose ?? vals.value ?? 0) || null
-            : null,
-        heartRate: mType === 'heart_rate' ? Number(vals.bpm ?? vals.heartRate ?? vals.value ?? 0) || null : null,
-        assessment: isAlert
-          ? t('mobile.eval_elevated', 'Cần chú ý')
-          : t('mobile.eval_normal', 'Bình thường'),
-        isWarning: isAlert,
-      };
-    });
-  }, [filteredMetrics, dateLocale, t]);
+  const singleMetricBounds = useMemo(() => {
+    if (selectedChartPoints.length === 0) return { min: 0, max: 100 };
+    const values = selectedChartPoints.map((p) => p.metric.primaryValue);
+    return {
+      min: Math.min(...values),
+      max: Math.max(...values),
+    };
+  }, [selectedChartPoints]);
 
-  const exportAlerts: ExcelHealthAlertRow[] = useMemo(() => {
-    return rawAlerts.slice(0, 20).map((a) => {
-      const ts = String(a.detectedAt ?? a.recordedAt ?? a.createdAt ?? '');
-      const d = new Date(ts);
-      const time = Number.isNaN(d.getTime())
-        ? ts || '—'
-        : d.toLocaleString(dateLocale, {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-      const sev = String(a.severity || a.alertLevel || 'warning');
-      const isHigh = sev === 'critical' || sev === 'urgent' || sev === 'high';
-      return {
-        time,
-        severity: isHigh
-          ? t('mobile.severity_urgent', 'Khẩn cấp')
-          : t('mobile.severity_attention', 'Cần chú ý'),
-        isHigh,
-        description: String(a.alertMessage || a.title || a.metricType || t('mobile.alert_detected', 'Chỉ số vượt ngưỡng')),
-        action: String(a.status || t('mobile.alert_recorded', 'Đã ghi nhận')),
-      };
-    });
-  }, [rawAlerts, dateLocale, t]);
+  const maxBpValue = useMemo(() => {
+    if (selectedMetricType !== 'blood_pressure') return 160;
+    return Math.max(160, ...selectedChartPoints.map((p) => p.metric.primaryValue));
+  }, [selectedMetricType, selectedChartPoints]);
 
   const parsedSummary = useMemo(() => parseSummary(summaryRes), [summaryRes]);
-  const maxBp = Math.max(160, ...bpPoints.map((p) => p.sys));
-  const avgSys =
-    typeof bpStats?.averageSystolic === 'number'
-      ? Math.round(bpStats.averageSystolic)
-      : typeof bpStats?.average === 'number'
-        ? Math.round(bpStats.average)
-        : bpPoints.length > 0
-          ? Math.round(bpPoints.reduce((acc, p) => acc + p.sys, 0) / bpPoints.length)
-          : null;
-  const avgDia =
-    typeof bpStats?.averageDiastolic === 'number'
-      ? Math.round(bpStats.averageDiastolic)
-      : bpPoints.length > 0
-        ? Math.round(bpPoints.reduce((acc, p) => acc + p.dia, 0) / bpPoints.length)
-        : null;
-
   const activeReportId = getObjectId(activeReport) || null;
   const reportStats = (activeReport?.statistics as Record<string, unknown> | undefined) ?? null;
   const reportTaskStats = (reportStats?.tasks as Record<string, unknown> | undefined) ?? null;
@@ -510,7 +475,7 @@ export default function ReportsScreen() {
         }
       >
         {/* Time Range Selector */}
-        <View style={tw('flex-row bg-slate-200 dark:bg-slate-800 rounded-xl p-1 mb-6')}>
+        <View style={tw('flex-row bg-slate-200 dark:bg-slate-800 rounded-xl p-1 mb-4')}>
           {(['7d', '30d', '90d'] as const).map((range) => (
             <TouchableOpacity
               key={range}
@@ -543,6 +508,63 @@ export default function ReportsScreen() {
           ))}
         </View>
 
+        {/* Horizontal 11-Metric Selector Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={tw('gap-2 pb-5')}
+        >
+          {orderedMetricConfigs.map((cfg) => {
+            const active = selectedMetricType === cfg.type;
+            const summaryItem = summaryByType.get(cfg.type);
+            const label = t(cfg.labelKey, cfg.fallbackLabel);
+            return (
+              <TouchableOpacity
+                key={cfg.type}
+                onPress={() => setSelectedMetricType(cfg.type)}
+                style={tw(
+                  `px-3.5 py-2 rounded-full border flex-row items-center gap-1.5 ${
+                    active
+                      ? 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                  }`
+                )}
+              >
+                <Text
+                  style={tw(
+                    `text-xs font-bold ${
+                      active ? 'text-white dark:text-slate-900' : 'text-slate-700 dark:text-slate-300'
+                    }`
+                  )}
+                >
+                  {label}
+                </Text>
+                {summaryItem ? (
+                  <View
+                    style={tw(
+                      `px-1.5 py-0.5 rounded-full ${
+                        active ? 'bg-emerald-500/20 dark:bg-emerald-100' : 'bg-slate-100 dark:bg-slate-800'
+                      }`
+                    )}
+                  >
+                    <Text
+                      style={tw(
+                        `text-[10px] font-bold ${
+                          active
+                            ? 'text-emerald-300 dark:text-emerald-700'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`
+                      )}
+                    >
+                      {summaryItem.count}
+                    </Text>
+                  </View>
+                ) : null}
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
         {loadError && !loading ? (
           <View
             style={tw(
@@ -564,54 +586,89 @@ export default function ReportsScreen() {
           </View>
         ) : null}
 
-        {/* Real Blood Pressure Trend Card */}
+        {/* Dynamic Multi-Metric Trend Card */}
         <View
           style={tw(
             'bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm mb-6'
           )}
         >
           <View style={tw('flex-row justify-between items-center mb-4')}>
-            <View style={tw('flex-row items-center gap-2')}>
-              <Activity color={twInstance.color('text-emerald-500')} size={20} />
-              <Text style={tw('font-bold text-slate-900 dark:text-white text-lg')}>
-                {t('mobile.blood_pressure_trend', 'Xu hướng huyết áp')}
+            <View style={tw('flex-row items-center gap-2 flex-1 mr-2')}>
+              <Activity color={selectedConfig.accentColor} size={20} />
+              <Text
+                style={tw('font-bold text-slate-900 dark:text-white text-lg flex-1')}
+                numberOfLines={1}
+              >
+                {t('mobile.metric_chart_title', {
+                  metric: selectedLabel,
+                  defaultValue: 'Biểu đồ {{metric}}',
+                })}
               </Text>
             </View>
-            <LineChart color={twInstance.color('text-slate-400')} size={20} />
+            <View style={tw('flex-row items-center gap-2')}>
+              {selectedSummary && selectedSummary.abnormalCount > 0 ? (
+                <View style={tw('bg-amber-100 dark:bg-amber-900/40 px-2.5 py-1 rounded-full')}>
+                  <Text style={tw('text-[11px] font-bold text-amber-800 dark:text-amber-300')}>
+                    {t('mobile.abnormal_readings_badge', {
+                      count: selectedSummary.abnormalCount,
+                      defaultValue: '{{count}} vượt ngưỡng',
+                    })}
+                  </Text>
+                </View>
+              ) : (
+                <LineChart color={twInstance.color('text-slate-400')} size={20} />
+              )}
+            </View>
           </View>
 
           {loading ? (
             <Skeleton className="h-44 w-full rounded-2xl" />
-          ) : bpPoints.length === 0 ? (
+          ) : selectedChartPoints.length === 0 || !selectedSummary ? (
             <View
               style={tw(
                 'h-40 bg-slate-50 dark:bg-slate-950 rounded-xl items-center justify-center border border-slate-100 dark:border-slate-800 px-4'
               )}
             >
               <Text style={tw('text-slate-500 dark:text-slate-400 font-medium text-center text-xs')}>
-                {t(
-                  'mobile.no_bp_trend_data',
-                  'Chưa có bản ghi huyết áp nào trong khoảng thời gian này.'
-                )}
+                {t('mobile.no_metric_trend_data', {
+                  metric: selectedLabel,
+                  defaultValue: 'Chưa có bản ghi {{metric}} nào trong khoảng thời gian này.',
+                })}
               </Text>
             </View>
           ) : (
             <>
-              <View style={tw('flex-row gap-2 mb-4')}>
-                <View style={tw('flex-1 bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
+              <View style={tw('flex-row flex-wrap justify-between gap-y-2 mb-4')}>
+                <View style={tw('w-[48.5%] bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
                   <Text style={tw('text-[10px] text-slate-500 dark:text-slate-400')}>
                     {t('mobile.avg_bp_label', 'Trung bình')}
                   </Text>
                   <Text style={tw('text-sm font-bold text-slate-900 dark:text-white mt-0.5')}>
-                    {avgSys && avgDia ? `${avgSys}/${avgDia} mmHg` : '—'}
+                    {selectedSummary.avgDisplay} {selectedDisplayUnit}
                   </Text>
                 </View>
-                <View style={tw('flex-1 bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
+                <View style={tw('w-[48.5%] bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
                   <Text style={tw('text-[10px] text-slate-500 dark:text-slate-400')}>
                     {t('mobile.readings_count_label', 'Số lần đo')}
                   </Text>
                   <Text style={tw('text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5')}>
-                    {bpPoints.length}
+                    {selectedSummary.count}
+                  </Text>
+                </View>
+                <View style={tw('w-[48.5%] bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
+                  <Text style={tw('text-[10px] text-slate-500 dark:text-slate-400')}>
+                    {t('mobile.min_max_label', 'Thấp – Cao')}
+                  </Text>
+                  <Text style={tw('text-sm font-bold text-slate-900 dark:text-white mt-0.5')}>
+                    {selectedSummary.minMaxDisplay} {selectedDisplayUnit}
+                  </Text>
+                </View>
+                <View style={tw('w-[48.5%] bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl')}>
+                  <Text style={tw('text-[10px] text-slate-500 dark:text-slate-400')}>
+                    {t('mobile.latest_label', 'Gần nhất')}
+                  </Text>
+                  <Text style={tw('text-sm font-bold text-slate-900 dark:text-white mt-0.5')}>
+                    {selectedSummary.latestDisplay} {selectedDisplayUnit}
                   </Text>
                 </View>
               </View>
@@ -619,45 +676,98 @@ export default function ReportsScreen() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View
                   style={tw(
-                    'flex-row items-end gap-3 h-40 px-2 pt-4 pb-1 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800'
+                    'flex-row items-end gap-3 h-40 px-3 pt-4 pb-1.5 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 min-w-full'
                   )}
                 >
-                  {bpPoints.map((pt, idx) => {
-                    const sysHeight = Math.max(16, Math.round((pt.sys / maxBp) * 96));
-                    const diaHeight = Math.max(12, Math.round((pt.dia / maxBp) * 96));
-                    const isElevated = pt.sys >= 140 || pt.dia >= 90;
+                  {selectedChartPoints.map((pt, idx) => {
+                    const barColor =
+                      pt.evaluation.severity === 'critical'
+                        ? '#ef4444'
+                        : pt.evaluation.severity === 'warning'
+                          ? '#f59e0b'
+                          : selectedConfig.accentColor;
+
+                    if (selectedConfig.isDual && pt.metric.secondaryValue !== null) {
+                      const sysHeight = Math.max(
+                        16,
+                        Math.round((pt.metric.primaryValue / maxBpValue) * 92)
+                      );
+                      const diaHeight = Math.max(
+                        12,
+                        Math.round((pt.metric.secondaryValue / maxBpValue) * 92)
+                      );
+                      return (
+                        <View key={pt.metric.id || idx} style={tw('items-center w-14')}>
+                          <Text
+                            numberOfLines={1}
+                            style={tw(
+                              `text-[10px] font-bold mb-1 ${
+                                pt.evaluation.severity === 'critical'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : pt.evaluation.severity === 'warning'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-slate-700 dark:text-slate-300'
+                              }`
+                            )}
+                          >
+                            {pt.valueText}
+                          </Text>
+                          <View style={tw('flex-row items-end gap-1')}>
+                            <View
+                              style={{
+                                width: 10,
+                                height: sysHeight,
+                                borderRadius: 4,
+                                backgroundColor: barColor,
+                              }}
+                            />
+                            <View
+                              style={{
+                                width: 10,
+                                height: diaHeight,
+                                borderRadius: 4,
+                                backgroundColor: selectedConfig.secondaryColor || '#6366f1',
+                              }}
+                            />
+                          </View>
+                          <Text style={tw('text-[9px] text-slate-400 mt-1')}>{pt.dateLabel}</Text>
+                        </View>
+                      );
+                    }
+
+                    const span = singleMetricBounds.max - singleMetricBounds.min;
+                    const singleHeight =
+                      span <= 0
+                        ? 64
+                        : Math.round(
+                            28 + ((pt.metric.primaryValue - singleMetricBounds.min) / span) * 64
+                          );
+
                     return (
-                      <View key={idx} style={tw('items-center w-12')}>
+                      <View key={pt.metric.id || idx} style={tw('items-center w-14')}>
                         <Text
+                          numberOfLines={1}
                           style={tw(
                             `text-[10px] font-bold mb-1 ${
-                              isElevated
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-slate-700 dark:text-slate-300'
+                              pt.evaluation.severity === 'critical'
+                                ? 'text-red-600 dark:text-red-400'
+                                : pt.evaluation.severity === 'warning'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-700 dark:text-slate-300'
                             }`
                           )}
                         >
-                          {pt.sys}/{pt.dia}
+                          {pt.valueText}
                         </Text>
-                        <View style={tw('flex-row items-end gap-1')}>
-                          <View
-                            style={{
-                              width: 10,
-                              height: sysHeight,
-                              borderRadius: 4,
-                              backgroundColor: isElevated ? '#f59e0b' : '#10b981',
-                            }}
-                          />
-                          <View
-                            style={{
-                              width: 10,
-                              height: diaHeight,
-                              borderRadius: 4,
-                              backgroundColor: '#6366f1',
-                            }}
-                          />
-                        </View>
-                        <Text style={tw('text-[9px] text-slate-400 mt-1')}>{pt.label}</Text>
+                        <View
+                          style={{
+                            width: 14,
+                            height: singleHeight,
+                            borderRadius: 5,
+                            backgroundColor: barColor,
+                          }}
+                        />
+                        <Text style={tw('text-[9px] text-slate-400 mt-1')}>{pt.dateLabel}</Text>
                       </View>
                     );
                   })}
@@ -666,6 +776,64 @@ export default function ReportsScreen() {
             </>
           )}
         </View>
+
+        {/* Quick Overview Grid of All Logged Metrics */}
+        {!loading && metricSummaries.length > 1 ? (
+          <View style={tw('mb-6')}>
+            <Text style={tw('text-sm font-bold text-slate-800 dark:text-slate-200 mb-3')}>
+              {t('mobile.other_metrics_overview', 'Tổng quan các chỉ số đã ghi nhận')}
+            </Text>
+            <View style={tw('flex-row flex-wrap justify-between gap-y-3')}>
+              {metricSummaries.map((item) => {
+                const isSelected = item.metricType === selectedMetricType;
+                return (
+                  <TouchableOpacity
+                    key={item.metricType}
+                    onPress={() => setSelectedMetricType(item.metricType)}
+                    style={tw(
+                      `w-[48.5%] p-3.5 rounded-2xl border ${
+                        isSelected
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                      }`
+                    )}
+                  >
+                    <View style={tw('flex-row items-center justify-between mb-1')}>
+                      <Text
+                        numberOfLines={1}
+                        style={tw('text-xs font-bold text-slate-700 dark:text-slate-300 flex-1 mr-1')}
+                      >
+                        {item.label}
+                      </Text>
+                      {item.abnormalCount > 0 ? (
+                        <View style={tw('w-2 h-2 rounded-full bg-amber-500')} />
+                      ) : null}
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={tw('text-base font-bold text-slate-900 dark:text-white')}
+                    >
+                      {item.latestDisplay}{' '}
+                      <Text style={tw('text-xs font-medium text-slate-500 dark:text-slate-400')}>
+                        {item.unit}
+                      </Text>
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-1')}
+                    >
+                      {t('mobile.metric_overview_subline', {
+                        avg: item.avgDisplay,
+                        count: item.count,
+                        defaultValue: 'TB {{avg}} · {{count}} lần',
+                      })}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         {/* Care Report Task Adherence (shows live today progress on Day 1 before midnight cutoff) */}
         {(() => {
@@ -808,7 +976,7 @@ export default function ReportsScreen() {
           {!loading &&
           Number(reportTaskStats?.expected ?? 0) === 0 &&
           Object.keys((reportStats?.metrics as Record<string, unknown> | undefined) ?? {}).length === 0 &&
-          ((liveTaskRate && liveTaskRate.expected > 0) || bpPoints.length > 0) ? (
+          ((liveTaskRate && liveTaskRate.expected > 0) || filteredMetrics.length > 0) ? (
             <View
               style={tw(
                 'bg-white/75 dark:bg-slate-900/60 p-3 rounded-xl border border-indigo-200/70 dark:border-indigo-800/50 mb-4'
@@ -901,7 +1069,7 @@ export default function ReportsScreen() {
               size={18}
             />
             <Text style={tw('text-emerald-700 dark:text-emerald-300 font-bold')}>
-              {t('mobile.export_excel_report', 'Xuất báo cáo sức khỏe')}
+              {t('mobile.export_excel_report', 'Xuất báo cáo Excel')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -911,13 +1079,14 @@ export default function ReportsScreen() {
         visible={exportModalVisible}
         onClose={() => setExportModalVisible(false)}
         defaultTimeRange={timeRange}
+        activeMetricType={selectedMetricType}
+        defaultMetricScope="all"
         allowedFormats={['xlsx']}
         reportId={activeReportId}
         patientName={patientName}
         patientCode={patientCode}
         aiSummaryText={parsedSummary?.overview}
-        readings={exportReadings}
-        alerts={exportAlerts}
+        rawMetrics={validRawMetrics90d}
       />
     </SafeAreaView>
   );

@@ -45,6 +45,7 @@ import {
   useViolationStats,
 } from "../hooks/useReportManagement";
 import {
+  FILTERABLE_REPORT_TYPES,
   REPORT_TYPE_META,
   type ReportStatus,
   type ReportType,
@@ -453,7 +454,7 @@ export function ViolationReport() {
                 <option value="all">
                   {t("violationReport.filters.allTypes", "Tất cả loại vi phạm")}
                 </option>
-                {(Object.keys(REPORT_TYPE_META) as ReportType[]).map((key) => (
+                {FILTERABLE_REPORT_TYPES.map((key) => (
                   <option key={key} value={key}>
                     {t(
                       `violationReport.types.${REPORT_TYPE_META[key].labelKey}`,
@@ -572,7 +573,7 @@ export function ViolationReport() {
                             </Badge>
                           </TableCell>
 
-                          <TableCell className="max-w-xs">
+                          <TableCell className="max-w-xs whitespace-normal break-words">
                             <p className="line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
                               {item.reason}
                             </p>
@@ -826,7 +827,7 @@ export function ViolationReport() {
                           <span>{rev.rating}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="max-w-sm">
+                      <TableCell className="max-w-sm whitespace-normal break-words">
                         <p className="line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
                           {rev.comment}
                         </p>

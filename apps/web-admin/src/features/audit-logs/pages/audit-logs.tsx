@@ -435,7 +435,7 @@ export function AuditLogs() {
                           <TableCell className="text-sm text-slate-700 dark:text-slate-200">
                             {entry.actorOrSubject}
                           </TableCell>
-                          <TableCell className="max-w-xs">
+                          <TableCell className="max-w-xs whitespace-normal break-words">
                             <p className="line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
                               {entry.summary}
                             </p>

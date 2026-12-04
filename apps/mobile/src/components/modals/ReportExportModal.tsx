@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, Modal, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   X,
   FileSpreadsheet,
-  FileText,
   Download,
   CheckCircle,
   Sparkles,
@@ -18,21 +17,23 @@ import Toast from 'react-native-toast-message';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
 import { extractApiErrorMessage } from '@/utils/apiError';
-import { formatHealthMetricUnit } from '@/utils/healthMetricUnit';
+import {
+  REPORT_METRIC_CONFIG_MAP,
+  buildExcelExportPayload,
+  type ReportMetricType,
+} from '@/utils/healthMetricReport';
 import {
   generateHealthReport,
   saveReportToDevice,
   shareReportFile,
-  downloadMediaFileToDevice,
-  shareMediaFile,
   type GeneratedReport,
 } from '@/services/nativeMedia';
 import type {
   DynamicHealthReportExportOptions,
+  ExcelHealthMetricSummaryRow,
   ExcelHealthReadingRow,
   ExcelHealthAlertRow,
 } from '@/services/excelReportGenerator';
-import { mobileApi, generateIdempotencyKey } from '@repo/shared-hooks';
 
 interface ReportExportModalProps {
   visible: boolean;
@@ -45,10 +46,14 @@ interface ReportExportModalProps {
     includeAlerts: boolean;
   }) => void;
   defaultTimeRange?: '7d' | '30d' | '90d';
+  activeMetricType?: ReportMetricType;
+  defaultMetricScope?: 'all' | ReportMetricType;
   reportId?: string | null;
   patientName?: string;
   patientCode?: string;
   aiSummaryText?: string;
+  rawMetrics?: Array<Record<string, unknown>>;
+  realCareAlerts?: Array<Record<string, unknown>>;
   readings?: ExcelHealthReadingRow[];
   alerts?: ExcelHealthAlertRow[];
   allowedFormats?: Array<'xlsx' | 'pdf' | 'csv'>;
@@ -59,50 +64,36 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   onClose,
   onExportReport,
   defaultTimeRange = '7d',
-  reportId,
+  activeMetricType,
+  defaultMetricScope = 'all',
   patientName,
   patientCode,
   aiSummaryText,
+  rawMetrics,
+  realCareAlerts,
   readings = [],
   alerts = [],
-  allowedFormats,
 }) => {
   const { t } = useTranslation();
-
-  const availableFormats = React.useMemo<Array<'xlsx' | 'pdf' | 'csv'>>(() => {
-    if (allowedFormats && allowedFormats.length > 0) {
-      return allowedFormats;
-    }
-    return reportId ? ['xlsx', 'pdf', 'csv'] : ['xlsx', 'pdf'];
-  }, [allowedFormats, reportId]);
+  const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>(defaultTimeRange);
-  const [format, setFormat] = useState<'xlsx' | 'pdf' | 'csv'>(availableFormats[0] ?? 'xlsx');
+  const [metricScope, setMetricScope] = useState<'all' | ReportMetricType>(defaultMetricScope);
   const [includeAiSummary, setIncludeAiSummary] = useState(true);
   const [includeCharts, setIncludeCharts] = useState(true);
   const [includeAlerts, setIncludeAlerts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [exportedResult, setExportedResult] = useState<GeneratedReport | null>(null);
-  const [remoteDownloadUrl, setRemoteDownloadUrl] = useState<string | null>(null);
-  const [remoteFileName, setRemoteFileName] = useState<string | null>(null);
-  const [remoteMimeType, setRemoteMimeType] = useState<string>('application/pdf');
   const [isSaving, setIsSaving] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const cancelledRef = useRef(false);
 
   useEffect(() => {
     if (visible) {
-      cancelledRef.current = false;
       setTimeRange(defaultTimeRange);
-      if (!availableFormats.includes(format)) {
-        setFormat(availableFormats[0] ?? 'xlsx');
-      }
+      setMetricScope(defaultMetricScope);
     }
-    return () => {
-      cancelledRef.current = true;
-    };
-  }, [visible, defaultTimeRange, availableFormats, format]);
+  }, [visible, defaultTimeRange, defaultMetricScope]);
 
   const ranges: Array<{ id: '7d' | '30d' | '90d'; label: string }> = [
     { id: '7d', label: t('mobile.days_7', '7 ngày') },
@@ -117,87 +108,81 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
         ? t('mobile.days_30', '30 ngày')
         : t('mobile.days_90', '90 ngày');
 
-  const pollServerExport = async (exportId: string, fmt: 'pdf' | 'csv') => {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      if (cancelledRef.current) return null;
-      const statusRes = await mobileApi.careReportGetExport({ params: { id: exportId } });
-      if (statusRes.status === 'ready' && statusRes.download?.url) {
-        return statusRes.download.url;
-      }
-      if (statusRes.status === 'failed' || statusRes.status === 'expired') {
-        throw new Error(
-          statusRes.failureReasonCode ||
-            t('mobile.export_error_desc', 'Không thể tạo tài liệu báo cáo.')
-        );
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+  const activeMetricConfig = activeMetricType ? REPORT_METRIC_CONFIG_MAP[activeMetricType] : null;
+  const activeMetricLabel = activeMetricConfig
+    ? t(activeMetricConfig.labelKey, activeMetricConfig.fallbackLabel)
+    : '';
+
+  const metricScopeLabel =
+    metricScope === 'all'
+      ? t('mobile.export_scope_all_metrics', 'Tất cả chỉ số')
+      : (() => {
+          const cfg = REPORT_METRIC_CONFIG_MAP[metricScope];
+          return cfg ? t(cfg.labelKey, cfg.fallbackLabel) : t('mobile.export_scope_all_metrics', 'Tất cả chỉ số');
+        })();
+
+  const daysNum: 7 | 30 | 90 = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
+
+  const computedPayload = useMemo<{
+    metricSummaries: ExcelHealthMetricSummaryRow[];
+    readings: ExcelHealthReadingRow[];
+    alerts: ExcelHealthAlertRow[];
+  }>(() => {
+    if (rawMetrics !== undefined) {
+      return buildExcelExportPayload({
+        rawMetrics,
+        days: daysNum,
+        metricScope,
+        realCareAlerts,
+        dateLocale,
+        t: (key, fallback) => t(key, fallback),
+      });
     }
-    throw new Error(t('mobile.export_timeout', `Quá thời gian chờ tệp ${fmt.toUpperCase()}.`));
-  };
+    return {
+      metricSummaries: [],
+      readings,
+      alerts,
+    };
+  }, [rawMetrics, daysNum, metricScope, realCareAlerts, dateLocale, t, readings, alerts]);
+
+  const effectiveSummaries = computedPayload.metricSummaries;
+  const effectiveReadings = computedPayload.readings;
+  const effectiveAlerts = computedPayload.alerts;
+  const previewReadings = effectiveReadings.slice(0, 50);
 
   const handleExport = async () => {
     if (isExporting) return;
     setIsExporting(true);
     try {
-      if ((format === 'pdf' || format === 'csv') && reportId) {
-        const created = await mobileApi.careReportCreateExport({
-          params: { id: reportId },
-          body: { format },
-          headers: { 'Idempotency-Key': generateIdempotencyKey() },
-        });
-        let downloadUrl = created.download?.url ?? null;
-        if (!downloadUrl) {
-          downloadUrl = await pollServerExport(created.id, format);
-        }
-        if (!downloadUrl) return;
-        const mime = format === 'pdf' ? 'application/pdf' : 'text/csv';
-        const fileName = `Care_Report_${timeRange.toUpperCase()}.${format}`;
-        setRemoteDownloadUrl(downloadUrl);
-        setRemoteFileName(fileName);
-        setRemoteMimeType(mime);
-        setExportedResult({
-          uri: downloadUrl,
-          name: fileName,
-          size: format.toUpperCase(),
-          type: format === 'pdf' ? 'pdf' : 'xlsx',
-          mimeType: mime,
-        });
+      const exportOptions: DynamicHealthReportExportOptions = {
+        timeRange,
+        format: 'xlsx',
+        includeAiSummary,
+        includeCharts,
+        includeAlerts,
+        patientName,
+        patientCode,
+        periodText: periodLabel,
+        metricScopeLabel,
+        aiSummaryText,
+        metricSummaries: effectiveSummaries,
+        readings: effectiveReadings,
+        alerts: effectiveAlerts,
+      };
+      const result = await generateHealthReport(exportOptions);
+      if (result) {
+        setExportedResult(result);
         Toast.show({
           type: 'success',
           text1: t('mobile.report_exported', 'Xuất báo cáo thành công'),
-          text2: fileName,
+          text2: result.name,
         });
-      } else {
-        const exportOptions: DynamicHealthReportExportOptions = {
-          timeRange,
-          format: format === 'pdf' ? 'pdf' : 'xlsx',
-          includeAiSummary,
-          includeCharts,
-          includeAlerts,
-          patientName,
-          patientCode,
-          periodText: periodLabel,
-          aiSummaryText,
-          readings,
-          alerts,
-        };
-        const result = await generateHealthReport(exportOptions);
-        if (result) {
-          setRemoteDownloadUrl(null);
-          setRemoteFileName(null);
-          setExportedResult(result);
-          Toast.show({
-            type: 'success',
-            text1: t('mobile.report_exported', 'Xuất báo cáo thành công'),
-            text2: result.name,
-          });
-        }
       }
 
       if (onExportReport) {
         onExportReport({
           timeRange,
-          format,
+          format: 'xlsx',
           includeAiSummary,
           includeCharts,
           includeAlerts,
@@ -218,15 +203,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     if (!exportedResult || isSaving) return;
     setIsSaving(true);
     try {
-      if (remoteDownloadUrl && remoteFileName) {
-        await downloadMediaFileToDevice({
-          uri: remoteDownloadUrl,
-          fileName: remoteFileName,
-          mimeType: remoteMimeType,
-        });
-      } else {
-        await saveReportToDevice(exportedResult.uri, exportedResult.name, exportedResult.mimeType);
-      }
+      await saveReportToDevice(exportedResult.uri, exportedResult.name, exportedResult.mimeType);
     } finally {
       setIsSaving(false);
     }
@@ -236,26 +213,15 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     if (!exportedResult || isSharing) return;
     setIsSharing(true);
     try {
-      if (remoteDownloadUrl && remoteFileName) {
-        await shareMediaFile({
-          uri: remoteDownloadUrl,
-          fileName: remoteFileName,
-          mimeType: remoteMimeType,
-        });
-      } else {
-        await shareReportFile(exportedResult.uri, exportedResult.name, exportedResult.mimeType);
-      }
+      await shareReportFile(exportedResult.uri, exportedResult.name, exportedResult.mimeType);
     } finally {
       setIsSharing(false);
     }
   };
 
   const handleClose = () => {
-    cancelledRef.current = true;
     setShowPreview(false);
     setExportedResult(null);
-    setRemoteDownloadUrl(null);
-    setRemoteFileName(null);
     onClose();
   };
 
@@ -290,12 +256,12 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                 <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')} numberOfLines={1}>
                   {showPreview
                     ? t('mobile.spreadsheet_preview_title', 'Xem trước dữ liệu báo cáo')
-                    : t('mobile.export_excel_title', 'Xuất báo cáo sức khỏe')}
+                    : t('mobile.export_excel_title', 'Xuất báo cáo Excel')}
                 </Text>
                 <Text style={tw('text-xs text-slate-500 dark:text-slate-400 leading-4 mt-0.5')}>
                   {showPreview
                     ? t('mobile.spreadsheet_preview_subtitle', 'Dữ liệu thực tế từ hồ sơ sức khỏe của bạn')
-                    : t('mobile.export_excel_desc', 'Chọn khoảng thời gian, định dạng và nội dung đi kèm')}
+                    : t('mobile.export_excel_desc', 'Chọn khoảng thời gian, phạm vi chỉ số và nội dung đi kèm')}
                 </Text>
               </View>
             </View>
@@ -330,14 +296,14 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                         {t('mobile.period_label_colon', 'Khoảng thời gian:')}
                       </Text>
                       <Text style={tw('text-xs font-bold text-emerald-600 dark:text-emerald-400')}>
-                        {periodLabel}
+                        {periodLabel} · {metricScopeLabel}
                       </Text>
                     </View>
                     <View style={tw('flex-row justify-between')}>
                       <Text style={tw('text-xs text-slate-500 dark:text-slate-400')}>
                         {t('mobile.filename_label_colon', 'Tên tệp:')}
                       </Text>
-                      <Text style={tw('text-xs font-mono text-slate-700 dark:text-slate-300')} numberOfLines={1}>
+                      <Text style={tw('text-xs font-mono text-slate-700 dark:text-slate-300 flex-1 text-right ml-2')} numberOfLines={1}>
                         {exportedResult.name}
                       </Text>
                     </View>
@@ -362,6 +328,45 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                     </View>
                   )}
 
+                  {includeCharts && effectiveSummaries.length > 0 ? (
+                    <View>
+                      <Text
+                        style={tw(
+                          'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
+                        )}
+                      >
+                        {t('mobile.excel_summary_section_title', 'Tóm tắt thống kê chỉ số')}
+                      </Text>
+                      <View style={tw('gap-2')}>
+                        {effectiveSummaries.map((item) => (
+                          <View
+                            key={item.metricLabel}
+                            style={tw(
+                              'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                            )}
+                          >
+                            <View style={tw('flex-1 mr-2')}>
+                              <Text style={tw('text-xs font-bold text-slate-900 dark:text-white')}>
+                                {item.metricLabel} ({item.count})
+                              </Text>
+                              <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-0.5')}>
+                                {t('mobile.min_max_label', 'Thấp – Cao')}: {item.minMax} {item.unit}
+                              </Text>
+                            </View>
+                            <View style={tw('items-end')}>
+                              <Text style={tw('text-xs font-bold text-emerald-600 dark:text-emerald-400')}>
+                                {t('mobile.avg_bp_label', 'Trung bình')}: {item.average} {item.unit}
+                              </Text>
+                              <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-0.5')}>
+                                {t('mobile.latest_label', 'Gần nhất')}: {item.latest} {item.unit}
+                              </Text>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+
                   <View>
                     <Text
                       style={tw(
@@ -370,7 +375,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                     >
                       {t('mobile.detailed_vital_telemetry', 'Dữ liệu chỉ số sinh hiệu')}
                     </Text>
-                    {readings.length === 0 ? (
+                    {previewReadings.length === 0 ? (
                       <View
                         style={tw(
                           'p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 items-center'
@@ -384,77 +389,79 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                         </Text>
                       </View>
                     ) : (
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                        <View
-                          style={tw(
-                            'rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden'
-                          )}
-                        >
+                      <>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                           <View
                             style={tw(
-                              'flex-row bg-slate-100 dark:bg-slate-800 p-2.5 border-b border-slate-200 dark:border-slate-700'
+                              'rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden'
                             )}
                           >
-                            <Text style={tw('w-32 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
-                              {t('mobile.table_col_time', 'Thời gian')}
-                            </Text>
-                            <Text style={tw('w-24 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
-                              {t('mobile.blood_pressure', 'Huyết áp')}
-                            </Text>
-                            <Text style={tw('w-24 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
-                              {t('mobile.blood_glucose', 'Đường huyết')}
-                            </Text>
-                            <Text style={tw('w-20 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
-                              {t('mobile.heart_rate', 'Nhịp tim')}
-                            </Text>
-                            <Text style={tw('w-28 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
-                              {t('mobile.table_col_assessment', 'Đánh giá')}
-                            </Text>
-                          </View>
-                          {readings.map((row, idx) => (
                             <View
-                              key={idx}
                               style={tw(
-                                `flex-row p-2.5 border-b border-slate-100 dark:border-slate-800/60 ${
-                                  idx % 2 === 0
-                                    ? 'bg-white dark:bg-slate-900'
-                                    : 'bg-slate-50/50 dark:bg-slate-950'
-                                }`
+                                'flex-row bg-slate-100 dark:bg-slate-800 p-2.5 border-b border-slate-200 dark:border-slate-700'
                               )}
                             >
-                              <Text style={tw('w-32 text-[11px] text-slate-600 dark:text-slate-400')}>
-                                {row.time}
+                              <Text style={tw('w-32 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
+                                {t('mobile.table_col_time', 'Thời gian')}
                               </Text>
-                              <Text style={tw('w-24 text-[11px] font-semibold text-slate-800 dark:text-slate-200')}>
-                                {row.systolic != null && row.diastolic != null
-                                  ? `${row.systolic}/${row.diastolic}`
-                                  : '—'}
+                              <Text style={tw('w-28 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
+                                {t('mobile.excel_col_metric_type', 'Loại chỉ số')}
                               </Text>
-                              <Text style={tw('w-24 text-[11px] text-slate-700 dark:text-slate-300')}>
-                                {row.glucose != null
-                                  ? `${row.glucose} ${formatHealthMetricUnit('mg/dL', t, 'blood_glucose')}`
-                                  : '—'}
+                              <Text style={tw('w-28 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
+                                {t('mobile.excel_col_value', 'Giá trị')}
                               </Text>
-                              <Text style={tw('w-20 text-[11px] text-slate-700 dark:text-slate-300')}>
-                                {row.heartRate != null
-                                  ? `${row.heartRate} ${formatHealthMetricUnit('bpm', t, 'heart_rate')}`
-                                  : '—'}
+                              <Text style={tw('w-28 text-[11px] font-bold text-slate-700 dark:text-slate-300')}>
+                                {t('mobile.table_col_assessment', 'Đánh giá')}
                               </Text>
-                              <Text
+                            </View>
+                            {previewReadings.map((row, idx) => (
+                              <View
+                                key={`${row.time}-${row.metricLabel}-${idx}`}
                                 style={tw(
-                                  `w-28 text-[11px] font-bold ${
-                                    row.isWarning
-                                      ? 'text-amber-600 dark:text-amber-400'
-                                      : 'text-emerald-600 dark:text-emerald-400'
+                                  `flex-row p-2.5 border-b border-slate-100 dark:border-slate-800/60 ${
+                                    idx % 2 === 0
+                                      ? 'bg-white dark:bg-slate-900'
+                                      : 'bg-slate-50/50 dark:bg-slate-950'
                                   }`
                                 )}
                               >
-                                {row.assessment}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      </ScrollView>
+                                <Text style={tw('w-32 text-[11px] text-slate-600 dark:text-slate-400 pr-2')}>
+                                  {row.time}
+                                </Text>
+                                <Text style={tw('w-28 text-[11px] font-semibold text-slate-800 dark:text-slate-200 pr-2')}>
+                                  {row.metricLabel}
+                                </Text>
+                                <Text style={tw('w-28 text-[11px] font-bold text-slate-900 dark:text-white pr-2')}>
+                                  {row.valueDisplay} {row.unit}
+                                </Text>
+                                <Text
+                                  style={tw(
+                                    `w-28 text-[11px] font-bold ${
+                                      row.isCritical
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : row.isWarning
+                                          ? 'text-amber-600 dark:text-amber-400'
+                                          : 'text-emerald-600 dark:text-emerald-400'
+                                    }`
+                                  )}
+                                >
+                                  {row.assessment}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        </ScrollView>
+                        {effectiveReadings.length > previewReadings.length ? (
+                          <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-1.5')}>
+                            {t('mobile.preview_showing_first_n', {
+                              shown: previewReadings.length,
+                              total: effectiveReadings.length,
+                              defaultValue:
+                                'Đang xem trước {{shown}}/{{total}} bản ghi. File Excel chứa đầy đủ dữ liệu.',
+                            })}
+                          </Text>
+                        ) : null}
+                      </>
                     )}
                   </View>
 
@@ -532,23 +539,21 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                 </View>
 
                 <View style={tw('w-full gap-2.5 pt-2')}>
-                  {!remoteDownloadUrl ? (
-                    <TouchableOpacity
-                      onPress={() => setShowPreview(true)}
-                      style={tw(
-                        'w-full py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500 items-center flex-row justify-center active:opacity-80'
-                      )}
-                    >
-                      <Eye
-                        color={twInstance.color('text-emerald-600 dark:text-emerald-400')}
-                        size={16}
-                        style={tw('mr-1.5')}
-                      />
-                      <Text style={tw('text-emerald-700 dark:text-emerald-300 font-bold text-sm')}>
-                        {t('mobile.preview_spreadsheet_data', 'Xem trước dữ liệu')}
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
+                  <TouchableOpacity
+                    onPress={() => setShowPreview(true)}
+                    style={tw(
+                      'w-full py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500 items-center flex-row justify-center active:opacity-80'
+                    )}
+                  >
+                    <Eye
+                      color={twInstance.color('text-emerald-600 dark:text-emerald-400')}
+                      size={16}
+                      style={tw('mr-1.5')}
+                    />
+                    <Text style={tw('text-emerald-700 dark:text-emerald-300 font-bold text-sm')}>
+                      {t('mobile.preview_spreadsheet_data', 'Xem trước dữ liệu')}
+                    </Text>
+                  </TouchableOpacity>
 
                   <View style={tw('flex-row gap-3')}>
                     <TouchableOpacity
@@ -651,155 +656,174 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                   </View>
                 </View>
 
-                {/* Document Format */}
-                {availableFormats.length > 1 ? (
+                {/* Metric Scope Selector (when viewing a specific metric on reports screen) */}
+                {activeMetricType && activeMetricLabel ? (
                   <View>
                     <Text
                       style={tw(
                         'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
                       )}
                     >
-                      {t('mobile.export_format', 'Định dạng xuất')}
+                      {t('mobile.export_metric_scope', 'Phạm vi chỉ số')}
                     </Text>
                     <View style={tw('flex-row gap-2')}>
-                      {(
-                        [
-                          { id: 'xlsx', label: 'Excel' },
-                          { id: 'pdf', label: 'PDF' },
-                          ...(reportId ? [{ id: 'csv' as const, label: 'CSV' }] : []),
-                        ] as Array<{ id: 'xlsx' | 'pdf' | 'csv'; label: string }>
-                      )
-                        .filter((item) => availableFormats.includes(item.id))
-                        .map((item) => (
-                          <TouchableOpacity
-                            key={item.id}
-                            onPress={() => setFormat(item.id)}
-                            style={tw(
-                              `flex-1 py-3 rounded-xl border items-center flex-row justify-center gap-1.5 ${
-                                format === item.id
-                                  ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
-                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
-                              }`
-                            )}
-                          >
-                            {item.id === 'xlsx' ? (
-                              <FileSpreadsheet
-                                size={16}
-                                color={
-                                  format === item.id
-                                    ? '#059669'
-                                    : twInstance.color('text-slate-400')
-                                }
-                              />
-                            ) : (
-                              <FileText
-                                size={16}
-                                color={
-                                  format === item.id
-                                    ? '#059669'
-                                    : twInstance.color('text-slate-400')
-                                }
-                              />
-                            )}
-                            <Text
-                              style={tw(
-                                `text-xs font-bold ${
-                                  format === item.id
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-slate-600 dark:text-slate-400'
-                                }`
-                              )}
-                            >
-                              {item.label}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
+                      <TouchableOpacity
+                        onPress={() => setMetricScope('all')}
+                        style={tw(
+                          `flex-1 py-2.5 px-2 rounded-xl border items-center justify-center ${
+                            metricScope === 'all'
+                              ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                          }`
+                        )}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit={true}
+                          minimumFontScale={0.8}
+                          style={tw(
+                            `text-xs font-bold text-center ${
+                              metricScope === 'all'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`
+                          )}
+                        >
+                          {t('mobile.export_scope_all_metrics', 'Tất cả chỉ số')}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => setMetricScope(activeMetricType)}
+                        style={tw(
+                          `flex-1 py-2.5 px-2 rounded-xl border items-center justify-center ${
+                            metricScope === activeMetricType
+                              ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                          }`
+                        )}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit={true}
+                          minimumFontScale={0.8}
+                          style={tw(
+                            `text-xs font-bold text-center ${
+                              metricScope === activeMetricType
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`
+                          )}
+                        >
+                          {t('mobile.export_scope_current_metric', {
+                            metric: activeMetricLabel,
+                            defaultValue: 'Chỉ {{metric}}',
+                          })}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 ) : null}
 
-                {/* Inclusions (for Excel / Client PDF) */}
-                {format !== 'csv' ? (
-                  <View>
-                    <Text
+                {/* Selected Data Summary */}
+                <View
+                  style={tw(
+                    'p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50'
+                  )}
+                >
+                  <Text style={tw('text-xs text-emerald-800 dark:text-emerald-300 font-medium')}>
+                    {effectiveReadings.length > 0
+                      ? t('mobile.export_selected_summary', {
+                          count: effectiveReadings.length,
+                          metrics: Math.max(1, effectiveSummaries.length),
+                          defaultValue: 'Sẽ xuất {{count}} lượt đo thuộc {{metrics}} loại chỉ số (.xlsx)',
+                        })
+                      : t(
+                          'mobile.excel_no_readings',
+                          'Chưa có dữ liệu chỉ số sinh hiệu trong khoảng thời gian đã chọn.'
+                        )}
+                  </Text>
+                </View>
+
+                {/* Inclusions */}
+                <View>
+                  <Text
+                    style={tw(
+                      'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
+                    )}
+                  >
+                    {t('mobile.report_inclusions', 'Thành phần báo cáo')}
+                  </Text>
+                  <View style={tw('gap-2')}>
+                    <TouchableOpacity
+                      onPress={() => setIncludeAiSummary(!includeAiSummary)}
                       style={tw(
-                        'text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2'
+                        'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
                       )}
                     >
-                      {t('mobile.report_inclusions', 'Thành phần báo cáo')}
-                    </Text>
-                    <View style={tw('gap-2')}>
-                      <TouchableOpacity
-                        onPress={() => setIncludeAiSummary(!includeAiSummary)}
+                      <View style={tw('flex-row items-center flex-1 mr-3')}>
+                        <Sparkles color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
+                        <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                          {t('mobile.include_ai_summary', 'Đính kèm tóm tắt AI')}
+                        </Text>
+                      </View>
+                      <View
                         style={tw(
-                          'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                          `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
+                            includeAiSummary ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
+                          }`
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-3')}>
-                          <Sparkles color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
-                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
-                            {t('mobile.include_ai_summary', 'Đính kèm tóm tắt AI')}
-                          </Text>
-                        </View>
-                        <View
-                          style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
-                              includeAiSummary ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
-                            }`
-                          )}
-                        >
-                          {includeAiSummary && <CheckCircle color="#ffffff" size={14} />}
-                        </View>
-                      </TouchableOpacity>
+                        {includeAiSummary && <CheckCircle color="#ffffff" size={14} />}
+                      </View>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={() => setIncludeCharts(!includeCharts)}
+                    <TouchableOpacity
+                      onPress={() => setIncludeCharts(!includeCharts)}
+                      style={tw(
+                        'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                      )}
+                    >
+                      <View style={tw('flex-row items-center flex-1 mr-3')}>
+                        <LineChart color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
+                        <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                          {t('mobile.include_vital_data', 'Đính kèm bảng chỉ số chi tiết')}
+                        </Text>
+                      </View>
+                      <View
                         style={tw(
-                          'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                          `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
+                            includeCharts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
+                          }`
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-3')}>
-                          <LineChart color="#10b981" size={16} style={tw('mr-2.5 shrink-0')} />
-                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
-                            {t('mobile.include_vital_data', 'Đính kèm bảng chỉ số chi tiết')}
-                          </Text>
-                        </View>
-                        <View
-                          style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
-                              includeCharts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
-                            }`
-                          )}
-                        >
-                          {includeCharts && <CheckCircle color="#ffffff" size={14} />}
-                        </View>
-                      </TouchableOpacity>
+                        {includeCharts && <CheckCircle color="#ffffff" size={14} />}
+                      </View>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={() => setIncludeAlerts(!includeAlerts)}
+                    <TouchableOpacity
+                      onPress={() => setIncludeAlerts(!includeAlerts)}
+                      style={tw(
+                        'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                      )}
+                    >
+                      <View style={tw('flex-row items-center flex-1 mr-3')}>
+                        <ShieldCheck color="#f59e0b" size={16} style={tw('mr-2.5 shrink-0')} />
+                        <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
+                          {t('mobile.include_alerts_log', 'Đính kèm nhật ký cảnh báo')}
+                        </Text>
+                      </View>
+                      <View
                         style={tw(
-                          'p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex-row items-center justify-between'
+                          `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
+                            includeAlerts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
+                          }`
                         )}
                       >
-                        <View style={tw('flex-row items-center flex-1 mr-3')}>
-                          <ShieldCheck color="#f59e0b" size={16} style={tw('mr-2.5 shrink-0')} />
-                          <Text style={tw('flex-1 text-xs font-semibold text-slate-800 dark:text-slate-200')}>
-                            {t('mobile.include_alerts_log', 'Đính kèm nhật ký cảnh báo')}
-                          </Text>
-                        </View>
-                        <View
-                          style={tw(
-                            `w-5 h-5 rounded-md border items-center justify-center shrink-0 ${
-                              includeAlerts ? 'bg-emerald-600 border-emerald-600' : 'border-slate-400'
-                            }`
-                          )}
-                        >
-                          {includeAlerts && <CheckCircle color="#ffffff" size={14} />}
-                        </View>
-                      </TouchableOpacity>
-                    </View>
+                        {includeAlerts && <CheckCircle color="#ffffff" size={14} />}
+                      </View>
+                    </TouchableOpacity>
                   </View>
-                ) : null}
+                </View>
               </ScrollView>
 
               <View
@@ -830,7 +854,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                     <>
                       <FileSpreadsheet color="#ffffff" size={16} style={tw('mr-1.5')} />
                       <Text style={tw('text-white font-bold text-sm')}>
-                        {t('mobile.export_excel', 'Xuất báo cáo')}
+                        {t('mobile.export_excel', 'Xuất tệp Excel')}
                       </Text>
                     </>
                   )}
