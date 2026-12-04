@@ -35,6 +35,7 @@ import {
 } from 'lucide-react-native';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -101,8 +102,16 @@ export default function PremiumScreen() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [effectiveSub, setEffectiveSub] = useState<SubscriptionDto | null>(null);
   const [subscriptions, setSubscriptions] = useState<SubscriptionDto[]>([]);
+  const [subsPage, setSubsPage] = useState(1);
+  const [subsTotal, setSubsTotal] = useState<number | undefined>(undefined);
+  const [subsHasMore, setSubsHasMore] = useState(false);
+  const [loadingMoreSubs, setLoadingMoreSubs] = useState(false);
   const [usage, setUsage] = useState<UsageDto | null>(null);
   const [orders, setOrders] = useState<OrderSummaryDto[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersTotal, setOrdersTotal] = useState<number | undefined>(undefined);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [activeCareCount, setActiveCareCount] = useState<number>(0);
   const [activeFamilyLinkCount, setActiveFamilyLinkCount] = useState<number>(0);
   const [aiTotalTokens, setAiTotalTokens] = useState<number | null>(null);
@@ -128,6 +137,9 @@ export default function PremiumScreen() {
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const handledReturnUrlRef = useRef<string | null>(null);
   const lastEffectivePlanIdRef = useRef<string | null>(null);
+  const billingSeqRef = useRef(0);
+  const ordersLoadMoreLockRef = useRef(false);
+  const subsLoadMoreLockRef = useRef(false);
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
@@ -155,6 +167,7 @@ export default function PremiumScreen() {
   }, []);
 
   const loadBillingData = useCallback(async (opts?: { silent?: boolean }) => {
+    const seq = ++billingSeqRef.current;
     if (!opts?.silent) {
       setLoadError(null);
     }
@@ -173,11 +186,11 @@ export default function PremiumScreen() {
           query: { page: 1, limit: 50, sortOrder: 1, sortBy: 'price' },
         }),
         mobileApi.patientBillingReadSubscriptions({
-          query: { page: 1, limit: 50, sortOrder: -1, sortBy: 'startedAt' },
+          query: { page: 1, limit: 15, sortOrder: -1, sortBy: 'startedAt' },
         }),
         mobileApi.patientBillingReadUsage(),
         mobileApi.paymentsList({
-          query: { page: 1, limit: 50, sortOrder: -1, sortBy: 'createdAt' },
+          query: { page: 1, limit: 15, sortOrder: -1, sortBy: 'createdAt' },
         }),
         mobileApi.careEnrollmentList({ query: { page: 1, limit: 20, status: 'active' } }),
         mobileApi.aiAssistantGetUserConversationSummary(),
@@ -185,6 +198,8 @@ export default function PremiumScreen() {
           query: { direction: 'sent', status: 'active', page: 1, limit: 1 },
         }),
       ]);
+
+      if (seq !== billingSeqRef.current) return;
 
       const coreErrors: unknown[] = [];
       let nextPlans: PlanDto[] | null = null;
@@ -202,7 +217,11 @@ export default function PremiumScreen() {
         const rawSubs = subsResult.value;
         nextEffective = rawSubs?.effective ?? null;
         setEffectiveSub(nextEffective);
-        setSubscriptions(normalizePaginatedList<SubscriptionDto>(rawSubs, 1, 50).items);
+        const subsPageData = normalizePaginatedList<SubscriptionDto>(rawSubs, 1, 15);
+        setSubscriptions(subsPageData.items);
+        setSubsPage(subsPageData.page);
+        setSubsTotal(subsPageData.total || subsPageData.items.length);
+        setSubsHasMore(subsPageData.hasNextPage);
       } else {
         coreErrors.push(subsResult.reason);
       }
@@ -229,13 +248,15 @@ export default function PremiumScreen() {
       }
 
       if (ordersResult.status === 'fulfilled') {
-        const normalizedOrders = normalizePaginatedList<OrderSummaryDto>(ordersResult.value, 1, 50).items.map(
-          (item) => ({
-            ...item,
-            id: getOrderId(item as OrderSummaryDto & { _id?: string }),
-          })
-        );
+        const ordersPageData = normalizePaginatedList<OrderSummaryDto>(ordersResult.value, 1, 15);
+        const normalizedOrders = ordersPageData.items.map((item) => ({
+          ...item,
+          id: getOrderId(item as OrderSummaryDto & { _id?: string }),
+        }));
         setOrders(normalizedOrders);
+        setOrdersPage(ordersPageData.page);
+        setOrdersTotal(ordersPageData.total || normalizedOrders.length);
+        setOrdersHasMore(ordersPageData.hasNextPage);
       }
 
       if (careResult.status === 'fulfilled') {
@@ -516,6 +537,97 @@ export default function PremiumScreen() {
       setIsCheckingOrder(false);
     }
   };
+
+  const handleLoadMoreOrders = useCallback(async () => {
+    if (
+      loading ||
+      refreshing ||
+      loadingMoreOrders ||
+      ordersLoadMoreLockRef.current ||
+      !ordersHasMore
+    ) {
+      return;
+    }
+    const seq = billingSeqRef.current;
+    const nextPage = ordersPage + 1;
+    ordersLoadMoreLockRef.current = true;
+    setLoadingMoreOrders(true);
+    try {
+      const res = await mobileApi.paymentsList({
+        query: { page: nextPage, limit: 15, sortOrder: -1, sortBy: 'createdAt' },
+      });
+      if (seq !== billingSeqRef.current) return;
+      const pageData = normalizePaginatedList<OrderSummaryDto>(res, nextPage, 15);
+      const mapped = pageData.items.map((item) => ({
+        ...item,
+        id: getOrderId(item as OrderSummaryDto & { _id?: string }),
+      }));
+      setOrders((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...mapped.filter((item) => item.id && !seen.has(item.id))];
+      });
+      setOrdersPage(pageData.page);
+      setOrdersTotal(pageData.total);
+      setOrdersHasMore(pageData.hasNextPage);
+    } catch (err) {
+      if (seq !== billingSeqRef.current) return;
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Lỗi'),
+        text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+      });
+    } finally {
+      ordersLoadMoreLockRef.current = false;
+      if (seq === billingSeqRef.current) {
+        setLoadingMoreOrders(false);
+      }
+    }
+  }, [loading, loadingMoreOrders, ordersHasMore, ordersPage, refreshing, t]);
+
+  const handleLoadMoreSubscriptions = useCallback(async () => {
+    if (
+      loading ||
+      refreshing ||
+      loadingMoreSubs ||
+      subsLoadMoreLockRef.current ||
+      !subsHasMore
+    ) {
+      return;
+    }
+    const seq = billingSeqRef.current;
+    const nextPage = subsPage + 1;
+    subsLoadMoreLockRef.current = true;
+    setLoadingMoreSubs(true);
+    try {
+      const res = await mobileApi.patientBillingReadSubscriptions({
+        query: { page: nextPage, limit: 15, sortOrder: -1, sortBy: 'startedAt' },
+      });
+      if (seq !== billingSeqRef.current) return;
+      const pageData = normalizePaginatedList<SubscriptionDto>(res, nextPage, 15);
+      setSubscriptions((prev) => {
+        const seen = new Set(prev.map((sub) => sub.subscriptionId));
+        return [
+          ...prev,
+          ...pageData.items.filter((sub) => sub.subscriptionId && !seen.has(sub.subscriptionId)),
+        ];
+      });
+      setSubsPage(pageData.page);
+      setSubsTotal(pageData.total);
+      setSubsHasMore(pageData.hasNextPage);
+    } catch (err) {
+      if (seq !== billingSeqRef.current) return;
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Lỗi'),
+        text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+      });
+    } finally {
+      subsLoadMoreLockRef.current = false;
+      if (seq === billingSeqRef.current) {
+        setLoadingMoreSubs(false);
+      }
+    }
+  }, [loading, loadingMoreSubs, refreshing, subsHasMore, subsPage, t]);
 
   const handleCancelOrder = async (targetOrderId?: string) => {
     const idToCancel = targetOrderId || currentOrder?.id;
@@ -1554,7 +1666,7 @@ export default function PremiumScreen() {
                     }`
                   )}
                 >
-                  {t('mobile.payment_orders_list', 'Đơn thanh toán')} ({orders.length})
+                  {t('mobile.payment_orders_list', 'Đơn thanh toán')} ({ordersTotal ?? orders.length})
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1574,7 +1686,7 @@ export default function PremiumScreen() {
                     }`
                   )}
                 >
-                  {t('mobile.subscriptions_history', 'Gói đăng ký')} ({subscriptions.length})
+                  {t('mobile.subscriptions_history', 'Gói đăng ký')} ({subsTotal ?? subscriptions.length})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1717,6 +1829,14 @@ export default function PremiumScreen() {
                       );
                     })
                   )}
+                  <ListPaginationFooter
+                    shownCount={orders.length}
+                    totalCount={ordersTotal}
+                    hasMore={ordersHasMore}
+                    loadingMore={loadingMoreOrders}
+                    onLoadMore={() => void handleLoadMoreOrders()}
+                    compact
+                  />
                 </>
               ) : subscriptions.length === 0 ? (
                 <View style={tw('py-10 items-center')}>
@@ -1725,7 +1845,8 @@ export default function PremiumScreen() {
                   </Text>
                 </View>
               ) : (
-                subscriptions.map((sub) => {
+                <>
+                  {subscriptions.map((sub) => {
                   const subBadge = getSubscriptionStatusBadge(String(sub.status));
                   return (
                     <View
@@ -1762,7 +1883,16 @@ export default function PremiumScreen() {
                       </Text>
                     </View>
                   );
-                })
+                })}
+                  <ListPaginationFooter
+                    shownCount={subscriptions.length}
+                    totalCount={subsTotal}
+                    hasMore={subsHasMore}
+                    loadingMore={loadingMoreSubs}
+                    onLoadMore={() => void handleLoadMoreSubscriptions()}
+                    compact
+                  />
+                </>
               )}
             </ScrollView>
           </View>

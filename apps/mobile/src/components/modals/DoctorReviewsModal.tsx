@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -15,6 +15,7 @@ import { Flag, Star, ThumbsUp, Trash2, X } from 'lucide-react-native';
 import Toast from 'react-native-toast-message';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -60,8 +61,19 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
   const [resolvedDoctorId, setResolvedDoctorId] = useState<string>('');
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalReviewsCount, setTotalReviewsCount] = useState<number | undefined>(undefined);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const pageRef = useRef(1);
+  const hasMoreRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const resolvedDoctorIdRef = useRef('');
   const [averageRating, setAverageRating] = useState<number>(0);
   const [totalReviews, setTotalReviews] = useState<number>(0);
   const [starDistribution, setStarDistribution] = useState<Record<number, number>>({
@@ -81,15 +93,40 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
   const [submittingReport, setSubmittingReport] = useState(false);
 
   const loadReviews = useCallback(
-    async (isRefresh = false) => {
-      if (!isRefresh) setLoading(true);
-      setErrorMsg(null);
+    async (isRefresh = false, targetPage = 1, append = false) => {
+      if (
+        append &&
+        (loadingRef.current ||
+          loadingMoreRef.current ||
+          loadMoreLockRef.current ||
+          !hasMoreRef.current)
+      ) {
+        return;
+      }
+      const seq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        if (!isRefresh) {
+          loadingRef.current = true;
+          setLoading(true);
+        }
+        pageRef.current = 1;
+        setPage(1);
+        hasMoreRef.current = false;
+        setHasMore(false);
+        setErrorMsg(null);
+      }
       try {
-        let targetDoctorId = doctorId || '';
-        const meRes = await mobileApi.usersGetMe().catch(() => null);
+        let targetDoctorId = doctorId || (append ? resolvedDoctorIdRef.current : '');
+        const meRes = !append ? await mobileApi.usersGetMe().catch(() => null) : null;
+        if (seq !== reqSeqRef.current) return;
         const meObj = (meRes ?? {}) as Record<string, unknown>;
         const myId = String(meObj._id ?? meObj.id ?? '');
-        setCurrentUserId(myId);
+        if (!append) setCurrentUserId(myId);
 
         if (!targetDoctorId && meObj.role === 'doctor') {
           targetDoctorId = myId;
@@ -103,10 +140,17 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
           return;
         }
 
+        resolvedDoctorIdRef.current = targetDoctorId;
         const [ratingRes, reviewsRes] = await Promise.all([
-          mobileApi.reviewsGetDoctorRating({ params: { doctorId: targetDoctorId } }).catch(() => null),
-          mobileApi.reviewsFindByDoctor({ params: { doctorId: targetDoctorId } }),
+          !append
+            ? mobileApi.reviewsGetDoctorRating({ params: { doctorId: targetDoctorId } }).catch(() => null)
+            : Promise.resolve(null),
+          mobileApi.reviewsFindByDoctor({
+            params: { doctorId: targetDoctorId },
+            query: { page: targetPage, limit: 15 },
+          }),
         ]);
+        if (seq !== reqSeqRef.current) return;
 
         const ratingData = (ratingRes as FeTypes.ReviewsGetDoctorRatingResponse | null)?.data;
         if (ratingData) {
@@ -122,7 +166,16 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
           });
         }
 
-        const pageData = normalizePaginatedList<Record<string, unknown>>(reviewsRes);
+        const rawReviewsWrap = reviewsRes as unknown as Record<string, unknown>;
+        const pageData = normalizePaginatedList<Record<string, unknown>>(
+          reviewsRes,
+          targetPage,
+          15,
+        );
+        const nextHasMore =
+          typeof rawReviewsWrap?.hasNextPage === 'boolean'
+            ? rawReviewsWrap.hasNextPage
+            : pageData.hasNextPage;
         const mapped: ReviewViewItem[] = pageData.items.map((item) => {
           const patientRaw = item.patientId;
           const patientObj =
@@ -159,8 +212,19 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
           };
         });
 
-        setReviews(mapped);
-        if (!ratingData) {
+        setReviews((prev) => {
+          if (!append) return mapped;
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...mapped.filter((r) => r.id && !seen.has(r.id))];
+        });
+        pageRef.current = pageData.page;
+        setPage(pageData.page);
+        hasMoreRef.current = Boolean(nextHasMore);
+        setHasMore(Boolean(nextHasMore));
+        if (pageData.total > 0 || !append) {
+          setTotalReviewsCount(pageData.total || undefined);
+        }
+        if (!append && !ratingData) {
           const count = mapped.length;
           setTotalReviews(pageData.total || count);
           if (count > 0) {
@@ -171,10 +235,27 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
           }
         }
       } catch (err) {
-        setErrorMsg(extractApiErrorMessage(err));
+        if (seq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error', 'Error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
+        } else {
+          setErrorMsg(extractApiErrorMessage(err));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          loadingRef.current = false;
+          loadingMoreRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+          setRefreshing(false);
+        }
       }
     },
     [dateLocale, doctorId, t],
@@ -536,7 +617,8 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
                     </Text>
                   </View>
                 ) : (
-                  reviews.map((rev) => {
+                  <>
+                    {reviews.map((rev) => {
                     const marked = currentUserId
                       ? rev.helpfulBy.includes(currentUserId)
                       : false;
@@ -665,7 +747,16 @@ export const DoctorReviewsModal: React.FC<DoctorReviewsModalProps> = ({
                         </View>
                       </View>
                     );
-                  })
+                  })}
+                    <ListPaginationFooter
+                      shownCount={reviews.length}
+                      totalCount={totalReviewsCount ?? (totalReviews > 0 ? totalReviews : undefined)}
+                      hasMore={hasMore}
+                      loadingMore={loadingMore}
+                      onLoadMore={() => void loadReviews(false, page + 1, true)}
+                      compact
+                    />
+                  </>
                 )}
               </>
             )}

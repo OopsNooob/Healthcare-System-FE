@@ -48,6 +48,7 @@ import {
 } from '@repo/shared-hooks';
 import { pickNativeImage, downloadMediaFileToDevice } from '@/services/nativeMedia';
 import { ImageViewerModal } from '@/components/modals';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { MarkdownText } from '@/components/ui/MarkdownText';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -194,10 +195,16 @@ export default function AiChatSessionScreen() {
 
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
   const [feedbackTotal, setFeedbackTotal] = useState<number>(0);
+  const [feedbackPage, setFeedbackPage] = useState<number>(1);
+  const [feedbackHasMore, setFeedbackHasMore] = useState<boolean>(false);
+  const [loadingMoreFeedbacks, setLoadingMoreFeedbacks] = useState<boolean>(false);
   const [convStats, setConvStats] = useState<FeTypes.AiAssistantGetConversationStatsResponse['data'] | null>(null);
   const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
   const [editingFeedbackText, setEditingFeedbackText] = useState('');
   const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null);
+  const suppressAutoScrollRef = useRef(false);
+  const reqSeqRef = useRef(0);
+  const feedbackLoadMoreLockRef = useRef(false);
 
   const [selectedImagePreview, setSelectedImagePreview] = useState<{
     uri: string;
@@ -218,17 +225,25 @@ export default function AiChatSessionScreen() {
   );
 
   const mapServerMessages = useCallback(
-    (rawMessages: FeTypes.AiAssistantGetConversationResponse['messages']): ChatMessage[] => {
+    (
+      rawMessages: FeTypes.AiAssistantGetConversationResponse['messages'],
+      stripSyntheticOpener = false,
+    ): ChatMessage[] => {
       const sorted = [...rawMessages].sort(
         (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
       );
       return sorted
-        .filter((msg, index) => !(index === 0 && msg.role === 'user' && isSyntheticOpener(msg.content)))
+        .filter(
+          (msg, index) =>
+            !(stripSyntheticOpener && index === 0 && msg.role === 'user' && isSyntheticOpener(msg.content))
+        )
         .map((msg, idx) => {
           const extra = msg as unknown as { groundedByRag?: unknown; citations?: unknown };
           const citations = sanitizeCitations(extra.citations);
           return {
-            id: getRecordId(msg as { _id?: unknown; id?: unknown }) || `${msg.timestamp}-${idx}`,
+            id:
+              getRecordId(msg as { _id?: unknown; id?: unknown }) ||
+              `${msg.role}-${msg.timestamp}-${idx}`,
             text: msg.content,
             sender: msg.role === 'assistant' ? 'ai' : 'user',
             time: formatMsgTime(msg.timestamp),
@@ -295,8 +310,10 @@ export default function AiChatSessionScreen() {
 
   const loadConversation = useCallback(
     async (convId: string, opts?: { showLoader?: boolean }) => {
+      const reqSeq = ++reqSeqRef.current;
       if (opts?.showLoader) setLoading(true);
       setLoadError(null);
+      suppressAutoScrollRef.current = false;
       try {
         const [convRes, fbRes, fbStatsRes, statsRes] = await Promise.allSettled([
           mobileApi.aiAssistantGetConversation({
@@ -305,7 +322,7 @@ export default function AiChatSessionScreen() {
           }),
           mobileApi.aiFeedbacksGetConversationFeedbacks({
             params: { conversationId: convId },
-            query: { page: 1, limit: 20, sortOrder: -1 },
+            query: { page: 1, limit: 15, sortOrder: -1 },
           }),
           mobileApi.aiFeedbacksGetConversationStats({
             params: { conversationId: convId },
@@ -314,6 +331,8 @@ export default function AiChatSessionScreen() {
             params: { conversationId: convId },
           }),
         ]);
+
+        if (reqSeq !== reqSeqRef.current) return;
 
         if (convRes.status === 'rejected') {
           throw convRes.reason;
@@ -328,25 +347,32 @@ export default function AiChatSessionScreen() {
         }
         setRatingComment(payload.data?.ratingComment || '');
 
-        const mapped = mapServerMessages(payload.messages ?? []);
+        const hasMorePages = Boolean(payload.hasNextPage && payload.nextCursor);
+        const mapped = mapServerMessages(payload.messages ?? [], !hasMorePages);
         setMessages(mapped);
 
         const cursorMeta = normalizeCursorList(payload);
         setNextCursor(cursorMeta.nextCursor);
-        setHasEarlier(Boolean(payload.hasNextPage && payload.nextCursor));
+        setHasEarlier(hasMorePages);
 
         if (fbRes.status === 'fulfilled') {
-          const parsedFb = normalizePaginatedList<FeedbackItem>(fbRes.value, 1, 20);
+          const parsedFb = normalizePaginatedList<FeedbackItem>(fbRes.value, 1, 15);
           setFeedbacks(parsedFb.items);
+          setFeedbackPage(parsedFb.page);
           setFeedbackTotal(parsedFb.total);
+          setFeedbackHasMore(
+            parsedFb.items.length < parsedFb.total && parsedFb.items.length > 0,
+          );
         }
         if (fbStatsRes.status === 'fulfilled') {
-          setFeedbackTotal(Number(fbStatsRes.value?.totalFeedbacks ?? 0));
+          const totalFb = Number(fbStatsRes.value?.totalFeedbacks ?? 0);
+          setFeedbackTotal(totalFb);
         }
         if (statsRes.status === 'fulfilled') {
           setConvStats(statsRes.value?.data ?? null);
         }
       } catch (error) {
+        if (reqSeq !== reqSeqRef.current) return;
         setLoadError(
           extractApiErrorMessage(
             error,
@@ -354,8 +380,10 @@ export default function AiChatSessionScreen() {
           )
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (reqSeq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [mapServerMessages, t]
@@ -397,6 +425,8 @@ export default function AiChatSessionScreen() {
       setHasEarlier(false);
       setFeedbacks([]);
       setFeedbackTotal(0);
+      setFeedbackPage(1);
+      setFeedbackHasMore(false);
       setConvStats(null);
       setCurrentRating(0);
       setRatingValue(5);
@@ -416,6 +446,8 @@ export default function AiChatSessionScreen() {
       setHasEarlier(false);
       setFeedbacks([]);
       setFeedbackTotal(0);
+      setFeedbackPage(1);
+      setFeedbackHasMore(false);
       setConvStats(null);
       setCurrentRating(0);
       setRatingValue(5);
@@ -435,6 +467,7 @@ export default function AiChatSessionScreen() {
       if (!trimmed && !imagePayload) return;
 
       setSending(true);
+      suppressAutoScrollRef.current = false;
       const optimisticId = `local-user-${Date.now()}`;
       const optimisticText =
         trimmed || t('mobile.ai_image_sent_fallback', 'Sent medical image for AI analysis');
@@ -567,21 +600,26 @@ export default function AiChatSessionScreen() {
 
   const handleLoadEarlier = async () => {
     if (!activeConversationId || !nextCursor || loadingEarlier) return;
+    const reqSeq = reqSeqRef.current;
     setLoadingEarlier(true);
     try {
       const olderRes = await mobileApi.aiAssistantGetConversation({
         params: { conversationId: activeConversationId },
-        query: { page: 1, limit: 30, cursor: nextCursor, sortOrder: -1, sortBy: 'timestamp' },
+        query: { limit: 30, cursor: nextCursor, sortOrder: -1, sortBy: 'timestamp' },
       });
-      const olderMapped = mapServerMessages(olderRes.messages ?? []);
+      if (reqSeq !== reqSeqRef.current) return;
+      const hasMoreOlder = Boolean(olderRes.hasNextPage && olderRes.nextCursor);
+      const olderMapped = mapServerMessages(olderRes.messages ?? [], !hasMoreOlder);
+      suppressAutoScrollRef.current = true;
       setMessages((prev) => {
         const existingIds = new Set(prev.map((m) => m.id));
         const uniqueOlder = olderMapped.filter((m) => !existingIds.has(m.id));
         return [...uniqueOlder, ...prev];
       });
       setNextCursor(olderRes.nextCursor);
-      setHasEarlier(Boolean(olderRes.hasNextPage && olderRes.nextCursor));
+      setHasEarlier(hasMoreOlder);
     } catch (error) {
+      suppressAutoScrollRef.current = false;
       Toast.show({
         type: 'error',
         text1: t('mobile.error', 'Error'),
@@ -589,6 +627,54 @@ export default function AiChatSessionScreen() {
       });
     } finally {
       setLoadingEarlier(false);
+    }
+  };
+
+  const handleLoadMoreFeedbacks = async () => {
+    if (
+      !activeConversationId ||
+      loadingMoreFeedbacks ||
+      !feedbackHasMore ||
+      feedbackLoadMoreLockRef.current
+    ) {
+      return;
+    }
+    feedbackLoadMoreLockRef.current = true;
+    const reqSeq = reqSeqRef.current;
+    const nextFbPage = feedbackPage + 1;
+    setLoadingMoreFeedbacks(true);
+    try {
+      const fbRes = await mobileApi.aiFeedbacksGetConversationFeedbacks({
+        params: { conversationId: activeConversationId },
+        query: { page: nextFbPage, limit: 15, sortOrder: -1 },
+      });
+      if (reqSeq !== reqSeqRef.current) return;
+      const parsedFb = normalizePaginatedList<FeedbackItem>(fbRes, nextFbPage, 15);
+      let mergedCount = feedbacks.length;
+      setFeedbacks((prev) => {
+        const seen = new Set(prev.map((item) => getRecordId(item)).filter(Boolean));
+        const merged = [...prev];
+        for (const item of parsedFb.items) {
+          const itemId = getRecordId(item);
+          if (itemId && seen.has(itemId)) continue;
+          if (itemId) seen.add(itemId);
+          merged.push(item);
+        }
+        mergedCount = merged.length;
+        return merged;
+      });
+      setFeedbackPage(parsedFb.page);
+      setFeedbackTotal(parsedFb.total);
+      setFeedbackHasMore(mergedCount < parsedFb.total && parsedFb.items.length > 0);
+    } catch (error) {
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Error'),
+        text2: extractApiErrorMessage(error, 'mobile.pagination_load_more_error'),
+      });
+    } finally {
+      feedbackLoadMoreLockRef.current = false;
+      setLoadingMoreFeedbacks(false);
     }
   };
 
@@ -852,7 +938,13 @@ export default function AiChatSessionScreen() {
         ) : (
           <ScrollView
             ref={scrollViewRef}
-            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+            onContentSizeChange={() => {
+              if (suppressAutoScrollRef.current) {
+                suppressAutoScrollRef.current = false;
+                return;
+              }
+              scrollViewRef.current?.scrollToEnd({ animated: true });
+            }}
             contentContainerStyle={tw('p-4 pb-8 flex-grow')}
             showsVerticalScrollIndicator={false}
             refreshControl={
@@ -1357,6 +1449,15 @@ export default function AiChatSessionScreen() {
                       </View>
                     );
                   })}
+
+                  <ListPaginationFooter
+                    compact
+                    shownCount={feedbacks.length}
+                    totalCount={feedbackTotal}
+                    hasMore={feedbackHasMore}
+                    loadingMore={loadingMoreFeedbacks}
+                    onLoadMore={() => void handleLoadMoreFeedbacks()}
+                  />
                 </View>
               )}
             </ScrollView>

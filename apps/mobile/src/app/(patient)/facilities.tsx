@@ -37,6 +37,7 @@ import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { FacilityDetailModal } from '@/components/modals';
 import { extractApiErrorInfo, extractApiErrorMessage } from '@/utils/apiError';
 import { openExternalHttpsUrl, openPhoneCall } from '@/utils/externalLinks';
@@ -138,6 +139,7 @@ export default function MedicalFacilitiesScreen() {
   >(null);
   const [items, setItems] = useState<FeTypes.FacilityDirectorySearchItem[]>([]);
   const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
   const [hasNextPage, setHasNextPage] = useState(false);
 
   // External Google Maps fallback (explicit user action ONLY)
@@ -156,6 +158,9 @@ export default function MedicalFacilitiesScreen() {
   );
   const actionLockRef = useRef(false);
   const latestSearchSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const searchingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
 
   const specialtyNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -215,15 +220,35 @@ export default function MedicalFacilitiesScreen() {
       }
 
       if (progRes.status === 'fulfilled') {
-        const progPage = normalizePaginatedList<Record<string, unknown>>(progRes.value);
-        const mapped = progPage.items
+        const allRawPrograms: Record<string, unknown>[] = [];
+        let progPage = normalizePaginatedList<Record<string, unknown>>(progRes.value, 1, 50);
+        allRawPrograms.push(...progPage.items);
+        let nextProgPage = 2;
+        while (progPage.hasNextPage && nextProgPage <= 5) {
+          const extraRes = await mobileApi
+            .careProgramRuleListPrograms({
+              query: { status: 'published', limit: 50, page: nextProgPage },
+            })
+            .catch(() => null);
+          if (!extraRes) break;
+          progPage = normalizePaginatedList<Record<string, unknown>>(extraRes, nextProgPage, 50);
+          if (progPage.items.length === 0) break;
+          allRawPrograms.push(...progPage.items);
+          nextProgPage += 1;
+        }
+        const seenPrograms = new Set<string>();
+        const mapped = allRawPrograms
           .map((item) => ({
             programCode: String(item.programCode ?? ''),
             name: String(item.name ?? item.programCode ?? ''),
             diseaseKey: String(item.diseaseKey ?? ''),
             isEnrolled: enrolledIds.has(String(item.id ?? item._id ?? '')),
           }))
-          .filter((p) => Boolean(p.programCode))
+          .filter((p) => {
+            if (!p.programCode || seenPrograms.has(p.programCode)) return false;
+            seenPrograms.add(p.programCode);
+            return true;
+          })
           .sort((a, b) => Number(b.isEnrolled) - Number(a.isEnrolled));
         setPrograms(mapped);
         if (mapped.length > 0) {
@@ -295,11 +320,16 @@ export default function MedicalFacilitiesScreen() {
   const runInternalSearch = useCallback(
     async (targetPage = 1, append = false) => {
       if (directoryDisabled) return;
+      if (append && (searchingRef.current || loadingMoreRef.current || loadMoreLockRef.current)) {
+        return;
+      }
       const body = buildInternalSearchBody(targetPage);
       if (!body) {
         if (!append) {
           setItems([]);
           setMappingStatus(null);
+          setPage(1);
+          setTotalCount(undefined);
           setHasNextPage(false);
         }
         return;
@@ -307,13 +337,20 @@ export default function MedicalFacilitiesScreen() {
 
       const seq = ++latestSearchSeqRef.current;
       if (append) {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
         setLoadingMore(true);
       } else {
+        loadMoreLockRef.current = false;
+        searchingRef.current = true;
         setSearching(true);
         setSearchError(null);
         // Clear stale results immediately when filters change per integration contract
         setItems([]);
         setMappingStatus(null);
+        setPage(1);
+        setTotalCount(undefined);
+        setHasNextPage(false);
         setExternalItems([]);
         setExternalError(null);
         setHasSearchedExternal(false);
@@ -327,10 +364,18 @@ export default function MedicalFacilitiesScreen() {
         };
         const payload = raw?.data ?? (res as unknown as FeTypes.FacilityDirectorySearchResponse['data']);
         const nextItems = Array.isArray(payload?.items) ? payload.items : [];
+        const rawTotal = payload?.pagination?.total;
 
         setMappingStatus(payload?.mappingStatus ?? 'matched');
-        setItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
+        setItems((prev) => {
+          if (!append) return nextItems;
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...nextItems.filter((item) => !seen.has(item.id))];
+        });
         setPage(Number(payload?.pagination?.page ?? targetPage));
+        setTotalCount(
+          typeof rawTotal === 'number' && Number.isFinite(rawTotal) ? rawTotal : undefined
+        );
         setHasNextPage(Boolean(payload?.pagination?.hasNextPage));
       } catch (err) {
         if (seq !== latestSearchSeqRef.current) return;
@@ -339,17 +384,29 @@ export default function MedicalFacilitiesScreen() {
           setDirectoryDisabled(true);
           return;
         }
-        setSearchError(
-          extractApiErrorMessage(err, 'mobile.facility_search_failed')
-        );
+        const msg = extractApiErrorMessage(err, 'mobile.facility_search_failed');
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error'),
+            text2: msg,
+          });
+        } else {
+          setSearchError(msg);
+        }
       } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
         if (seq === latestSearchSeqRef.current) {
+          searchingRef.current = false;
+          loadingMoreRef.current = false;
           setSearching(false);
           setLoadingMore(false);
         }
       }
     },
-    [buildInternalSearchBody, directoryDisabled]
+    [buildInternalSearchBody, directoryDisabled, t]
   );
 
   // Trigger search automatically when active catalog & selector/scope are ready
@@ -1146,7 +1203,7 @@ export default function MedicalFacilitiesScreen() {
                 </Text>
                 {!searching && items.length > 0 && (
                   <Text style={tw('text-xs text-slate-500 dark:text-slate-400')}>
-                    {t('mobile.facility_results_count', { count: items.length })}
+                    {t('mobile.facility_results_count', { count: totalCount ?? items.length })}
                   </Text>
                 )}
               </View>
@@ -1420,28 +1477,13 @@ export default function MedicalFacilitiesScreen() {
                     );
                   })}
 
-                  {hasNextPage && (
-                    <TouchableOpacity
-                      disabled={loadingMore}
-                      onPress={() => void runInternalSearch(page + 1, true)}
-                      style={tw(
-                        'py-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 items-center flex-row justify-center'
-                      )}
-                    >
-                      {loadingMore && (
-                        <ActivityIndicator
-                          size="small"
-                          color={twInstance.color('text-slate-700 dark:text-white')}
-                          style={tw('mr-2')}
-                        />
-                      )}
-                      <Text
-                        style={tw('text-xs font-bold text-slate-800 dark:text-slate-200')}
-                      >
-                        {t('mobile.load_more')}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+                  <ListPaginationFooter
+                    shownCount={items.length}
+                    totalCount={totalCount}
+                    hasMore={hasNextPage}
+                    loadingMore={loadingMore}
+                    onLoadMore={() => void runInternalSearch(page + 1, true)}
+                  />
                 </>
               )}
             </View>

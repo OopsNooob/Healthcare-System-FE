@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -24,10 +24,11 @@ import {
 import Toast from 'react-native-toast-message';
 import {
   mobileApi,
-  normalizePaginatedList,
+  normalizeCursorList,
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
@@ -110,12 +111,18 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
     type: 'resolve' | 'dismiss' | 'consult';
   } | null>(null);
   const [actionReason, setActionReason] = useState('');
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const patientNameCacheRef = useRef<Record<string, string>>({});
 
   const resolvePatientNames = useCallback(
     async (rawItems: Array<Record<string, unknown>>): Promise<Record<string, string>> => {
-      const nameMap: Record<string, string> = {};
+      const nameMap: Record<string, string> = { ...patientNameCacheRef.current };
       if (patientId && patientName) {
         nameMap[patientId] = patientName;
+        patientNameCacheRef.current[patientId] = patientName;
       }
       const idsToFetch = Array.from(
         new Set(
@@ -123,14 +130,18 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
             .map((item) => String(item.patientId ?? ''))
             .filter((id) => Boolean(id) && !nameMap[id])
         )
-      ).slice(0, 15);
+      );
 
       await Promise.allSettled(
         idsToFetch.map(async (id) => {
           const res = await mobileApi.usersFindProfile({ params: { id } });
           const raw = res as unknown as { data?: { fullName?: string }; fullName?: string };
           const fullName = raw?.data?.fullName ?? raw?.fullName;
-          if (fullName) nameMap[id] = String(fullName);
+          if (fullName) {
+            const resolved = String(fullName);
+            nameMap[id] = resolved;
+            patientNameCacheRef.current[id] = resolved;
+          }
         })
       );
       return nameMap;
@@ -161,23 +172,44 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
   const loadAlerts = useCallback(
     async (cursor?: string | null, append = false) => {
       if (!visible) return;
-      if (append) setLoadingMore(true);
-      else {
+      if (
+        append &&
+        (!cursor || loadingRef.current || loadingMoreRef.current || loadMoreLockRef.current)
+      ) {
+        return;
+      }
+
+      const seq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        loadingRef.current = true;
         setLoading(true);
+        setNextCursor(null);
+        setHasMore(false);
         setErrorMsg(null);
       }
 
       try {
         const res = await mobileApi.careAlertInbox({
           query: {
-            limit: 30,
+            limit: 20,
             ...(cursor ? { cursor } : {}),
             ...(statusFilter !== 'active' ? { status: statusFilter } : {}),
+            ...(patientId ? { patientId } : {}),
+            ...(enrollmentId ? { patientCareProgramId: enrollmentId } : {}),
           },
         });
-        const page = normalizePaginatedList<Record<string, unknown>>(res);
-        const rawItems = page.items;
+        if (seq !== reqSeqRef.current) return;
+
+        const cursorPage = normalizeCursorList<Record<string, unknown>>(res);
+        const rawItems = cursorPage.items;
         const nameMap = await resolvePatientNames(rawItems);
+        if (seq !== reqSeqRef.current) return;
+
         const mapped = rawItems
           .map((item) => mapRawAlert(item, nameMap))
           .filter((item) => {
@@ -188,20 +220,37 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
             return Boolean(item.id);
           });
 
-        setAlerts((prev) => (append ? [...prev, ...mapped] : mapped));
-        const rawMeta = res as unknown as { nextCursor?: string | null; hasNextPage?: boolean };
-        setNextCursor(rawMeta?.nextCursor ?? null);
-        setHasMore(Boolean(rawMeta?.hasNextPage ?? page.hasNextPage ?? rawMeta?.nextCursor));
+        setAlerts((prev) => {
+          if (!append) return mapped;
+          const seen = new Set(prev.map((a) => a.id));
+          return [...prev, ...mapped.filter((a) => !seen.has(a.id))];
+        });
+        setNextCursor(cursorPage.nextCursor ?? null);
+        setHasMore(Boolean(cursorPage.hasNextPage && cursorPage.nextCursor));
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         if (!append) {
           setErrorMsg(extractApiErrorMessage(err, 'mobile.load_care_alerts_failed'));
+        } else {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
         }
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          loadingRef.current = false;
+          loadingMoreRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [enrollmentId, patientId, patientName, resolvePatientNames, statusFilter, visible]
+    [enrollmentId, patientId, patientName, resolvePatientNames, statusFilter, t, visible]
   );
 
   useEffect(() => {
@@ -731,21 +780,14 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
               })
             )}
 
-            {hasMore && !loading && (
-              <TouchableOpacity
-                disabled={loadingMore}
-                onPress={() => void loadAlerts(nextCursor, true)}
-                style={tw(
-                  'py-3 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center flex-row'
-                )}
-              >
-                {loadingMore && (
-                  <ActivityIndicator size="small" color="#3b82f6" style={tw('mr-2')} />
-                )}
-                <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-200')}>
-                  {t('mobile.load_more')}
-                </Text>
-              </TouchableOpacity>
+            {!loading && !errorMsg && (
+              <ListPaginationFooter
+                shownCount={alerts.length}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                onLoadMore={() => void loadAlerts(nextCursor, true)}
+                compact
+              />
             )}
           </ScrollView>
 

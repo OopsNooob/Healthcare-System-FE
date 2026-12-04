@@ -48,10 +48,12 @@ import { resolveApiError } from '@healthcare/api-client';
 import {
   generateIdempotencyKey,
   mobileApi,
+  normalizePaginatedList,
   type FeTypes,
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useThemeContext } from '@/context/ThemeContext';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -152,7 +154,11 @@ export default function FamilyCompanionScreen() {
 
   const [activeTab, setActiveTab] = useState<'sent' | 'received'>('sent');
   const [links, setLinks] = useState<FeTypes.FamilyLink[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalLinks, setTotalLinks] = useState<number | undefined>(undefined);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [featureDisabled, setFeatureDisabled] = useState(false);
@@ -166,7 +172,11 @@ export default function FamilyCompanionScreen() {
   const [inviteMode, setInviteMode] = useState<'contact' | 'share'>('contact');
   const [contactQuery, setContactQuery] = useState('');
   const [contactResults, setContactResults] = useState<FeTypes.FamilyCompanionContactRecord[]>([]);
+  const [contactPage, setContactPage] = useState(1);
+  const [contactTotal, setContactTotal] = useState<number | undefined>(undefined);
+  const [contactHasMore, setContactHasMore] = useState(false);
   const [searchingContacts, setSearchingContacts] = useState(false);
+  const [loadingMoreContacts, setLoadingMoreContacts] = useState(false);
   const [selectedContact, setSelectedContact] =
     useState<FeTypes.FamilyCompanionContactRecord | null>(null);
   const [relationship, setRelationship] = useState<string>('child');
@@ -209,6 +219,9 @@ export default function FamilyCompanionScreen() {
 
   const actionLockRef = useRef(false);
   const loadSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const contactSeqRef = useRef(0);
+  const contactLoadMoreLockRef = useRef(false);
 
   const relationshipLabel = (rel?: string) => {
     if (!rel) return t('mobile.rel_caregiver');
@@ -329,52 +342,103 @@ export default function FamilyCompanionScreen() {
   };
 
   const loadLinks = useCallback(
-    async (silent = false, directionOverride?: 'sent' | 'received') => {
+    async (
+      silent = false,
+      directionOverride?: 'sent' | 'received',
+      targetPage = 1,
+      append = false,
+    ) => {
+      if (append && (loading || loadingMore || loadMoreLockRef.current || !hasMore)) {
+        return;
+      }
       const targetDirection = directionOverride ?? activeTab;
       const reqId = ++loadSeqRef.current;
-      if (!silent) setLoading(true);
-      setLoadError(null);
+      if (append) {
+        loadMoreLockRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        setLoadingMore(false);
+        if (!silent) {
+          setLoading(true);
+          setPage(1);
+          setTotalLinks(undefined);
+          setHasMore(false);
+        }
+        setLoadError(null);
+      }
       try {
         const res = await mobileApi.familyLinksList({
-          query: { direction: targetDirection, page: 1, limit: 50 },
+          query: { direction: targetDirection, page: targetPage, limit: 20 },
         });
         if (reqId !== loadSeqRef.current) return;
+        const pageData = normalizePaginatedList<FeTypes.FamilyLink>(res, targetPage, 20);
         setFeatureDisabled(false);
-        setLinks(Array.isArray(res?.data?.items) ? res.data.items : []);
+        setPage(pageData.page);
+        setTotalLinks(pageData.total);
+        setHasMore(pageData.hasNextPage);
+        setLinks((prev) => {
+          if (!append) return pageData.items;
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...pageData.items.filter((item) => !seen.has(item.id))];
+        });
       } catch (err) {
         if (reqId !== loadSeqRef.current) return;
         const resolved = resolveApiError(err);
         if (resolved?.key === 'FAMILY_COMPANION_DISABLED') {
           setFeatureDisabled(true);
           setLinks([]);
+          setPage(1);
+          setTotalLinks(0);
+          setHasMore(false);
           setLoadError(extractApiErrorMessage(err));
+        } else if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error'),
+            text2: extractApiErrorMessage(err, 'mobile.family_load_failed'),
+          });
         } else {
           setLoadError(extractApiErrorMessage(err, 'mobile.family_load_failed'));
         }
       } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
         if (reqId === loadSeqRef.current) {
           setLoading(false);
           setRefreshing(false);
+          setLoadingMore(false);
         }
       }
     },
-    [activeTab],
+    [activeTab, hasMore, loading, loadingMore, t],
   );
 
   useFocusEffect(
     useCallback(() => {
       void loadLinks(false);
-    }, [loadLinks]),
+    }, [activeTab]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void loadLinks(true);
-  }, [loadLinks]);
+    void loadLinks(true, activeTab, 1, false);
+  }, [activeTab, loadLinks]);
 
   // Contact search debounce when creating direct invitation
   useEffect(() => {
-    if (!createModalVisible || inviteMode !== 'contact') return;
+    const seq = ++contactSeqRef.current;
+    contactLoadMoreLockRef.current = false;
+    setLoadingMoreContacts(false);
+    setContactPage(1);
+    setContactTotal(undefined);
+    setContactHasMore(false);
+
+    if (!createModalVisible || inviteMode !== 'contact') {
+      setSearchingContacts(false);
+      return;
+    }
     const trimmed = contactQuery.trim();
     if (trimmed.length < 2) {
       setContactResults([]);
@@ -390,15 +454,28 @@ export default function FamilyCompanionScreen() {
           const res = await mobileApi.usersSearchFamilyCompanionContacts({
             query: { search: trimmed, page: 1, limit: 10 },
           });
-          if (!cancelled) {
-            setContactResults(normalizeContactsResponse(res));
+          if (!cancelled && seq === contactSeqRef.current) {
+            const pageData = normalizePaginatedList<FeTypes.FamilyCompanionContactRecord>(
+              res,
+              1,
+              10,
+            );
+            const items =
+              pageData.items.length > 0 ? pageData.items : normalizeContactsResponse(res);
+            setContactResults(items);
+            setContactPage(pageData.page);
+            setContactTotal(pageData.total || items.length);
+            setContactHasMore(pageData.hasNextPage);
           }
         } catch {
-          if (!cancelled) {
+          if (!cancelled && seq === contactSeqRef.current) {
             setContactResults([]);
+            setContactPage(1);
+            setContactTotal(0);
+            setContactHasMore(false);
           }
         } finally {
-          if (!cancelled) {
+          if (!cancelled && seq === contactSeqRef.current) {
             setSearchingContacts(false);
           }
         }
@@ -410,6 +487,56 @@ export default function FamilyCompanionScreen() {
       clearTimeout(timer);
     };
   }, [contactQuery, createModalVisible, inviteMode]);
+
+  const handleLoadMoreContacts = useCallback(async () => {
+    if (
+      !contactHasMore ||
+      searchingContacts ||
+      loadingMoreContacts ||
+      contactLoadMoreLockRef.current
+    ) {
+      return;
+    }
+    const trimmed = contactQuery.trim();
+    if (trimmed.length < 2) return;
+
+    const seq = contactSeqRef.current;
+    const nextPage = contactPage + 1;
+    contactLoadMoreLockRef.current = true;
+    setLoadingMoreContacts(true);
+    try {
+      const res = await mobileApi.usersSearchFamilyCompanionContacts({
+        query: { search: trimmed, page: nextPage, limit: 10 },
+      });
+      if (seq !== contactSeqRef.current) return;
+      const pageData = normalizePaginatedList<FeTypes.FamilyCompanionContactRecord>(
+        res,
+        nextPage,
+        10,
+      );
+      const nextItems =
+        pageData.items.length > 0 ? pageData.items : normalizeContactsResponse(res);
+      setContactResults((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...nextItems.filter((item) => !seen.has(item.id))];
+      });
+      setContactPage(pageData.page);
+      setContactTotal(pageData.total);
+      setContactHasMore(pageData.hasNextPage);
+    } catch (err) {
+      if (seq !== contactSeqRef.current) return;
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error'),
+        text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+      });
+    } finally {
+      contactLoadMoreLockRef.current = false;
+      if (seq === contactSeqRef.current) {
+        setLoadingMoreContacts(false);
+      }
+    }
+  }, [contactHasMore, contactPage, contactQuery, loadingMoreContacts, searchingContacts, t]);
 
   const handleRedeemSubmit = useCallback(
     async (overrideInput?: { invitationToken?: string; shortCode?: string }) => {
@@ -1031,7 +1158,8 @@ export default function FamilyCompanionScreen() {
             </TouchableOpacity>
           </View>
         ) : (
-          displayedLinks.map((link) => {
+          <>
+          {displayedLinks.map((link) => {
             const badge = getStatusBadgeClasses(link.status);
             const isBusy = busyLinkId === link.id;
             const display = resolveCounterpartyDisplay(link, activeTab);
@@ -1244,7 +1372,15 @@ export default function FamilyCompanionScreen() {
                 </View>
               </View>
             );
-          })
+          })}
+          <ListPaginationFooter
+            shownCount={displayedLinks.length}
+            totalCount={totalLinks}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadLinks(true, activeTab, page + 1, true)}
+          />
+          </>
         )}
       </ScrollView>
 
@@ -1366,6 +1502,14 @@ export default function FamilyCompanionScreen() {
                           </TouchableOpacity>
                         );
                       })}
+                      <ListPaginationFooter
+                        shownCount={contactResults.length}
+                        totalCount={contactTotal}
+                        hasMore={contactHasMore}
+                        loadingMore={loadingMoreContacts}
+                        onLoadMore={() => void handleLoadMoreContacts()}
+                        compact
+                      />
                     </View>
                   ) : contactQuery.trim().length >= 2 ? (
                     <Text style={tw('text-xs text-slate-400 dark:text-slate-500 mt-2')}>

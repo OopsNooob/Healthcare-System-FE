@@ -40,6 +40,34 @@ interface DataSummaryState {
   latestEnrollmentId?: string;
 }
 
+async function collectPaginatedExportItems<T extends Record<string, unknown>>(
+  fetchPage: (page: number) => Promise<unknown>,
+  limit: number,
+  maxPages = 10,
+): Promise<T[]> {
+  const collected: T[] = [];
+  const seen = new Set<string>();
+  let currentPage = 1;
+  let hasNext = true;
+
+  while (hasNext && currentPage <= maxPages) {
+    const res = await fetchPage(currentPage);
+    const pageData = normalizePaginatedList<T>(res, currentPage, limit);
+    for (let i = 0; i < pageData.items.length; i++) {
+      const item = pageData.items[i];
+      const key = String(item.id ?? item._id ?? `${currentPage}:${i}`);
+      if (!seen.has(key)) {
+        seen.add(key);
+        collected.push(item);
+      }
+    }
+    hasNext = Boolean(pageData.hasNextPage) && pageData.items.length > 0;
+    currentPage += 1;
+  }
+
+  return collected;
+}
+
 export const PrivacyDataModal: React.FC<PrivacyDataModalProps> = ({ visible, onClose }) => {
   const { t } = useTranslation();
   useThemeContext();
@@ -104,20 +132,46 @@ export const PrivacyDataModal: React.FC<PrivacyDataModalProps> = ({ visible, onC
       const [meRes, patientRes, metricsRes, consultRes, enrollRes] = await Promise.allSettled([
         mobileApi.usersGetMe(),
         mobileApi.patientProfileGetProfile(),
-        mobileApi.healthMetricsFindAll({ query: { page: 1, limit: 50 } }),
-        mobileApi.consultationsFindAll({ query: { page: 1, limit: 50 } }),
-        mobileApi.careEnrollmentList({ query: { page: 1, limit: 20 } }),
+        collectPaginatedExportItems<Record<string, unknown>>(
+          (p) => mobileApi.healthMetricsFindAll({ query: { page: p, limit: 100 } }),
+          100,
+          10,
+        ),
+        collectPaginatedExportItems<Record<string, unknown>>(
+          (p) => mobileApi.consultationsFindAll({ query: { page: p, limit: 100 } }),
+          100,
+          10,
+        ),
+        collectPaginatedExportItems<Record<string, unknown>>(
+          (p) => mobileApi.careEnrollmentList({ query: { page: p, limit: 50 } }),
+          50,
+          5,
+        ),
       ]);
 
-      const exportEnrollments =
-        enrollRes.status === 'fulfilled' ? normalizePaginatedList(enrollRes.value, 1, 20).items : [];
-      const firstExportEnrollment = exportEnrollments[0] as { id?: string; _id?: string } | undefined;
-      const firstExportEnrollmentId = firstExportEnrollment?.id || firstExportEnrollment?._id;
-      const reportsVal = firstExportEnrollmentId
-        ? await mobileApi
-            .careReportList({ params: { id: firstExportEnrollmentId }, query: {} })
-            .catch(() => null)
-        : null;
+      const exportEnrollments = enrollRes.status === 'fulfilled' ? enrollRes.value : [];
+      const reportResults = await Promise.allSettled(
+        exportEnrollments.slice(0, 10).map((enr) => {
+          const eid = String(enr.id ?? enr._id ?? '');
+          return eid
+            ? mobileApi.careReportList({ params: { id: eid }, query: {} })
+            : Promise.resolve(null);
+        }),
+      );
+      const exportReports: Record<string, unknown>[] = [];
+      const seenReportIds = new Set<string>();
+      for (const rr of reportResults) {
+        if (rr.status !== 'fulfilled' || !rr.value) continue;
+        const items = normalizePaginatedList<Record<string, unknown>>(rr.value, 1, 50).items;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const rid = String(item.id ?? item._id ?? `${exportReports.length}:${i}`);
+          if (!seenReportIds.has(rid)) {
+            seenReportIds.add(rid);
+            exportReports.push(item);
+          }
+        }
+      }
 
       const exportData = {
         exportedAt: new Date().toISOString(),
@@ -125,12 +179,10 @@ export const PrivacyDataModal: React.FC<PrivacyDataModalProps> = ({ visible, onC
         scope: 'full_personal_health_record',
         user: meRes.status === 'fulfilled' ? meRes.value : user,
         patientProfile: patientRes.status === 'fulfilled' ? patientRes.value : null,
-        healthMetrics:
-          metricsRes.status === 'fulfilled' ? normalizePaginatedList(metricsRes.value, 1, 50).items : [],
-        consultations:
-          consultRes.status === 'fulfilled' ? normalizePaginatedList(consultRes.value, 1, 50).items : [],
+        healthMetrics: metricsRes.status === 'fulfilled' ? metricsRes.value : [],
+        consultations: consultRes.status === 'fulfilled' ? consultRes.value : [],
         careEnrollments: exportEnrollments,
-        careReports: reportsVal ? normalizePaginatedList(reportsVal, 1, 20).items : [],
+        careReports: exportReports,
       };
 
       const fileName = `Personal_Health_Data_${new Date().toISOString().split('T')[0]}.json`;

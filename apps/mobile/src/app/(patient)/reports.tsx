@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -148,11 +148,13 @@ export default function ReportsScreen() {
   } | null>(null);
   const [summaryRes, setSummaryRes] =
     useState<FeTypes.CareReportGenerateSummaryResponse | null>(null);
+  const reqSeqRef = useRef(0);
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const loadReportsData = useCallback(
     async (opts?: { silent?: boolean }) => {
+      const seq = ++reqSeqRef.current;
       if (!opts?.silent) {
         setLoading(true);
       }
@@ -167,7 +169,16 @@ export default function ReportsScreen() {
         const [meResult, metricsResult, statsResult, alertsResult, enrollmentsResult] =
           await Promise.allSettled([
             mobileApi.usersGetMe(),
-            mobileApi.healthMetricsFindAll({ query: { limit: 100 } }),
+            mobileApi.healthMetricsFindAll({
+              query: {
+                page: 1,
+                limit: 100,
+                startDate,
+                endDate,
+                sortBy: 'recordedAt',
+                sortOrder: -1,
+              },
+            }),
             mobileApi.healthMetricsGetStatistics({
               params: { type: 'blood_pressure' },
               query: { metricType: 'blood_pressure', startDate, endDate },
@@ -176,6 +187,8 @@ export default function ReportsScreen() {
             mobileApi.careEnrollmentList({ query: { page: 1, limit: 20 } }),
           ]);
 
+        if (seq !== reqSeqRef.current) return;
+
         if (meResult.status === 'fulfilled' && meResult.value) {
           const me = meResult.value as unknown as Record<string, unknown>;
           setPatientName(String(me.fullName || ''));
@@ -183,12 +196,52 @@ export default function ReportsScreen() {
         }
 
         if (metricsResult.status === 'fulfilled') {
-          const list = normalizePaginatedList<Record<string, unknown>>(metricsResult.value, 1, 100).items;
-          setRawMetrics(list);
+          let pageData = normalizePaginatedList<Record<string, unknown>>(
+            metricsResult.value,
+            1,
+            100
+          );
+          const collected = [...pageData.items];
+          let nextPage = 2;
+          while (pageData.hasNextPage && nextPage <= 5) {
+            const nextRes = await mobileApi
+              .healthMetricsFindAll({
+                query: {
+                  page: nextPage,
+                  limit: 100,
+                  startDate,
+                  endDate,
+                  sortBy: 'recordedAt',
+                  sortOrder: -1,
+                },
+              })
+              .catch(() => null);
+            if (seq !== reqSeqRef.current) return;
+            if (!nextRes) break;
+            pageData = normalizePaginatedList<Record<string, unknown>>(nextRes, nextPage, 100);
+            if (pageData.items.length === 0) break;
+            collected.push(...pageData.items);
+            nextPage += 1;
+          }
+          const seenMetricKeys = new Set<string>();
+          const dedupedMetrics = collected.filter((m, idx) => {
+            const key =
+              getObjectId(m) ||
+              `${String(m.metricType ?? m.type ?? '')}:${String(m.recordedAt ?? m.createdAt ?? idx)}`;
+            if (seenMetricKeys.has(key)) return false;
+            seenMetricKeys.add(key);
+            return true;
+          });
+          setRawMetrics(dedupedMetrics);
         }
 
         if (statsResult.status === 'fulfilled' && statsResult.value) {
-          setBpStats(statsResult.value as unknown as Record<string, unknown>);
+          const rawStats = statsResult.value as unknown as Record<string, unknown>;
+          const unwrappedStats =
+            rawStats.data && typeof rawStats.data === 'object'
+              ? (rawStats.data as Record<string, unknown>)
+              : rawStats;
+          setBpStats(unwrappedStats);
         } else {
           setBpStats(null);
         }
@@ -247,16 +300,20 @@ export default function ReportsScreen() {
                 ? reportsListResult.value
                 : [];
             const firstId = reports[0] ? getObjectId(reports[0]) : '';
+            if (seq !== reqSeqRef.current) return;
             if (firstId) {
               const reportDetail = await mobileApi.careReportGet({ params: { id: firstId } });
+              if (seq !== reqSeqRef.current) return;
               setActiveReport(reportDetail);
               try {
                 const summary = await mobileApi.careReportGenerateSummary({
                   params: { id: firstId },
                   body: { audience: 'patient', language: apiLanguage },
                 });
+                if (seq !== reqSeqRef.current) return;
                 setSummaryRes(summary);
               } catch {
+                if (seq !== reqSeqRef.current) return;
                 setSummaryRes(null);
               }
             } else {
@@ -270,10 +327,13 @@ export default function ReportsScreen() {
           }
         }
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         setLoadError(extractApiErrorMessage(err, 'mobile.reports_load_failed'));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [timeRange, apiLanguage]
@@ -407,9 +467,11 @@ export default function ReportsScreen() {
   const avgSys =
     typeof bpStats?.averageSystolic === 'number'
       ? Math.round(bpStats.averageSystolic)
-      : bpPoints.length > 0
-        ? Math.round(bpPoints.reduce((acc, p) => acc + p.sys, 0) / bpPoints.length)
-        : null;
+      : typeof bpStats?.average === 'number'
+        ? Math.round(bpStats.average)
+        : bpPoints.length > 0
+          ? Math.round(bpPoints.reduce((acc, p) => acc + p.sys, 0) / bpPoints.length)
+          : null;
   const avgDia =
     typeof bpStats?.averageDiastolic === 'number'
       ? Math.round(bpStats.averageDiastolic)

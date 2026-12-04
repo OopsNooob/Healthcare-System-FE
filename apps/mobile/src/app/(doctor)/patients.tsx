@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction, i18n as I18nInstance } from 'i18next';
 import {
@@ -35,6 +35,7 @@ import {
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -318,11 +319,17 @@ export default function DoctorPatientsScreen() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'enrolled' | 'unenrolled'>('all');
 
   const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const programMapRef = useRef<Record<string, PublishedProgramOption>>({});
+  const alertCountByPatientRef = useRef<Record<string, number>>({});
 
   // Enroll Modal state
   const [enrollModalVisible, setEnrollModalVisible] = useState(false);
@@ -346,58 +353,78 @@ export default function DoctorPatientsScreen() {
   const [patientProfileVisible, setPatientProfileVisible] = useState(false);
   const [careAlertsVisible, setCareAlertsVisible] = useState(false);
 
-  const loadPatients = useCallback(async (targetPage = 1, append = false) => {
-    if (append) setLoadingMore(true);
-    else if (!refreshing) setLoading(true);
-    setErrorMsg(null);
-
-    try {
-      const [enrollRes, programsRes, consultRes, alertsRes] = await Promise.all([
-        mobileApi.careEnrollmentList({
-          query: { page: targetPage, limit: 50, sortOrder: -1 },
-        }),
-        targetPage === 1
-          ? mobileApi.careProgramRuleListPrograms({
-              query: { status: 'published', page: 1, limit: 30 },
-            })
-          : Promise.resolve(null),
-        targetPage === 1
-          ? mobileApi.consultationsFindAll({
-              query: { page: 1, limit: 30, sortOrder: -1 },
-            })
-          : Promise.resolve(null),
-        targetPage === 1
-          ? mobileApi.careAlertInbox({ query: { limit: 50 } })
-          : Promise.resolve(null),
-      ]);
-
-      const programMap: Record<string, PublishedProgramOption> = {};
-      if (programsRes) {
-        const progItems = normalizePaginatedList<Record<string, unknown>>(programsRes).items;
-        const progOptions: PublishedProgramOption[] = progItems
-          .map((p) => ({
-            id: String(p.id ?? p._id ?? ''),
-            name: String(p.name ?? ''),
-            diseaseKey: String(p.diseaseKey ?? ''),
-            description: String(p.description ?? ''),
-          }))
-          .filter((p) => Boolean(p.id));
-        setPublishedPrograms(progOptions);
-        for (const p of progOptions) programMap[p.id] = p;
-        setSelectedProgramId((prev) => prev || progOptions[0]?.id || '');
+  const loadPatients = useCallback(
+    async (targetPage = 1, append = false, opts?: { isRefresh?: boolean }) => {
+      if (append && (loading || loadingMore || loadMoreLockRef.current)) return;
+      const reqSeq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        if (!opts?.isRefresh) setLoading(true);
+        setPage(1);
+        setHasMore(false);
       }
+      setErrorMsg(null);
 
-      const alertCountByPatient: Record<string, number> = {};
-      if (alertsRes) {
-        const alertItems = normalizePaginatedList<Record<string, unknown>>(alertsRes).items;
-        for (const a of alertItems) {
-          const pId = String(a.patientId ?? '');
-          if (pId) alertCountByPatient[pId] = (alertCountByPatient[pId] ?? 0) + 1;
+      try {
+        const [enrollRes, programsRes, consultRes, alertsRes] = await Promise.all([
+          mobileApi.careEnrollmentList({
+            query: { page: targetPage, limit: 15, sortOrder: -1 },
+          }),
+          targetPage === 1
+            ? mobileApi.careProgramRuleListPrograms({
+                query: { status: 'published', page: 1, limit: 50 },
+              })
+            : Promise.resolve(null),
+          targetPage === 1
+            ? mobileApi.consultationsFindAll({
+                query: { page: 1, limit: 30, sortOrder: -1 },
+              })
+            : Promise.resolve(null),
+          targetPage === 1
+            ? mobileApi.careAlertInbox({ query: { limit: 50 } })
+            : Promise.resolve(null),
+        ]);
+
+        if (reqSeq !== reqSeqRef.current) return;
+
+        if (programsRes) {
+          const progItems = normalizePaginatedList<Record<string, unknown>>(programsRes).items;
+          const progOptions: PublishedProgramOption[] = progItems
+            .map((p) => ({
+              id: String(p.id ?? p._id ?? ''),
+              name: String(p.name ?? ''),
+              diseaseKey: String(p.diseaseKey ?? ''),
+              description: String(p.description ?? ''),
+            }))
+            .filter((p) => Boolean(p.id));
+          setPublishedPrograms(progOptions);
+          const nextProgMap: Record<string, PublishedProgramOption> = {};
+          for (const p of progOptions) nextProgMap[p.id] = p;
+          programMapRef.current = nextProgMap;
+          setSelectedProgramId((prev) => prev || progOptions[0]?.id || '');
         }
-      }
+        const programMap = programMapRef.current;
 
-      const enrollmentPage = normalizePaginatedList<Record<string, unknown>>(enrollRes);
-      const rawEnrollments = enrollmentPage.items;
+        if (alertsRes) {
+          const alertItems = normalizePaginatedList<Record<string, unknown>>(alertsRes).items;
+          const nextAlertsMap: Record<string, number> = {};
+          for (const a of alertItems) {
+            const pId = String(a.patientId ?? '');
+            if (pId) nextAlertsMap[pId] = (nextAlertsMap[pId] ?? 0) + 1;
+          }
+          alertCountByPatientRef.current = nextAlertsMap;
+        }
+        const alertCountByPatient = alertCountByPatientRef.current;
+
+        const enrollmentPage = normalizePaginatedList<Record<string, unknown>>(
+          enrollRes,
+          targetPage,
+          15
+        );
+        const rawEnrollments = enrollmentPage.items;
 
       // Collect unique patient IDs + fallback names from consultations
       const patientNameFallback: Record<string, string> = {};
@@ -481,7 +508,6 @@ export default function DoctorPatientsScreen() {
 
       await Promise.allSettled(
         Array.from(allPatientIdsToResolve)
-          .slice(0, 50)
           .map(async (pId) => {
             const [profRes, metricRes] = await Promise.allSettled([
               profileNames[pId]
@@ -560,9 +586,9 @@ export default function DoctorPatientsScreen() {
                 query: {
                   type: 'doctor_review',
                   page: 1,
-                  limit: 10,
+                  limit: 20,
                   sortBy: 'scheduledFor',
-                  sortOrder: 1,
+                  sortOrder: -1,
                 },
               }),
               mobileApi.careTaskTasks({
@@ -687,25 +713,40 @@ export default function DoctorPatientsScreen() {
         };
       });
 
+      if (reqSeq !== reqSeqRef.current) return;
+
       setPatients((prev) =>
         append
           ? mergeDoctorPatientRecords(prev, enrolledRows, unenrolledRows)
           : mergeDoctorPatientRecords([], enrolledRows, unenrolledRows)
       );
-      setPage(targetPage);
+      setPage(enrollmentPage.page);
+      setTotalCount(enrollmentPage.total);
 
       const totalPages = Number(enrollmentPage.totalPages ?? 1);
-      setHasMore(Boolean(enrollmentPage.hasNextPage) || targetPage < totalPages);
+      setHasMore(Boolean(enrollmentPage.hasNextPage) || enrollmentPage.page < totalPages);
     } catch (err) {
+      if (reqSeq !== reqSeqRef.current) return;
       if (!append) {
         setErrorMsg(extractApiErrorMessage(err, 'mobile.load_patients_failed'));
+      } else {
+        Toast.show({
+          type: 'error',
+          text1: t('mobile.error'),
+          text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+        });
       }
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
-      setRefreshing(false);
+      if (append) {
+        loadMoreLockRef.current = false;
+      }
+      if (reqSeq === reqSeqRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
+      }
     }
-  }, [refreshing, t]);
+  }, [loading, loadingMore, t]);
 
   useEffect(() => {
     void loadPatients(1, false);
@@ -714,7 +755,7 @@ export default function DoctorPatientsScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    void loadPatients(1, false);
+    void loadPatients(1, false, { isRefresh: true });
   };
 
   const enrollmentStatusLabel = (status?: EnrollmentStatus): string => {
@@ -1311,23 +1352,6 @@ export default function DoctorPatientsScreen() {
                 </TouchableOpacity>
               </View>
             ))}
-
-            {hasMore && (
-              <TouchableOpacity
-                disabled={loadingMore}
-                onPress={() => void loadPatients(page + 1, true)}
-                style={tw(
-                  'py-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 items-center justify-center flex-row'
-                )}
-              >
-                {loadingMore && (
-                  <ActivityIndicator size="small" color="#3b82f6" style={tw('mr-2')} />
-                )}
-                <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-200')}>
-                  {t('mobile.load_more')}
-                </Text>
-              </TouchableOpacity>
-            )}
           </>
         ) : (
           <View style={tw('items-center justify-center py-20')}>
@@ -1345,6 +1369,16 @@ export default function DoctorPatientsScreen() {
               {t('mobile.try_different_search_patients')}
             </Text>
           </View>
+        )}
+
+        {!loading && !errorMsg && (
+          <ListPaginationFooter
+            shownCount={patients.length}
+            totalCount={totalCount}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadPatients(page + 1, true)}
+          />
         )}
       </ScrollView>
 

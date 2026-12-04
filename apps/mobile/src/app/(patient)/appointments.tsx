@@ -36,6 +36,7 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
 import {
@@ -99,11 +100,16 @@ export default function AppointmentsScreen() {
   const [activeTab, setActiveTab] = useState<'upcoming' | 'history'>('upcoming');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [upcomingList, setUpcomingList] = useState<AppointmentViewItem[]>([]);
-  const [historyList, setHistoryList] = useState<AppointmentViewItem[]>([]);
+  const [allAppointments, setAllAppointments] = useState<AppointmentViewItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 15_000);
@@ -129,20 +135,65 @@ export default function AppointmentsScreen() {
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
+  const { upcomingList, historyList } = useMemo(() => {
+    const upcoming: AppointmentViewItem[] = [];
+    const history: AppointmentViewItem[] = [];
+    for (const apt of allAppointments) {
+      if (
+        ['Completed', 'Cancelled', 'Declined', 'Interrupted', 'NoShow'].includes(apt.status) ||
+        apt.requestStatus === 'expired'
+      ) {
+        history.push(apt);
+      } else {
+        upcoming.push(apt);
+      }
+    }
+    return { upcomingList: upcoming, historyList: history };
+  }, [allAppointments]);
+
   const loadData = useCallback(
-    async (isRefresh = false) => {
-      if (!isRefresh) setLoading(true);
+    async (
+      targetPage = 1,
+      append = false,
+      isRefresh = false,
+      preserveLoadedPages = false,
+    ) => {
+      const reqSeq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        setLoadingMore(true);
+      } else if (!isRefresh) {
+        setLoading(true);
+        setPage(1);
+        setHasMore(false);
+      }
       setErrorMsg(null);
       try {
-        const [meRes, upcomingRes, allRes, reviewsRes] = await Promise.all([
-          mobileApi.usersGetMe().catch(() => null),
-          mobileApi.consultationsUpcoming().catch(() => null),
-          mobileApi.consultationsFindAll({ query: { page: 1, limit: 60, sortOrder: -1 } }),
-          mobileApi.reviewsFindAll({ query: { page: 1, limit: 60 } }).catch(() => null),
+        const storeUser = useSharedAuthStore.getState().user as
+          | Record<string, unknown>
+          | null
+          | undefined;
+        let meId = String(storeUser?.id ?? storeUser?._id ?? '');
+        if (!meId) {
+          const meRes = await mobileApi.usersGetMe().catch(() => null);
+          const meObj = (meRes ?? {}) as Record<string, unknown>;
+          meId = String(meObj._id ?? meObj.id ?? '');
+        }
+
+        const [upcomingRes, allRes, reviewsRes] = await Promise.all([
+          !append ? mobileApi.consultationsUpcoming().catch(() => null) : Promise.resolve(null),
+          mobileApi.consultationsFindAll({
+            query: { page: targetPage, limit: 15, sortOrder: -1 },
+          }),
+          meId
+            ? mobileApi.reviewsFindAll({ query: { patientId: meId, page: 1, limit: 100 } }).catch(() => null)
+            : Promise.resolve(null),
         ]);
 
-        const meId = String(((meRes ?? {}) as Record<string, unknown>)._id ?? ((meRes ?? {}) as Record<string, unknown>).id ?? '');
-        const allItems = normalizePaginatedList<Record<string, unknown>>(allRes).items;
+        if (reqSeq !== reqSeqRef.current) return;
+
+        const pagedAll = normalizePaginatedList<Record<string, unknown>>(allRes, targetPage, 15);
+        const allItems = pagedAll.items;
         const upcomingItems = Array.isArray(upcomingRes?.data)
           ? (upcomingRes.data as Record<string, unknown>[])
           : [];
@@ -353,28 +404,60 @@ export default function AppointmentsScreen() {
           };
         };
 
+        if (reqSeq !== reqSeqRef.current) return;
+
         const mapped = Array.from(mergedMap.values()).map(mapItem);
-        const upcoming: AppointmentViewItem[] = [];
-        const history: AppointmentViewItem[] = [];
-
-        for (const apt of mapped) {
-          if (
-            ['Completed', 'Cancelled', 'Declined', 'Interrupted', 'NoShow'].includes(apt.status) ||
-            apt.requestStatus === 'expired'
-          ) {
-            history.push(apt);
-          } else {
-            upcoming.push(apt);
+        setAllAppointments((prev) => {
+          if (append) {
+            const seen = new Set(prev.map((item) => item.id));
+            const next = [...prev];
+            for (const item of mapped) {
+              if (!seen.has(item.id)) {
+                seen.add(item.id);
+                next.push(item);
+              }
+            }
+            return next;
           }
-        }
+          if (preserveLoadedPages && prev.length > 0) {
+            const freshById = new Map(mapped.map((item) => [item.id, item]));
+            const remainingOld = prev.filter((item) => !freshById.has(item.id));
+            return [...mapped, ...remainingOld];
+          }
+          return mapped;
+        });
 
-        setUpcomingList(upcoming);
-        setHistoryList(history);
+        if (append) {
+          setPage(pagedAll.page);
+          setTotalCount(pagedAll.total);
+          setHasMore(pagedAll.hasNextPage);
+        } else if (!preserveLoadedPages) {
+          setPage(pagedAll.page);
+          setTotalCount(pagedAll.total);
+          setHasMore(pagedAll.hasNextPage);
+        } else {
+          setTotalCount(pagedAll.total);
+        }
       } catch (err) {
-        setErrorMsg(extractApiErrorMessage(err));
+        if (reqSeq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error_generic', 'Error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
+        } else if (!preserveLoadedPages) {
+          setErrorMsg(extractApiErrorMessage(err));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (append) {
+          loadMoreLockRef.current = false;
+          setLoadingMore(false);
+        }
+        if (reqSeq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [dateLocale, t],
@@ -383,7 +466,7 @@ export default function AppointmentsScreen() {
   const didMountFocusRef = useRef(false);
 
   useEffect(() => {
-    void loadData(false);
+    void loadData(1, false, false, false);
   }, [loadData]);
 
   useFocusEffect(
@@ -392,7 +475,7 @@ export default function AppointmentsScreen() {
         didMountFocusRef.current = true;
         return;
       }
-      void loadData(true);
+      void loadData(1, false, true, true);
     }, [loadData]),
   );
 
@@ -401,7 +484,7 @@ export default function AppointmentsScreen() {
       void connectConsultationsSocket(token);
     }
     const onChanged = () => {
-      void loadData(true);
+      void loadData(1, false, true, true);
     };
     consultationsSocket.on(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onChanged);
     consultationsSocket.on(SOCKET_EVENTS.QUEUE_CHANGED, onChanged);
@@ -412,6 +495,13 @@ export default function AppointmentsScreen() {
       consultationsSocket.off(SOCKET_EVENTS.QUEUE_CALLED, onChanged);
     };
   }, [loadData, token]);
+
+  const handleLoadMore = useCallback(() => {
+    if (loading || loadingMore || refreshing || !hasMore || loadMoreLockRef.current) {
+      return;
+    }
+    void loadData(page + 1, true, false, false);
+  }, [hasMore, loadData, loading, loadingMore, page, refreshing]);
 
   const statusLabel = (status: AppointmentViewItem['status']) => {
     const map: Record<AppointmentViewItem['status'], string> = {
@@ -438,7 +528,7 @@ export default function AppointmentsScreen() {
       });
       await mobileApi.consultationsRecordWaitingRoomPresence({ params: { id: apt.id } }).catch(() => null);
       const q = res?.queue;
-      setUpcomingList((prev) =>
+      setAllAppointments((prev) =>
         prev.map((item) =>
           item.id === apt.id
             ? {
@@ -483,17 +573,22 @@ export default function AppointmentsScreen() {
     try {
       const now = new Date();
       const twoWeeks = new Date(now.getTime() + 14 * 86400_000);
-      const res = await mobileApi.availabilitySlotsListAvailable({
-        params: { doctorId: apt.doctorId },
-        query: {
-          from: now.toISOString(),
-          to: twoWeeks.toISOString(),
-          page: 1,
-          limit: 100,
-        },
-      });
-      const items = normalizePaginatedList<Record<string, unknown>>(res).items;
-      const mapped: SlotOption[] = items
+      const collectedSlots: Record<string, unknown>[] = [];
+      for (let slotPage = 1; slotPage <= 3; slotPage++) {
+        const res = await mobileApi.availabilitySlotsListAvailable({
+          params: { doctorId: apt.doctorId },
+          query: {
+            from: now.toISOString(),
+            to: twoWeeks.toISOString(),
+            page: slotPage,
+            limit: 100,
+          },
+        });
+        const pagedSlots = normalizePaginatedList<Record<string, unknown>>(res, slotPage, 100);
+        collectedSlots.push(...pagedSlots.items);
+        if (!pagedSlots.hasNextPage || pagedSlots.items.length < 100) break;
+      }
+      const mapped: SlotOption[] = collectedSlots
         .filter((s) => !s.status || s.status === 'available')
         .map((s) => {
           const startAt = String(s.startAt ?? '');
@@ -553,7 +648,7 @@ export default function AppointmentsScreen() {
         text1: t('mobile.rescheduled_title', 'Appointment rescheduled'),
         text2: chosen ? `${chosen.dateLabel} • ${chosen.timeLabel}` : undefined,
       });
-      void loadData(true);
+      void loadData(1, false, true, true);
     } catch (err) {
       Toast.show({
         type: 'error',
@@ -573,7 +668,7 @@ export default function AppointmentsScreen() {
         params: { id: selectedAptForNote.id },
         body: { patientNotes: noteDraft.trim() },
       });
-      setUpcomingList((prev) =>
+      setAllAppointments((prev) =>
         prev.map((item) =>
           item.id === selectedAptForNote.id ? { ...item, patientNotes: noteDraft.trim() } : item,
         ),
@@ -615,7 +710,7 @@ export default function AppointmentsScreen() {
         const data = (res?.data ?? {}) as Record<string, unknown>;
         savedId = String(data._id ?? data.id ?? '');
       }
-      setHistoryList((prev) =>
+      setAllAppointments((prev) =>
         prev.map((item) =>
           item.id === selectedAptForReview.id
             ? { ...item, existingReviewId: savedId || item.existingReviewId, userRating: rating, userComment: comment }
@@ -661,7 +756,7 @@ export default function AppointmentsScreen() {
                 text1: t('mobile.success', 'Success'),
                 text2: t('mobile.appointment_cancelled_success', 'Appointment cancelled successfully'),
               });
-              void loadData(true);
+              void loadData(1, false, true, true);
             } catch (err) {
               Toast.show({
                 type: 'error',
@@ -798,7 +893,7 @@ export default function AppointmentsScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              void loadData(true);
+              void loadData(1, false, true, false);
             }}
             tintColor="#0f172a"
             colors={['#0f172a']}
@@ -818,7 +913,7 @@ export default function AppointmentsScreen() {
             )}
           >
             <Text style={tw('text-sm text-red-500 text-center mb-4')}>{errorMsg}</Text>
-            <TouchableOpacity onPress={() => void loadData(false)} style={tw('bg-brand px-6 py-3 rounded-2xl')}>
+            <TouchableOpacity onPress={() => void loadData(1, false, false, false)} style={tw('bg-brand px-6 py-3 rounded-2xl')}>
               <Text style={tw('text-slate-900 font-bold text-sm')}>{t('mobile.retry', 'Retry')}</Text>
             </TouchableOpacity>
           </View>
@@ -1346,6 +1441,14 @@ export default function AppointmentsScreen() {
                     </View>
                   ))
                 : renderEmptyState('history'))}
+
+            <ListPaginationFooter
+              shownCount={allAppointments.length}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={handleLoadMore}
+            />
           </>
         )}
       </ScrollView>

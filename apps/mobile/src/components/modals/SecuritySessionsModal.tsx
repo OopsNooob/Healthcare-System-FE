@@ -71,6 +71,7 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
   } = useAuthSessions();
 
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [isRefreshingToken, setIsRefreshingToken] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
@@ -115,9 +116,18 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
     }
   }, [updateCurrentUser, user?.authProvider, user?.email, user?.hasPassword]);
 
+  const loadSessionsSafe = useCallback(async () => {
+    setSessionsError(null);
+    try {
+      await loadSessions();
+    } catch (err) {
+      setSessionsError(extractApiErrorMessage(err, 'mobile.sessions_load_failed'));
+    }
+  }, [loadSessions]);
+
   const loadAllSessionData = useCallback(async () => {
-    await Promise.allSettled([fetchSessionInfo(), loadSessions()]);
-  }, [fetchSessionInfo, loadSessions]);
+    await Promise.allSettled([fetchSessionInfo(), loadSessionsSafe()]);
+  }, [fetchSessionInfo, loadSessionsSafe]);
 
   useEffect(() => {
     if (visible) {
@@ -460,7 +470,7 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
                 {t('mobile.active_sessions_list', 'Active Sessions')}
               </Text>
               <TouchableOpacity
-                onPress={() => void loadSessions()}
+                onPress={() => void loadSessionsSafe()}
                 disabled={isLoadingSessions || anyBusy}
                 style={tw('flex-row items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800')}
               >
@@ -475,6 +485,20 @@ export const SecuritySessionsModal: React.FC<SecuritySessionsModalProps> = ({
               <View style={tw('gap-2.5')}>
                 <Skeleton className="h-20 w-full rounded-2xl" />
                 <Skeleton className="h-20 w-full rounded-2xl" />
+              </View>
+            ) : sessionsError ? (
+              <View style={tw('p-4 rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 items-center gap-2')}>
+                <Text style={tw('text-xs font-semibold text-rose-700 dark:text-rose-300 text-center')}>
+                  {sessionsError}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => void loadSessionsSafe()}
+                  style={tw('px-4 py-1.5 rounded-xl bg-rose-600')}
+                >
+                  <Text style={tw('text-xs font-bold text-white')}>
+                    {t('mobile.retry', 'Retry')}
+                  </Text>
+                </TouchableOpacity>
               </View>
             ) : activeSessions.length === 0 ? (
               <View style={tw('p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 items-center')}>

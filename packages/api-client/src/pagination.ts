@@ -136,6 +136,8 @@ export function normalizePaginatedList<T = Record<string, unknown>>(
     items = raw.items as T[];
   } else if (Array.isArray(raw.data)) {
     items = raw.data as T[];
+  } else if (Array.isArray(raw.messages)) {
+    items = raw.messages as T[];
   } else if (envelopeData) {
     items = extractArrayFromRecord<T>(envelopeData) ?? [];
   } else {
@@ -238,6 +240,8 @@ export function normalizeCursorList<T = Record<string, unknown>>(
     items = raw.items as T[];
   } else if (Array.isArray(raw.data)) {
     items = raw.data as T[];
+  } else if (Array.isArray(raw.messages)) {
+    items = raw.messages as T[];
   } else if (envelopeData) {
     items = extractArrayFromRecord<T>(envelopeData) ?? [];
   } else {

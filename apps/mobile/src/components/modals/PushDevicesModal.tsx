@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,6 +24,7 @@ import { extractApiErrorContext } from '@healthcare/api-client';
 import { mobileApi, type FeTypes } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useThemeContext } from '@/context/ThemeContext';
 import { extractApiErrorMessage } from '@/utils/apiError';
@@ -48,6 +49,7 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
   const [devices, setDevices] = useState<FeTypes.DeviceTokenResponse[]>([]);
   const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
   const [hasNextPage, setHasNextPage] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -59,13 +61,39 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
   const nativePushReady = isNativePushAvailable();
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const pageRef = useRef(1);
+  const hasNextPageRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
 
   const loadDevices = useCallback(
-    async (mode: 'initial' | 'refresh' | 'more' = 'initial', currentPage = page) => {
-      if (mode === 'initial') setLoading(true);
+    async (mode: 'initial' | 'refresh' | 'more' = 'initial', currentPage = pageRef.current) => {
+      if (
+        mode === 'more' &&
+        (loadingRef.current ||
+          loadingMoreRef.current ||
+          loadMoreLockRef.current ||
+          !hasNextPageRef.current)
+      ) {
+        return;
+      }
+
+      const seq = ++reqSeqRef.current;
+      if (mode === 'initial') {
+        loadingRef.current = true;
+        setLoading(true);
+      }
       if (mode === 'refresh') setRefreshing(true);
-      if (mode === 'more') setLoadingMore(true);
-      if (mode !== 'more') setError(null);
+      if (mode === 'more') {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        setError(null);
+      }
 
       const targetPage = mode === 'more' ? currentPage + 1 : 1;
 
@@ -77,18 +105,29 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
           getCachedRegisteredDevice(),
         ]);
 
+        if (seq !== reqSeqRef.current) return;
+
         setCurrentDeviceId(cached?.id ?? null);
         const rows = Array.isArray(res?.data) ? res.data : [];
         const remoteHasNext = Boolean(res?.pagination?.hasNextPage);
+        const remoteTotal = (res?.pagination as { total?: number } | undefined)?.total;
 
         setDevices((prev) => {
           if (mode !== 'more') return rows;
           const seen = new Set(prev.map((d) => d.id));
           return [...prev, ...rows.filter((d) => !seen.has(d.id))];
         });
+        pageRef.current = targetPage;
         setPage(targetPage);
+        hasNextPageRef.current = remoteHasNext;
         setHasNextPage(remoteHasNext);
+        if (typeof remoteTotal === 'number') {
+          setTotalCount(remoteTotal);
+        } else if (mode !== 'more') {
+          setTotalCount(undefined);
+        }
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         const msg = extractApiErrorMessage(err, 'mobile.push_devices_load_error');
         if (mode === 'more') {
           Toast.show({
@@ -100,19 +139,26 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
           setError(msg);
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (mode === 'more') {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          loadingRef.current = false;
+          loadingMoreRef.current = false;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [page, t],
+    [t],
   );
 
   useEffect(() => {
     if (visible) {
       void loadDevices('initial', 1);
     }
-  }, [visible]);
+  }, [loadDevices, visible]);
 
   const handleRegisterCurrent = async () => {
     if (isRegistering || removingId) return;
@@ -523,23 +569,14 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
                   );
                 })}
 
-                {hasNextPage ? (
-                  <TouchableOpacity
-                    disabled={loadingMore}
-                    onPress={() => void loadDevices('more', page)}
-                    style={tw(
-                      'py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 items-center justify-center',
-                    )}
-                  >
-                    {loadingMore ? (
-                      <ActivityIndicator size="small" color={twInstance.color('text-slate-600')} />
-                    ) : (
-                      <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-200')}>
-                        {t('mobile.load_more', 'Load more')}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                ) : null}
+                <ListPaginationFooter
+                  shownCount={devices.length}
+                  totalCount={totalCount}
+                  hasMore={hasNextPage}
+                  loadingMore={loadingMore}
+                  onLoadMore={() => void loadDevices('more', page)}
+                  compact
+                />
               </View>
             )}
           </ScrollView>

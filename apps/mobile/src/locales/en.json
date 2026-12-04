@@ -1400,6 +1400,11 @@
   "mobile.unable_to_load": "Unable to Load",
   "mobile.load_error_title": "Unable to Load Data",
   "mobile.load_more": "Load more",
+  "mobile.pagination_showing": "Showing {{shown}} of {{total}} results",
+  "mobile.pagination_showing_count": "Showing {{shown}} results",
+  "mobile.pagination_all_loaded": "All results loaded",
+  "mobile.pagination_loading_more": "Loading more...",
+  "mobile.pagination_load_more_error": "Unable to load more items. Please try again.",
   "mobile.pull_to_refresh_hint": "Pull down to refresh or adjust filters.",
   "mobile.no_documents_selected": "No verification documents attached yet.",
   "mobile.status_ready_to_upload": "Ready to Upload",
@@ -3069,5 +3074,6 @@
   "mobile.ai_assistant_messages": "AI replies",
   "mobile.ai_conversation_type_label": "Consultation topic",
   "mobile.ai_conversation_rating_label": "Rating",
-  "mobile.ai_summary_day1_cutoff_note": "Note: Periodic care reports aggregate days finalized before 00:00. Readings and tasks logged today will automatically appear in the next AI summary."
+  "mobile.ai_summary_day1_cutoff_note": "Note: Periodic care reports aggregate days finalized before 00:00. Readings and tasks logged today will automatically appear in the next AI summary.",
+  "mobile.sessions_load_failed": "Unable to load active sessions."
 }

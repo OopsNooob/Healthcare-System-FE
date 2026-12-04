@@ -43,6 +43,7 @@ import {
   type FeTypes,
 } from '@repo/shared-hooks';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { MarkdownText } from '@/components/ui/MarkdownText';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
@@ -104,7 +105,12 @@ export default function AiChatHistoryScreen() {
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [page, setPage] = useState(1);
+  const [totalConversations, setTotalConversations] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+
+  const hasLoadedRef = useRef(false);
+  const convReqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState<'active' | 'favorites' | 'archived'>('active');
   const [selectedType, setSelectedType] = useState<ConversationType | 'all'>('all');
@@ -127,8 +133,14 @@ export default function AiChatHistoryScreen() {
   const [myFeedbacksModalVisible, setMyFeedbacksModalVisible] = useState(false);
   const [loadingMyFeedbacks, setLoadingMyFeedbacks] = useState(false);
   const [refreshingMyFeedbacks, setRefreshingMyFeedbacks] = useState(false);
+  const [loadingMoreFeedbacks, setLoadingMoreFeedbacks] = useState(false);
   const [myFeedbacks, setMyFeedbacks] = useState<MyAiFeedbackItem[]>([]);
+  const [feedbackPage, setFeedbackPage] = useState(1);
+  const [feedbackTotal, setFeedbackTotal] = useState(0);
+  const [feedbackHasMore, setFeedbackHasMore] = useState(false);
   const [myFeedbacksError, setMyFeedbacksError] = useState<string | null>(null);
+  const feedbackReqSeqRef = useRef(0);
+  const feedbackLoadMoreLockRef = useRef(false);
 
   useEffect(() => {
     if (prefill && handledPrefillRef.current !== prefill) {
@@ -143,8 +155,15 @@ export default function AiChatHistoryScreen() {
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const fetchConversations = useCallback(
-    async (targetPage = 1, append = false, opts?: { showLoader?: boolean }) => {
-      if (opts?.showLoader && !append) {
+    async (
+      targetPage = 1,
+      append = false,
+      opts?: { showLoader?: boolean; preserveLoadedPages?: boolean }
+    ) => {
+      const reqSeq = ++convReqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+      } else if (opts?.showLoader) {
         setLoading(true);
       }
       setLoadError(null);
@@ -179,6 +198,8 @@ export default function AiChatHistoryScreen() {
           !append ? mobileApi.aiAssistantGetUserConversationSummary() : Promise.resolve(null),
         ]);
 
+        if (reqSeq !== convReqSeqRef.current) return;
+
         if (listResult.status === 'rejected') {
           throw listResult.reason;
         }
@@ -189,9 +210,32 @@ export default function AiChatHistoryScreen() {
           20
         );
 
-        setConversations((prev) => (append ? [...prev, ...parsed.items] : parsed.items));
-        setPage(parsed.page);
-        setHasMore(parsed.hasNextPage);
+        hasLoadedRef.current = true;
+        setConversations((prev) => {
+          if (append) {
+            const seen = new Set(prev.map((item) => getConvId(item)).filter(Boolean));
+            const next = [...prev];
+            for (const item of parsed.items) {
+              const cid = getConvId(item);
+              if (cid && seen.has(cid)) continue;
+              if (cid) seen.add(cid);
+              next.push(item);
+            }
+            return next;
+          }
+          if (opts?.preserveLoadedPages && prev.length > 0) {
+            const freshIds = new Set(parsed.items.map((item) => getConvId(item)).filter(Boolean));
+            const olderItems = prev.filter((item) => !freshIds.has(getConvId(item)));
+            return [...parsed.items, ...olderItems];
+          }
+          return parsed.items;
+        });
+
+        if (!opts?.preserveLoadedPages || append) {
+          setPage(parsed.page);
+          setHasMore(parsed.hasNextPage);
+        }
+        setTotalConversations(parsed.total);
 
         if (summaryResult.status === 'fulfilled' && summaryResult.value) {
           const sumData = (summaryResult.value as { data?: UserSummaryStats })?.data;
@@ -200,14 +244,15 @@ export default function AiChatHistoryScreen() {
           }
         }
       } catch (error) {
-        if (!append) {
+        if (reqSeq !== convReqSeqRef.current) return;
+        if (!append && !opts?.preserveLoadedPages) {
           setLoadError(
             extractApiErrorMessage(
               error,
               t('mobile.ai_load_conversations_error', 'Unable to load AI consultation history.')
             )
           );
-        } else {
+        } else if (append) {
           Toast.show({
             type: 'error',
             text1: t('mobile.error', 'Error'),
@@ -218,9 +263,14 @@ export default function AiChatHistoryScreen() {
           });
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (append) {
+          loadMoreLockRef.current = false;
+          setLoadingMore(false);
+        }
+        if (reqSeq === convReqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [activeSearch, activeTab, selectedType, t]
@@ -228,19 +278,22 @@ export default function AiChatHistoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void fetchConversations(1, false, { showLoader: conversations.length === 0 });
-    }, [fetchConversations, conversations.length])
+      void fetchConversations(1, false, {
+        showLoader: !hasLoadedRef.current,
+        preserveLoadedPages: hasLoadedRef.current,
+      });
+    }, [fetchConversations])
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void fetchConversations(1, false);
+    void fetchConversations(1, false, { preserveLoadedPages: false });
   }, [fetchConversations]);
 
   const handleLoadMore = () => {
-    if (loadingMore || !hasMore) return;
+    if (loading || refreshing || loadingMore || !hasMore || loadMoreLockRef.current) return;
     setLoadingMore(true);
-    void fetchConversations(page + 1, true);
+    void fetchConversations(page + 1, true, { preserveLoadedPages: false });
   };
 
   const handleSearchSubmit = () => {
@@ -253,6 +306,9 @@ export default function AiChatHistoryScreen() {
       });
       return;
     }
+    hasLoadedRef.current = false;
+    setPage(1);
+    setHasMore(false);
     setActiveSearch(trimmed);
   };
 
@@ -409,40 +465,99 @@ export default function AiChatHistoryScreen() {
     }
   };
 
-  const loadMyFeedbacks = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshingMyFeedbacks(true);
-    } else {
-      setLoadingMyFeedbacks(true);
-    }
-    setMyFeedbacksError(null);
-    try {
-      const res = await mobileApi.aiFeedbacksGetMyFeedbacks({
-        query: {
-          page: 1,
-          limit: 20,
-          sortOrder: -1,
-        },
-      });
-      const parsed = normalizePaginatedList<MyAiFeedbackItem>(res, 1, 20);
-      setMyFeedbacks(parsed.items);
-    } catch (error) {
-      setMyFeedbacksError(
-        extractApiErrorMessage(
-          error,
-          t('mobile.ai_my_feedbacks_load_error', 'Could not load your submitted AI feedback.'),
-        ),
-      );
-    } finally {
-      setLoadingMyFeedbacks(false);
-      setRefreshingMyFeedbacks(false);
-    }
-  }, [t]);
+  const loadMyFeedbacks = useCallback(
+    async (targetPage = 1, append = false, isRefresh = false) => {
+      const reqSeq = ++feedbackReqSeqRef.current;
+      if (append) {
+        feedbackLoadMoreLockRef.current = true;
+        setLoadingMoreFeedbacks(true);
+      } else if (isRefresh) {
+        setRefreshingMyFeedbacks(true);
+      } else {
+        setLoadingMyFeedbacks(true);
+        setFeedbackPage(1);
+        setFeedbackHasMore(false);
+      }
+      setMyFeedbacksError(null);
+      try {
+        const res = await mobileApi.aiFeedbacksGetMyFeedbacks({
+          query: {
+            page: targetPage,
+            limit: 15,
+            sortOrder: -1,
+          },
+        });
+        if (reqSeq !== feedbackReqSeqRef.current) return;
+        const parsed = normalizePaginatedList<MyAiFeedbackItem>(res, targetPage, 15);
+        let mergedCount = parsed.items.length;
+        setMyFeedbacks((prev) => {
+          if (!append) {
+            mergedCount = parsed.items.length;
+            return parsed.items;
+          }
+          const seen = new Set(
+            prev.map((item) => String(item._id ?? item.id ?? '')).filter(Boolean),
+          );
+          const merged = [...prev];
+          for (const item of parsed.items) {
+            const id = String(item._id ?? item.id ?? '');
+            if (id && seen.has(id)) continue;
+            if (id) seen.add(id);
+            merged.push(item);
+          }
+          mergedCount = merged.length;
+          return merged;
+        });
+        setFeedbackPage(parsed.page);
+        setFeedbackTotal(parsed.total);
+        setFeedbackHasMore(mergedCount < parsed.total && parsed.items.length > 0);
+      } catch (error) {
+        if (reqSeq !== feedbackReqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error', 'Error'),
+            text2: extractApiErrorMessage(error, 'mobile.pagination_load_more_error'),
+          });
+        } else {
+          setMyFeedbacksError(
+            extractApiErrorMessage(
+              error,
+              t('mobile.ai_my_feedbacks_load_error', 'Could not load your submitted AI feedback.'),
+            ),
+          );
+        }
+      } finally {
+        if (append) {
+          feedbackLoadMoreLockRef.current = false;
+          setLoadingMoreFeedbacks(false);
+        }
+        if (reqSeq === feedbackReqSeqRef.current) {
+          setLoadingMyFeedbacks(false);
+          setRefreshingMyFeedbacks(false);
+        }
+      }
+    },
+    [t],
+  );
 
   const handleOpenMyFeedbacks = () => {
     if (loadingMyFeedbacks) return;
     setMyFeedbacksModalVisible(true);
-    void loadMyFeedbacks(false);
+    void loadMyFeedbacks(1, false, false);
+  };
+
+  const handleLoadMoreFeedbacks = () => {
+    if (
+      loadingMyFeedbacks ||
+      refreshingMyFeedbacks ||
+      loadingMoreFeedbacks ||
+      !feedbackHasMore ||
+      feedbackLoadMoreLockRef.current
+    ) {
+      return;
+    }
+    void loadMyFeedbacks(feedbackPage + 1, true, false);
   };
 
   const formatDate = (dateStr?: string) => {
@@ -518,9 +633,12 @@ export default function AiChatHistoryScreen() {
           <Search color={isDark ? '#94a3b8' : '#64748b'} size={18} style={tw('mr-2')} />
           <TextInput
             value={searchInput}
-            onChangeText={(val) => {
+              onChangeText={(val) => {
               setSearchInput(val);
               if (!val.trim() && activeSearch) {
+                hasLoadedRef.current = false;
+                setPage(1);
+                setHasMore(false);
                 setActiveSearch('');
               }
             }}
@@ -534,6 +652,11 @@ export default function AiChatHistoryScreen() {
             <TouchableOpacity
               onPress={() => {
                 setSearchInput('');
+                if (activeSearch) {
+                  hasLoadedRef.current = false;
+                  setPage(1);
+                  setHasMore(false);
+                }
                 setActiveSearch('');
               }}
               style={tw('p-1')}
@@ -555,7 +678,14 @@ export default function AiChatHistoryScreen() {
             return (
               <TouchableOpacity
                 key={tab}
-                onPress={() => setActiveTab(tab)}
+                onPress={() => {
+                  if (activeTab !== tab) {
+                    hasLoadedRef.current = false;
+                    setPage(1);
+                    setHasMore(false);
+                  }
+                  setActiveTab(tab);
+                }}
                 style={tw(
                   `flex-1 px-2 py-2 rounded-xl items-center justify-center border ${
                     active
@@ -581,7 +711,14 @@ export default function AiChatHistoryScreen() {
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tw('gap-2 pb-1')}>
           <TouchableOpacity
-            onPress={() => setSelectedType('all')}
+            onPress={() => {
+              if (selectedType !== 'all') {
+                hasLoadedRef.current = false;
+                setPage(1);
+                setHasMore(false);
+              }
+              setSelectedType('all');
+            }}
             style={tw(
               `px-3 py-1.5 rounded-full border ${
                 selectedType === 'all'
@@ -607,7 +744,14 @@ export default function AiChatHistoryScreen() {
             return (
               <TouchableOpacity
                 key={ct.value}
-                onPress={() => setSelectedType(ct.value)}
+                onPress={() => {
+                  if (selectedType !== ct.value) {
+                    hasLoadedRef.current = false;
+                    setPage(1);
+                    setHasMore(false);
+                  }
+                  setSelectedType(ct.value);
+                }}
                 style={tw(
                   `px-3 py-1.5 rounded-full border ${
                     selected
@@ -790,21 +934,13 @@ export default function AiChatHistoryScreen() {
               );
             })}
 
-            {hasMore && (
-              <TouchableOpacity
-                onPress={handleLoadMore}
-                disabled={loadingMore}
-                style={tw('mt-2 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 items-center')}
-              >
-                {loadingMore ? (
-                  <ActivityIndicator size="small" color="#6366f1" />
-                ) : (
-                  <Text style={tw('text-sm font-bold text-indigo-600 dark:text-indigo-400')}>
-                    {t('mobile.load_more', 'Load more')}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            )}
+            <ListPaginationFooter
+              shownCount={conversations.length}
+              totalCount={totalConversations}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={handleLoadMore}
+            />
           </>
         )}
       </ScrollView>
@@ -1092,7 +1228,7 @@ export default function AiChatHistoryScreen() {
               refreshControl={
                 <RefreshControl
                   refreshing={refreshingMyFeedbacks}
-                  onRefresh={() => void loadMyFeedbacks(true)}
+                  onRefresh={() => void loadMyFeedbacks(1, false, true)}
                   tintColor={isDark ? '#34d399' : '#10b981'}
                 />
               }
@@ -1110,7 +1246,7 @@ export default function AiChatHistoryScreen() {
                     {myFeedbacksError}
                   </Text>
                   <TouchableOpacity
-                    onPress={() => void loadMyFeedbacks(false)}
+                    onPress={() => void loadMyFeedbacks(1, false, false)}
                     style={tw('bg-emerald-600 px-5 py-2.5 rounded-xl')}
                   >
                     <Text style={tw('text-white font-bold text-sm')}>{t('mobile.retry', 'Retry')}</Text>
@@ -1159,6 +1295,17 @@ export default function AiChatHistoryScreen() {
                     )}
                   </TouchableOpacity>
                 ))
+              )}
+
+              {!loadingMyFeedbacks && !myFeedbacksError && (
+                <ListPaginationFooter
+                  compact
+                  shownCount={myFeedbacks.length}
+                  totalCount={feedbackTotal}
+                  hasMore={feedbackHasMore}
+                  loadingMore={loadingMoreFeedbacks}
+                  onLoadMore={handleLoadMoreFeedbacks}
+                />
               )}
             </ScrollView>
           </View>

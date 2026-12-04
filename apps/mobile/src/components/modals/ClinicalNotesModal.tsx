@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -26,6 +26,7 @@ import {
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
@@ -59,6 +60,10 @@ export const ClinicalNotesModal: React.FC<ClinicalNotesModalProps> = ({
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
+  const [hasMore, setHasMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [consultations, setConsultations] = useState<ConsultationNoteItem[]>([]);
   const [selectedConsultationId, setSelectedConsultationId] = useState(consultationId ?? '');
@@ -66,84 +71,191 @@ export const ClinicalNotesModal: React.FC<ClinicalNotesModalProps> = ({
   const [newNote, setNewNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const loadConsultations = useCallback(async () => {
-    if (!visible) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      let rows: Array<Record<string, unknown>> = [];
-      if (consultationId) {
-        const single = await mobileApi.consultationsFindOne({
-          params: { id: consultationId },
-        });
-        const raw = single as unknown as { data?: Record<string, unknown> } & Record<string, unknown>;
-        const doc = raw.data && typeof raw.data === 'object' ? raw.data : raw;
-        if (doc && (doc.id || doc._id)) rows = [doc];
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const hasMoreRef = useRef(false);
+  const selectedIdRef = useRef(selectedConsultationId);
+  selectedIdRef.current = selectedConsultationId;
+
+  const loadConsultations = useCallback(
+    async (
+      targetPage = 1,
+      append = false,
+      opts?: { preserveSelection?: boolean; preserveLoadedPages?: boolean },
+    ) => {
+      if (!visible) return;
+      if (
+        append &&
+        (consultationId ||
+          loadingRef.current ||
+          loadingMoreRef.current ||
+          loadMoreLockRef.current ||
+          !hasMoreRef.current)
+      ) {
+        return;
+      }
+
+      const seq = ++reqSeqRef.current;
+      const preserveSelection = opts?.preserveSelection ?? false;
+      const preserveLoadedPages = opts?.preserveLoadedPages ?? false;
+
+      if (append) {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
       } else {
-        const listRes = await mobileApi.consultationsFindAll({
-          query: {
-            page: 1,
-            limit: 30,
-            sortOrder: -1,
-            ...(patientId ? { patientId } : {}),
-          },
-        });
-        rows = normalizePaginatedList<Record<string, unknown>>(listRes).items;
-        if (patientId) {
-          rows = rows.filter((item) => {
-            const pRaw = item.patient ?? item.patientId;
-            const pId =
-              typeof pRaw === 'object' && pRaw !== null
-                ? String((pRaw as Record<string, unknown>)._id ?? (pRaw as Record<string, unknown>).id ?? '')
-                : String(pRaw ?? '');
-            return !pId || pId === patientId;
+        loadMoreLockRef.current = false;
+        loadingRef.current = true;
+        setLoading(true);
+        if (!preserveLoadedPages) {
+          setPage(1);
+          setTotalCount(undefined);
+          hasMoreRef.current = false;
+          setHasMore(false);
+        }
+        setErrorMsg(null);
+      }
+
+      try {
+        let rows: Array<Record<string, unknown>> = [];
+        let pageMeta: { page: number; total: number; hasNextPage: boolean } = {
+          page: 1,
+          total: 1,
+          hasNextPage: false,
+        };
+
+        if (consultationId) {
+          const single = await mobileApi.consultationsFindOne({
+            params: { id: consultationId },
           });
+          if (seq !== reqSeqRef.current) return;
+          const raw = single as unknown as { data?: Record<string, unknown> } & Record<string, unknown>;
+          const doc = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+          if (doc && (doc.id || doc._id)) rows = [doc];
+        } else {
+          const listRes = await mobileApi.consultationsFindAll({
+            query: {
+              page: targetPage,
+              limit: 15,
+              sortOrder: -1,
+              ...(patientId ? { patientId } : {}),
+            },
+          });
+          if (seq !== reqSeqRef.current) return;
+          const pageData = normalizePaginatedList<Record<string, unknown>>(listRes, targetPage, 15);
+          pageMeta = {
+            page: pageData.page,
+            total: pageData.total,
+            hasNextPage: pageData.hasNextPage,
+          };
+          rows = pageData.items;
+          if (patientId) {
+            rows = rows.filter((item) => {
+              const pRaw = item.patient ?? item.patientId;
+              const pId =
+                typeof pRaw === 'object' && pRaw !== null
+                  ? String((pRaw as Record<string, unknown>)._id ?? (pRaw as Record<string, unknown>).id ?? '')
+                  : String(pRaw ?? '');
+              return !pId || pId === patientId;
+            });
+          }
+        }
+
+        const mapped: ConsultationNoteItem[] = rows
+          .map((item) => {
+            const id = String(item.id ?? item._id ?? '');
+            const rawDate = String(
+              item.completedAt ?? item.scheduledStartAt ?? item.requestedAt ?? item.createdAt ?? ''
+            );
+            return {
+              id,
+              requestStatus: String(item.requestStatus ?? ''),
+              doctorNotes: String(item.doctorNotes ?? ''),
+              patientNotes: String(item.patientNotes ?? ''),
+              sessionStatus: String(item.sessionStatus ?? ''),
+              dateLabel: rawDate
+                ? new Date(rawDate).toLocaleString(dateLocale, {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : '—',
+            };
+          })
+          .filter((item) => Boolean(item.id));
+
+        let resolvedList = mapped;
+        setConsultations((prev) => {
+          if (append) {
+            const seen = new Set(prev.map((c) => c.id));
+            resolvedList = [...prev, ...mapped.filter((c) => !seen.has(c.id))];
+            return resolvedList;
+          }
+          if (preserveLoadedPages && prev.length > mapped.length) {
+            const freshById = new Map(mapped.map((c) => [c.id, c]));
+            const tail = prev.filter((c) => !freshById.has(c.id));
+            resolvedList = [...mapped, ...tail];
+            return resolvedList;
+          }
+          return mapped;
+        });
+
+        if (!consultationId) {
+          if (!preserveLoadedPages || append) {
+            setPage(pageMeta.page);
+            hasMoreRef.current = pageMeta.hasNextPage;
+            setHasMore(pageMeta.hasNextPage);
+          }
+          if (pageMeta.total > 0 || !append) {
+            setTotalCount(pageMeta.total || undefined);
+          }
+        }
+
+        if (!append) {
+          const preservedId =
+            preserveSelection &&
+            selectedIdRef.current &&
+            resolvedList.some((c) => c.id === selectedIdRef.current)
+              ? selectedIdRef.current
+              : '';
+          const targetId = consultationId || preservedId || resolvedList[0]?.id || '';
+          setSelectedConsultationId(targetId);
+          selectedIdRef.current = targetId;
+          const selected = resolvedList.find((c) => c.id === targetId);
+          setNewNote(selected ? selected.doctorNotes : '');
+        }
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error'),
+            text2: extractApiErrorMessage(err, 'mobile.load_clinical_notes_failed'),
+          });
+        } else {
+          setErrorMsg(extractApiErrorMessage(err, 'mobile.load_clinical_notes_failed'));
+        }
+      } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          loadingRef.current = false;
+          loadingMoreRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
         }
       }
-
-      const mapped: ConsultationNoteItem[] = rows
-        .map((item) => {
-          const id = String(item.id ?? item._id ?? '');
-          const rawDate = String(
-            item.completedAt ?? item.scheduledStartAt ?? item.requestedAt ?? item.createdAt ?? ''
-          );
-          return {
-            id,
-            requestStatus: String(item.requestStatus ?? ''),
-            doctorNotes: String(item.doctorNotes ?? ''),
-            patientNotes: String(item.patientNotes ?? ''),
-            sessionStatus: String(item.sessionStatus ?? ''),
-            dateLabel: rawDate
-              ? new Date(rawDate).toLocaleString(dateLocale, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : '—',
-          };
-        })
-        .filter((item) => Boolean(item.id));
-
-      setConsultations(mapped);
-      const targetId = consultationId || mapped[0]?.id || '';
-      setSelectedConsultationId(targetId);
-      const selected = mapped.find((c) => c.id === targetId);
-      if (selected) {
-        setNewNote(selected.doctorNotes);
-      } else {
-        setNewNote('');
-      }
-    } catch (err) {
-      setErrorMsg(extractApiErrorMessage(err, 'mobile.load_clinical_notes_failed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [consultationId, dateLocale, patientId, visible]);
+    },
+    [consultationId, dateLocale, patientId, t, visible],
+  );
 
   useEffect(() => {
     if (visible) {
-      void loadConsultations();
+      void loadConsultations(1, false);
     }
   }, [loadConsultations, visible]);
 
@@ -173,18 +285,24 @@ export const ClinicalNotesModal: React.FC<ClinicalNotesModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      const trimmed = newNote.trim();
       await mobileApi.consultationsUpdate({
         params: { id: selectedConsultationId },
         body: {
-          doctorNotes: newNote.trim(),
+          doctorNotes: trimmed,
         },
       });
+      setConsultations((prev) =>
+        prev.map((c) =>
+          c.id === selectedConsultationId ? { ...c, doctorNotes: trimmed } : c
+        )
+      );
       Toast.show({
         type: 'success',
         text1: t('mobile.note_saved'),
         text2: t('mobile.clinical_note_recorded_msg'),
       });
-      await loadConsultations();
+      await loadConsultations(1, false, { preserveSelection: true, preserveLoadedPages: true });
       onSaved?.();
     } catch (err) {
       Toast.show({
@@ -463,6 +581,16 @@ export const ClinicalNotesModal: React.FC<ClinicalNotesModalProps> = ({
                         ) : null}
                       </View>
                     ))}
+                    {!consultationId && (
+                      <ListPaginationFooter
+                        shownCount={consultations.length}
+                        totalCount={totalCount}
+                        hasMore={hasMore}
+                        loadingMore={loadingMore}
+                        onLoadMore={() => void loadConsultations(page + 1, true)}
+                        compact
+                      />
+                    )}
                   </View>
                 </View>
               </>

@@ -36,7 +36,9 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
+import Toast from 'react-native-toast-message';
 
 type RawRecord = Record<string, unknown>;
 type ThreadFilter = 'all' | 'online' | 'active';
@@ -99,136 +101,192 @@ export default function DoctorChatListScreen() {
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<ThreadFilter>('all');
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
+  const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const profileCacheRef = useRef<Map<string, { name: string; avatarUrl?: string }>>(new Map());
+  const latestMsgCacheRef = useRef<Map<string, { content: string; sentAt: string }>>(new Map());
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const hasMoreRef = useRef(false);
+  const isLoadingRef = useRef(true);
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
-  const loadThreads = useCallback(async () => {
-    try {
-      setLoadError(null);
-      const fallbackPatient = t('mobile.patient_fallback', 'Patient');
+  const loadThreads = useCallback(
+    async (opts?: {
+      targetPage?: number;
+      append?: boolean;
+      silent?: boolean;
+      preserveLoadedPages?: boolean;
+    }) => {
+      const targetPage = opts?.targetPage ?? 1;
+      const append = opts?.append ?? false;
+      const silent = opts?.silent ?? false;
+      const preserveLoadedPages = opts?.preserveLoadedPages ?? false;
 
-      const [consultationsRes, chatRes] = await Promise.all([
-        mobileApi.consultationsFindAll({
-          query: { page: 1, limit: 40, sortOrder: -1 },
-        }),
-        mobileApi.chatFindAll({
-          query: { page: 1, limit: 50, sortOrder: -1 },
-        }),
-      ]);
-
-      const consultationItems = normalizePaginatedList<RawRecord>(consultationsRes).items;
-      const chatItems = normalizePaginatedList<RawRecord>(chatRes).items;
-
-      const latestMessageByConsultation = new Map<
-        string,
-        { content: string; sentAt: string }
-      >();
-
-      for (const msg of chatItems) {
-        const cid = String(msg.consultationId ?? '');
-        if (!cid || latestMessageByConsultation.has(cid)) continue;
-        const rawAttachments = Array.isArray(msg.attachments) ? msg.attachments : [];
-        const rawContent = typeof msg.content === 'string' ? msg.content.trim() : '';
-        const preview =
-          rawContent ||
-          (rawAttachments.length > 0
-            ? t('mobile.attachment_preview', 'Sent an attachment')
-            : '');
-        const sentAt = String(msg.sentAt ?? msg.createdAt ?? '');
-        latestMessageByConsultation.set(cid, { content: preview, sentAt });
+      if (
+        append &&
+        (isLoadingRef.current || loadMoreLockRef.current || !hasMoreRef.current)
+      ) {
+        return;
       }
 
-      const rawThreads: ChatThreadItem[] = [];
-      const seenConsultations = new Set<string>();
-      for (const c of consultationItems) {
-        const cid = String(c._id ?? c.id ?? '');
-        if (!cid || seenConsultations.has(cid)) continue;
-        seenConsultations.add(cid);
-
-        const patient = extractPatientMeta(c.patientId, fallbackPatient);
-        const latest = latestMessageByConsultation.get(cid);
-        rawThreads.push({
-          consultationId: cid,
-          patientId: patient.id,
-          patientName: patient.name,
-          avatarUrl: patient.avatarUrl,
-          mode: String(c.mode ?? ''),
-          requestStatus: String(c.requestStatus ?? ''),
-          sessionStatus: String(c.sessionStatus ?? 'scheduled'),
-          queueJoinedAt: typeof c.queueJoinedAt === 'string' ? c.queueJoinedAt : undefined,
-          calledAt: typeof c.calledAt === 'string' ? c.calledAt : undefined,
-          scheduledStartAt: String(c.scheduledStartAt ?? c.createdAt ?? ''),
-          lastMessage:
-            latest?.content ||
-            String(c.reason ?? t('mobile.tap_to_start_chat', 'Tap to message patient')),
-          lastMessageAt: latest?.sentAt || String(c.updatedAt ?? c.scheduledStartAt ?? c.createdAt ?? ''),
-          isOnline: false,
-        });
-      }
-
-      const missingIds = Array.from(
-        new Set(
-          rawThreads
-            .filter(
-              (row) =>
-                row.patientId &&
-                row.patientName === fallbackPatient &&
-                !profileCacheRef.current.has(row.patientId),
-            )
-            .map((row) => row.patientId),
-        ),
-      );
-
-      if (missingIds.length > 0) {
-        await Promise.all(
-          missingIds.slice(0, 12).map(async (pid) => {
-            try {
-              const profileRes = await mobileApi.usersFindProfile({ params: { id: pid } });
-              const data = ((profileRes as unknown as { data?: RawRecord })?.data ?? profileRes) as RawRecord;
-              const name =
-                (typeof data?.fullName === 'string' && data.fullName.trim()) ||
-                [data?.firstName, data?.lastName]
-                  .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-                  .join(' ')
-                  .trim();
-              const avatarUrl =
-                typeof data?.avatarUrl === 'string' && data.avatarUrl.startsWith('http')
-                  ? data.avatarUrl
-                  : undefined;
-              if (name) {
-                profileCacheRef.current.set(pid, { name, avatarUrl });
-              }
-            } catch {
-              // Keep fallback label
-            }
-          }),
-        );
-      }
-
-      const patientIds = Array.from(
-        new Set(rawThreads.map((row) => row.patientId).filter(Boolean)),
-      );
-      let onlineSet = new Set<string>();
-      if (patientIds.length > 0) {
-        try {
-          const presenceRes = await mobileApi.presenceCheckUsersStatus({
-            body: { userIds: patientIds },
-          } as unknown as FeTypes.PresenceCheckUsersStatusRequest);
-          const payload = (presenceRes?.data ?? presenceRes) as { onlineUserIds?: string[] };
-          if (Array.isArray(payload?.onlineUserIds)) {
-            onlineSet = new Set(payload.onlineUserIds.map(String));
-          }
-        } catch {
-          // Non-blocking presence lookup
+      const reqSeq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        setIsLoadingMore(true);
+      } else {
+        loadMoreLockRef.current = false;
+        if (!silent) {
+          isLoadingRef.current = true;
+          setIsLoading(true);
         }
+        if (!preserveLoadedPages) {
+          setPage(1);
+          setHasMore(false);
+          hasMoreRef.current = false;
+        }
+        setLoadError(null);
       }
 
-      const hydrated = rawThreads
-        .map((row) => {
+      try {
+        const fallbackPatient = t('mobile.patient_fallback', 'Patient');
+
+        const [consultationsRes, chatRes] = await Promise.all([
+          mobileApi.consultationsFindAll({
+            query: { page: targetPage, limit: 20, sortOrder: -1 },
+          }),
+          !append
+            ? mobileApi.chatFindAll({
+                query: { page: 1, limit: 100, sortOrder: -1 },
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (reqSeq !== reqSeqRef.current) return;
+
+        const consultPageData = normalizePaginatedList<RawRecord>(
+          consultationsRes,
+          targetPage,
+          20,
+        );
+        const consultationItems = consultPageData.items;
+
+        if (chatRes) {
+          const chatItems = normalizePaginatedList<RawRecord>(chatRes, 1, 100).items;
+          const nextMsgMap = new Map<string, { content: string; sentAt: string }>();
+          for (const msg of chatItems) {
+            const cid = String(msg.consultationId ?? '');
+            if (!cid || nextMsgMap.has(cid)) continue;
+            const rawAttachments = Array.isArray(msg.attachments) ? msg.attachments : [];
+            const rawContent = typeof msg.content === 'string' ? msg.content.trim() : '';
+            const preview =
+              rawContent ||
+              (rawAttachments.length > 0
+                ? t('mobile.attachment_preview', 'Sent an attachment')
+                : '');
+            const sentAt = String(msg.sentAt ?? msg.createdAt ?? '');
+            nextMsgMap.set(cid, { content: preview, sentAt });
+          }
+          latestMsgCacheRef.current = nextMsgMap;
+        }
+
+        const rawThreads: ChatThreadItem[] = [];
+        const seenConsultations = new Set<string>();
+        for (const c of consultationItems) {
+          const cid = String(c._id ?? c.id ?? '');
+          if (!cid || seenConsultations.has(cid)) continue;
+          seenConsultations.add(cid);
+
+          const patient = extractPatientMeta(c.patientId, fallbackPatient);
+          const latest = latestMsgCacheRef.current.get(cid);
+          rawThreads.push({
+            consultationId: cid,
+            patientId: patient.id,
+            patientName: patient.name,
+            avatarUrl: patient.avatarUrl,
+            mode: String(c.mode ?? ''),
+            requestStatus: String(c.requestStatus ?? ''),
+            sessionStatus: String(c.sessionStatus ?? 'scheduled'),
+            queueJoinedAt: typeof c.queueJoinedAt === 'string' ? c.queueJoinedAt : undefined,
+            calledAt: typeof c.calledAt === 'string' ? c.calledAt : undefined,
+            scheduledStartAt: String(c.scheduledStartAt ?? c.createdAt ?? ''),
+            lastMessage:
+              latest?.content ||
+              String(c.reason ?? t('mobile.tap_to_start_chat', 'Tap to message patient')),
+            lastMessageAt:
+              latest?.sentAt || String(c.updatedAt ?? c.scheduledStartAt ?? c.createdAt ?? ''),
+            isOnline: false,
+          });
+        }
+
+        const missingIds = Array.from(
+          new Set(
+            rawThreads
+              .filter(
+                (row) =>
+                  row.patientId &&
+                  row.patientName === fallbackPatient &&
+                  !profileCacheRef.current.has(row.patientId),
+              )
+              .map((row) => row.patientId),
+          ),
+        );
+
+        if (missingIds.length > 0) {
+          await Promise.all(
+            missingIds.map(async (pid) => {
+              try {
+                const profileRes = await mobileApi.usersFindProfile({ params: { id: pid } });
+                const data = ((profileRes as unknown as { data?: RawRecord })?.data ??
+                  profileRes) as RawRecord;
+                const name =
+                  (typeof data?.fullName === 'string' && data.fullName.trim()) ||
+                  [data?.firstName, data?.lastName]
+                    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                    .join(' ')
+                    .trim();
+                const avatarUrl =
+                  typeof data?.avatarUrl === 'string' && data.avatarUrl.startsWith('http')
+                    ? data.avatarUrl
+                    : undefined;
+                if (name) {
+                  profileCacheRef.current.set(pid, { name, avatarUrl });
+                }
+              } catch {
+                // Keep fallback label
+              }
+            }),
+          );
+          if (reqSeq !== reqSeqRef.current) return;
+        }
+
+        const patientIds = Array.from(
+          new Set(rawThreads.map((row) => row.patientId).filter(Boolean)),
+        );
+        let onlineSet = new Set<string>();
+        if (patientIds.length > 0) {
+          try {
+            const presenceRes = await mobileApi.presenceCheckUsersStatus({
+              body: { userIds: patientIds },
+            } as unknown as FeTypes.PresenceCheckUsersStatusRequest);
+            const payload = (presenceRes?.data ?? presenceRes) as { onlineUserIds?: string[] };
+            if (Array.isArray(payload?.onlineUserIds)) {
+              onlineSet = new Set(payload.onlineUserIds.map(String));
+            }
+          } catch {
+            // Non-blocking presence lookup
+          }
+          if (reqSeq !== reqSeqRef.current) return;
+        }
+
+        const hydrated = rawThreads.map((row) => {
           const cached = profileCacheRef.current.get(row.patientId);
           return {
             ...row,
@@ -236,30 +294,66 @@ export default function DoctorChatListScreen() {
             avatarUrl: row.avatarUrl ?? cached?.avatarUrl,
             isOnline: onlineSet.has(row.patientId),
           };
-        })
-        .sort((a, b) => {
-          const tA = new Date(a.lastMessageAt || 0).getTime();
-          const tB = new Date(b.lastMessageAt || 0).getTime();
-          return (Number.isNaN(tB) ? 0 : tB) - (Number.isNaN(tA) ? 0 : tA);
         });
 
-      setThreads(hydrated);
-    } catch (err) {
-      setLoadError(extractApiErrorMessage(err));
-    }
-  }, [t]);
+        const sortThreads = (list: ChatThreadItem[]) =>
+          [...list].sort((a, b) => {
+            const tA = new Date(a.lastMessageAt || 0).getTime();
+            const tB = new Date(b.lastMessageAt || 0).getTime();
+            return (Number.isNaN(tB) ? 0 : tB) - (Number.isNaN(tA) ? 0 : tA);
+          });
+
+        setTotalCount(consultPageData.total);
+        if (!preserveLoadedPages || append) {
+          setPage(consultPageData.page);
+          setHasMore(consultPageData.hasNextPage);
+          hasMoreRef.current = consultPageData.hasNextPage;
+        }
+
+        setThreads((prev) => {
+          if (append) {
+            const seen = new Set(prev.map((item) => item.consultationId));
+            return sortThreads([
+              ...prev,
+              ...hydrated.filter((item) => !seen.has(item.consultationId)),
+            ]);
+          }
+          if (preserveLoadedPages && prev.length > hydrated.length) {
+            const freshById = new Map(hydrated.map((item) => [item.consultationId, item]));
+            const remaining = prev.filter((item) => !freshById.has(item.consultationId));
+            return sortThreads([...hydrated, ...remaining]);
+          }
+          return sortThreads(hydrated);
+        });
+      } catch (err) {
+        if (reqSeq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error', 'Error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
+        } else if (!silent) {
+          setLoadError(extractApiErrorMessage(err));
+        }
+      } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (reqSeq === reqSeqRef.current) {
+          isLoadingRef.current = false;
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
+      }
+    },
+    [t],
+  );
 
   const didMountFocusRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    loadThreads().finally(() => {
-      if (active) setIsLoading(false);
-    });
-    return () => {
-      active = false;
-    };
+    void loadThreads({ targetPage: 1 });
   }, [loadThreads]);
 
   useFocusEffect(
@@ -268,7 +362,7 @@ export default function DoctorChatListScreen() {
         didMountFocusRef.current = true;
         return;
       }
-      void loadThreads();
+      void loadThreads({ targetPage: 1, silent: true, preserveLoadedPages: true });
     }, [loadThreads]),
   );
 
@@ -288,7 +382,12 @@ export default function DoctorChatListScreen() {
     };
 
     const onNewMessage = () => {
-      loadThreads();
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+      }
+      reloadTimerRef.current = setTimeout(() => {
+        void loadThreads({ targetPage: 1, silent: true, preserveLoadedPages: true });
+      }, 400);
     };
 
     presenceSocket.on(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
@@ -296,6 +395,10 @@ export default function DoctorChatListScreen() {
     notificationsSocket.on(SOCKET_EVENTS.CONSULTATION_MESSAGE_NOTIFICATION, onNewMessage);
 
     return () => {
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
       presenceSocket.off(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
       socket.off(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
       notificationsSocket.off(SOCKET_EVENTS.CONSULTATION_MESSAGE_NOTIFICATION, onNewMessage);
@@ -304,7 +407,7 @@ export default function DoctorChatListScreen() {
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
-    await loadThreads();
+    await loadThreads({ targetPage: 1, silent: true, preserveLoadedPages: false });
     setIsRefreshing(false);
   }, [loadThreads]);
 
@@ -502,6 +605,13 @@ export default function DoctorChatListScreen() {
               </TouchableOpacity>
             ))
           )}
+          <ListPaginationFooter
+            shownCount={threads.length}
+            totalCount={totalCount}
+            hasMore={hasMore}
+            loadingMore={isLoadingMore}
+            onLoadMore={() => void loadThreads({ targetPage: page + 1, append: true })}
+          />
         </ScrollView>
       )}
     </SafeAreaView>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -27,6 +27,7 @@ import {
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { isDoctorReviewTaskOpenNow } from '@/utils/careTaskHelpers';
@@ -80,62 +81,131 @@ export const DoctorReviewTaskModal: React.FC<DoctorReviewTaskModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [loadingTasks, setLoadingTasks] = useState(false);
+  const [loadingMoreTasks, setLoadingMoreTasks] = useState(false);
+  const [tasksPage, setTasksPage] = useState(1);
+  const [tasksTotal, setTasksTotal] = useState<number | undefined>(undefined);
+  const [tasksHasMore, setTasksHasMore] = useState(false);
   const [tasksError, setTasksError] = useState<string | null>(null);
   const [reviewTasks, setReviewTasks] = useState<CareTaskSummary[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string>(initialTaskId ?? '');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const loadingTasksRef = useRef(false);
+  const loadingMoreTasksRef = useRef(false);
+  const tasksHasMoreRef = useRef(false);
 
-  const loadReviewTasks = useCallback(async () => {
-    if (!visible) return;
-    if (!enrollmentId) {
-      setReviewTasks([]);
-      setSelectedTaskId(initialTaskId ?? '');
-      setTasksError(null);
-      return;
-    }
+  const loadReviewTasks = useCallback(
+    async (targetPage = 1, append = false) => {
+      if (!visible) return;
+      if (!enrollmentId) {
+        setReviewTasks([]);
+        setSelectedTaskId(initialTaskId ?? '');
+        setTasksPage(1);
+        setTasksTotal(undefined);
+        tasksHasMoreRef.current = false;
+        setTasksHasMore(false);
+        setTasksError(null);
+        return;
+      }
+      if (
+        append &&
+        (loadingTasksRef.current ||
+          loadingMoreTasksRef.current ||
+          loadMoreLockRef.current ||
+          !tasksHasMoreRef.current)
+      ) {
+        return;
+      }
 
-    setLoadingTasks(true);
-    setTasksError(null);
-    try {
-      const res = await mobileApi.careTaskTasks({
-        params: { id: enrollmentId },
-        query: {
-          type: 'doctor_review',
-          page: 1,
-          limit: 20,
-          sortBy: 'scheduledFor',
-          sortOrder: 1,
-        },
-      });
-      const currentNowMs = Date.now();
-      setNowMs(currentNowMs);
-      const items: CareTaskSummary[] = normalizePaginatedList<Record<string, unknown>>(res).items
-        .map((item) => ({
-          id: String(item.id ?? item._id ?? ''),
-          taskType: String(item.taskType ?? 'doctor_review'),
-          templateKey: String(item.templateKey ?? ''),
-          status: String(item.status ?? ''),
-          scheduledFor: String(item.scheduledFor ?? ''),
-          windowStart: typeof item.windowStart === 'string' ? item.windowStart : undefined,
-          windowEnd: typeof item.windowEnd === 'string' ? item.windowEnd : undefined,
-          allowedActions: Array.isArray(item.allowedActions)
-            ? item.allowedActions.filter((a): a is string => typeof a === 'string')
-            : undefined,
-        }))
-        .filter((item) => Boolean(item.id));
+      const seq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        loadingMoreTasksRef.current = true;
+        setLoadingMoreTasks(true);
+      } else {
+        loadMoreLockRef.current = false;
+        loadingTasksRef.current = true;
+        setLoadingTasks(true);
+        setTasksPage(1);
+        setTasksTotal(undefined);
+        tasksHasMoreRef.current = false;
+        setTasksHasMore(false);
+        setTasksError(null);
+      }
+      try {
+        const res = await mobileApi.careTaskTasks({
+          params: { id: enrollmentId },
+          query: {
+            type: 'doctor_review',
+            page: targetPage,
+            limit: 15,
+            sortBy: 'scheduledFor',
+            sortOrder: -1,
+          },
+        });
+        if (seq !== reqSeqRef.current) return;
 
-      setReviewTasks(items);
-      const openTasks = items.filter((item) => isDoctorReviewTaskOpenNow(item, currentNowMs));
-      const preferred =
-        (initialTaskId ? openTasks.find((item) => item.id === initialTaskId) : undefined) ??
-        openTasks[0];
-      setSelectedTaskId(preferred?.id ?? '');
-    } catch (err) {
-      setTasksError(extractApiErrorMessage(err, 'mobile.load_review_tasks_failed'));
-    } finally {
-      setLoadingTasks(false);
-    }
-  }, [enrollmentId, initialTaskId, visible]);
+        const currentNowMs = Date.now();
+        setNowMs(currentNowMs);
+        const pageData = normalizePaginatedList<Record<string, unknown>>(res, targetPage, 15);
+        const items: CareTaskSummary[] = pageData.items
+          .map((item) => ({
+            id: String(item.id ?? item._id ?? ''),
+            taskType: String(item.taskType ?? 'doctor_review'),
+            templateKey: String(item.templateKey ?? ''),
+            status: String(item.status ?? ''),
+            scheduledFor: String(item.scheduledFor ?? ''),
+            windowStart: typeof item.windowStart === 'string' ? item.windowStart : undefined,
+            windowEnd: typeof item.windowEnd === 'string' ? item.windowEnd : undefined,
+            allowedActions: Array.isArray(item.allowedActions)
+              ? item.allowedActions.filter((a): a is string => typeof a === 'string')
+              : undefined,
+          }))
+          .filter((item) => Boolean(item.id));
+
+        setReviewTasks((prev) => {
+          if (!append) return items;
+          const seen = new Set(prev.map((item) => item.id));
+          return [...prev, ...items.filter((item) => !seen.has(item.id))];
+        });
+        setTasksPage(pageData.page);
+        setTasksTotal(pageData.total || undefined);
+        tasksHasMoreRef.current = pageData.hasNextPage;
+        setTasksHasMore(pageData.hasNextPage);
+
+        if (!append) {
+          const openTasks = items.filter((item) => isDoctorReviewTaskOpenNow(item, currentNowMs));
+          const preferred =
+            (initialTaskId ? openTasks.find((item) => item.id === initialTaskId) : undefined) ??
+            openTasks[0];
+          setSelectedTaskId(preferred?.id ?? '');
+        }
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error'),
+            text2: extractApiErrorMessage(err, 'mobile.load_review_tasks_failed'),
+          });
+        } else {
+          setTasksError(extractApiErrorMessage(err, 'mobile.load_review_tasks_failed'));
+        }
+      } finally {
+        if (append) {
+          loadMoreLockRef.current = false;
+        }
+        if (seq === reqSeqRef.current) {
+          loadingTasksRef.current = false;
+          loadingMoreTasksRef.current = false;
+          setLoadingTasks(false);
+          setLoadingMoreTasks(false);
+        }
+      }
+    },
+    [enrollmentId, initialTaskId, t, visible],
+  );
 
   const openReviewTasks = reviewTasks.filter((item) => isDoctorReviewTaskOpenNow(item, nowMs));
   const selectedReviewTask = reviewTasks.find((item) => item.id === selectedTaskId);
@@ -354,7 +424,6 @@ export const DoctorReviewTaskModal: React.FC<DoctorReviewTaskModalProps> = ({
                     </Text>
                     <View style={tw('gap-2')}>
                       {reviewTasks
-                        .slice(0, Math.max(4, openReviewTasks.length))
                         .map((task) => {
                           const isSelected = selectedTaskId === task.id;
                           const taskOpenNow = isDoctorReviewTaskOpenNow(task, nowMs);
@@ -401,6 +470,14 @@ export const DoctorReviewTaskModal: React.FC<DoctorReviewTaskModalProps> = ({
                             </TouchableOpacity>
                           );
                         })}
+                      <ListPaginationFooter
+                        shownCount={reviewTasks.length}
+                        totalCount={tasksTotal}
+                        hasMore={tasksHasMore}
+                        loadingMore={loadingMoreTasks}
+                        onLoadMore={() => void loadReviewTasks(tasksPage + 1, true)}
+                        compact
+                      />
                     </View>
                   </View>
                 )}

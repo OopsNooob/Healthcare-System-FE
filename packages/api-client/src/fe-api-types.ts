@@ -593,6 +593,8 @@ export interface UsersSearchDoctorsRequest {
   query: { page?: number;
   limit?: number;
   sortOrder?: -1 | 1;
+  search?: string;
+  specialty?: string;
   };
 }
 
@@ -2645,6 +2647,10 @@ export interface ReviewsGetDoctorRatingResponse {
 /** GET /api/v1/reviews/doctor/{doctorId} — input (Params/Query/Headers/Body theo tên field). */
 export interface ReviewsFindByDoctorRequest {
   params: { doctorId: string;
+  };
+  query?: { page?: number;
+  limit?: number;
+  cursor?: string;
   };
 }
 
@@ -5562,6 +5568,8 @@ export interface CareAlertInboxRequest {
   limit?: number;
   status?: "open" | "acknowledged" | "resolved" | "dismissed";
   severity?: "attention" | "urgent";
+  patientId?: string;
+  patientCareProgramId?: string;
   };
 }
 

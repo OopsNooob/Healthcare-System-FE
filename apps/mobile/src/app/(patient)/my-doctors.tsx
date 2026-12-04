@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -37,6 +37,7 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { bookingPolicyLabel, timezoneLabel } from '@/utils/bookingLabels';
 import { evaluateConsultationAccess } from '@/utils/consultationAccess';
@@ -104,8 +105,26 @@ export default function MyDoctorsScreen() {
   const [searchQuery, setSearchQuery] = useState(params.search || '');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doctors, setDoctors] = useState<DoctorItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+
+  const reqSeqRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+  const consultationMapRef = useRef<
+    Map<
+      string,
+      {
+        status: DoctorRelationStatus;
+        chatConsultationId?: string;
+        latestConsultationId?: string;
+        lastCompletedAt?: string;
+      }
+    >
+  >(new Map());
 
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorItem | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -123,77 +142,103 @@ export default function MyDoctorsScreen() {
   const [submittingBooking, setSubmittingBooking] = useState(false);
 
   const loadDoctors = useCallback(
-    async (isRefresh = false, queryText = searchQuery) => {
-      if (!isRefresh) setLoading(true);
+    async (
+      targetPage = 1,
+      append = false,
+      isRefresh = false,
+      queryText = searchQuery,
+      preserveLoadedPages = false,
+    ) => {
+      const reqSeq = ++reqSeqRef.current;
+      if (append) {
+        loadMoreLockRef.current = true;
+        setLoadingMore(true);
+      } else if (!isRefresh) {
+        setLoading(true);
+        setPage(1);
+        setHasMore(false);
+      }
       setErrorMsg(null);
       try {
         const trimmed = queryText.trim();
         const [doctorsRes, consultationsRes] = await Promise.all([
           mobileApi.usersSearchDoctors({
             query: {
-              page: 1,
-              limit: 40,
+              page: targetPage,
+              limit: 20,
               sortOrder: -1,
               ...(trimmed.length >= 2 ? { search: trimmed } : {}),
-            } as FeTypes.UsersSearchDoctorsRequest['query'],
+            },
           }),
-          mobileApi
-            .consultationsFindAll({ query: { page: 1, limit: 50, sortOrder: -1 } })
-            .catch(() => null),
+          !append
+            ? mobileApi
+                .consultationsFindAll({ query: { page: 1, limit: 100, sortOrder: -1 } })
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
 
-        const pageData = normalizePaginatedList<Record<string, unknown>>(doctorsRes);
+        if (reqSeq !== reqSeqRef.current) return;
+
+        const pageData = normalizePaginatedList<Record<string, unknown>>(
+          doctorsRes,
+          targetPage,
+          20,
+        );
         const rawDoctors = pageData.items;
 
-        const consultationMap = new Map<
-          string,
-          {
-            status: DoctorRelationStatus;
-            chatConsultationId?: string;
-            latestConsultationId?: string;
-            lastCompletedAt?: string;
+        if (!append && consultationsRes) {
+          const nextMap = new Map<
+            string,
+            {
+              status: DoctorRelationStatus;
+              chatConsultationId?: string;
+              latestConsultationId?: string;
+              lastCompletedAt?: string;
+            }
+          >();
+          const consultItems = normalizePaginatedList<Record<string, unknown>>(consultationsRes).items;
+          for (const c of consultItems) {
+            const docRaw = c.doctorId;
+            const docId =
+              docRaw && typeof docRaw === 'object'
+                ? String((docRaw as Record<string, unknown>)._id ?? (docRaw as Record<string, unknown>).id ?? '')
+                : String(docRaw ?? '');
+            if (!docId) continue;
+
+            const reqStatus = String(c.requestStatus ?? '');
+            const sesStatus = String(c.sessionStatus ?? '');
+            const cId = String(c._id ?? c.id ?? '');
+            const access = evaluateConsultationAccess({
+              mode: String(c.mode ?? ''),
+              requestStatus: reqStatus,
+              sessionStatus: sesStatus,
+              queueJoinedAt: typeof c.queueJoinedAt === 'string' ? c.queueJoinedAt : null,
+              calledAt: typeof c.calledAt === 'string' ? c.calledAt : null,
+            });
+            const prev = nextMap.get(docId) ?? { status: 'unrequested' as DoctorRelationStatus };
+
+            let nextStatus = prev.status;
+            if (reqStatus === 'accepted') {
+              nextStatus = 'accepted';
+            } else if (reqStatus === 'pending' && prev.status === 'unrequested') {
+              nextStatus = 'pending';
+            }
+
+            let lastCompletedAt = prev.lastCompletedAt;
+            if (!lastCompletedAt && sesStatus === 'completed' && c.completedAt) {
+              lastCompletedAt = String(c.completedAt);
+            }
+
+            nextMap.set(docId, {
+              status: nextStatus,
+              chatConsultationId: prev.chatConsultationId || (access.canChat && cId ? cId : undefined),
+              latestConsultationId: prev.latestConsultationId || cId || undefined,
+              lastCompletedAt,
+            });
           }
-        >();
-        const consultItems = normalizePaginatedList<Record<string, unknown>>(consultationsRes).items;
-        for (const c of consultItems) {
-          const docRaw = c.doctorId;
-          const docId =
-            docRaw && typeof docRaw === 'object'
-              ? String((docRaw as Record<string, unknown>)._id ?? (docRaw as Record<string, unknown>).id ?? '')
-              : String(docRaw ?? '');
-          if (!docId) continue;
-
-          const reqStatus = String(c.requestStatus ?? '');
-          const sesStatus = String(c.sessionStatus ?? '');
-          const cId = String(c._id ?? c.id ?? '');
-          const access = evaluateConsultationAccess({
-            mode: String(c.mode ?? ''),
-            requestStatus: reqStatus,
-            sessionStatus: sesStatus,
-            queueJoinedAt: typeof c.queueJoinedAt === 'string' ? c.queueJoinedAt : null,
-            calledAt: typeof c.calledAt === 'string' ? c.calledAt : null,
-          });
-          const prev = consultationMap.get(docId) ?? { status: 'unrequested' as DoctorRelationStatus };
-
-          let nextStatus = prev.status;
-          if (reqStatus === 'accepted') {
-            nextStatus = 'accepted';
-          } else if (reqStatus === 'pending' && prev.status === 'unrequested') {
-            nextStatus = 'pending';
-          }
-
-          let lastCompletedAt = prev.lastCompletedAt;
-          if (!lastCompletedAt && sesStatus === 'completed' && c.completedAt) {
-            lastCompletedAt = String(c.completedAt);
-          }
-
-          consultationMap.set(docId, {
-            status: nextStatus,
-            chatConsultationId: prev.chatConsultationId || (access.canChat && cId ? cId : undefined),
-            latestConsultationId: prev.latestConsultationId || cId || undefined,
-            lastCompletedAt,
-          });
+          consultationMapRef.current = nextMap;
         }
+        const consultationMap = consultationMapRef.current;
 
         const doctorIds = rawDoctors
           .map((d) => String(d._id ?? d.id ?? ''))
@@ -211,6 +256,8 @@ export default function MyDoctorsScreen() {
             // Presence check is non-blocking; fallback to user.isOnline
           }
         }
+
+        if (reqSeq !== reqSeqRef.current) return;
 
         const mapped: DoctorItem[] = rawDoctors.map((doc) => {
           const id = String(doc._id ?? doc.id ?? '');
@@ -246,12 +293,51 @@ export default function MyDoctorsScreen() {
           };
         });
 
-        setDoctors(mapped);
+        setDoctors((prev) => {
+          if (append) {
+            const seen = new Set(prev.map((d) => d.id));
+            const next = [...prev];
+            for (const doc of mapped) {
+              if (!seen.has(doc.id)) {
+                seen.add(doc.id);
+                next.push(doc);
+              }
+            }
+            return next;
+          }
+          if (preserveLoadedPages && prev.length > 0) {
+            const freshById = new Map(mapped.map((doc) => [doc.id, doc]));
+            const remainingOld = prev.filter((doc) => !freshById.has(doc.id));
+            return [...mapped, ...remainingOld];
+          }
+          return mapped;
+        });
+
+        if (!preserveLoadedPages || append) {
+          setPage(pageData.page);
+          setHasMore(pageData.hasNextPage);
+        }
+        setTotalCount(pageData.total);
       } catch (err) {
-        setErrorMsg(extractApiErrorMessage(err));
+        if (reqSeq !== reqSeqRef.current) return;
+        if (append) {
+          Toast.show({
+            type: 'error',
+            text1: t('mobile.error_generic', 'Error'),
+            text2: extractApiErrorMessage(err, 'mobile.pagination_load_more_error'),
+          });
+        } else if (!preserveLoadedPages) {
+          setErrorMsg(extractApiErrorMessage(err));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (append) {
+          loadMoreLockRef.current = false;
+          setLoadingMore(false);
+        }
+        if (reqSeq === reqSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [dateLocale, searchQuery, t],
@@ -259,7 +345,7 @@ export default function MyDoctorsScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadDoctors(false, searchQuery);
+      void loadDoctors(1, false, false, searchQuery, false);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchQuery, loadDoctors]);
@@ -284,7 +370,7 @@ export default function MyDoctorsScreen() {
       void connectConsultationsSocket(token);
     }
     const onConsultationUpdate = () => {
-      void loadDoctors(true, searchQuery);
+      void loadDoctors(1, false, true, searchQuery, true);
     };
     consultationsSocket.on(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationUpdate);
     consultationsSocket.on(SOCKET_EVENTS.QUEUE_CALLED, onConsultationUpdate);
@@ -294,6 +380,13 @@ export default function MyDoctorsScreen() {
       consultationsSocket.off(SOCKET_EVENTS.QUEUE_CALLED, onConsultationUpdate);
     };
   }, [loadDoctors, searchQuery, token]);
+
+  const handleLoadMore = useCallback(() => {
+    if (loading || loadingMore || refreshing || !hasMore || loadMoreLockRef.current) {
+      return;
+    }
+    void loadDoctors(page + 1, true, false, searchQuery, false);
+  }, [hasMore, loadDoctors, loading, loadingMore, page, refreshing, searchQuery]);
 
   const loadDoctorSlots = useCallback(
     async (doctorId: string) => {
@@ -305,17 +398,26 @@ export default function MyDoctorsScreen() {
       try {
         const now = new Date();
         const twoWeeksLater = new Date(now.getTime() + 14 * 86400_000);
-        const res = await mobileApi.availabilitySlotsListAvailable({
-          params: { doctorId },
-          query: {
-            from: now.toISOString(),
-            to: twoWeeksLater.toISOString(),
-            page: 1,
-            limit: 100,
-          },
-        });
-        const items = normalizePaginatedList<Record<string, unknown>>(res).items;
-        const parsed: AvailableSlotItem[] = items
+        const collectedSlots: Record<string, unknown>[] = [];
+        for (let slotPage = 1; slotPage <= 3; slotPage++) {
+          const res = await mobileApi.availabilitySlotsListAvailable({
+            params: { doctorId },
+            query: {
+              from: now.toISOString(),
+              to: twoWeeksLater.toISOString(),
+              page: slotPage,
+              limit: 100,
+            },
+          });
+          const pagedSlots = normalizePaginatedList<Record<string, unknown>>(
+            res,
+            slotPage,
+            100,
+          );
+          collectedSlots.push(...pagedSlots.items);
+          if (!pagedSlots.hasNextPage || pagedSlots.items.length < 100) break;
+        }
+        const parsed: AvailableSlotItem[] = collectedSlots
           .filter((slot) => !slot.status || slot.status === 'available')
           .map((slot) => {
             const startAt = String(slot.startAt ?? '');
@@ -365,7 +467,8 @@ export default function MyDoctorsScreen() {
       (doc) =>
         doc.name.toLowerCase().includes(q) ||
         doc.specialty.toLowerCase().includes(q) ||
-        doc.workplace.toLowerCase().includes(q),
+        doc.workplace.toLowerCase().includes(q) ||
+        doc.email.toLowerCase().includes(q),
     );
   }, [doctors, searchQuery]);
 
@@ -500,7 +603,7 @@ export default function MyDoctorsScreen() {
           ),
         });
       }
-      void loadDoctors(true, searchQuery);
+      void loadDoctors(1, false, true, searchQuery, true);
     } catch (err) {
       Toast.show({
         type: 'error',
@@ -578,7 +681,7 @@ export default function MyDoctorsScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              void loadDoctors(true, searchQuery);
+              void loadDoctors(1, false, true, searchQuery, false);
             }}
             tintColor="#0f172a"
             colors={['#0f172a']}
@@ -605,10 +708,20 @@ export default function MyDoctorsScreen() {
               placeholder={t('mobile.search_by_name_or_specialty', 'Search by name or specialty...')}
               placeholderTextColor="#94a3b8"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={(text) => {
+                setPage(1);
+                setHasMore(false);
+                setSearchQuery(text);
+              }}
             />
             {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setPage(1);
+                  setHasMore(false);
+                  setSearchQuery('');
+                }}
+              >
                 <X color="#94a3b8" size={20} />
               </TouchableOpacity>
             )}
@@ -631,7 +744,7 @@ export default function MyDoctorsScreen() {
             >
               <Text style={tw('text-sm text-red-500 text-center mb-4')}>{errorMsg}</Text>
               <TouchableOpacity
-                onPress={() => void loadDoctors(false, searchQuery)}
+                onPress={() => void loadDoctors(1, false, false, searchQuery, false)}
                 style={tw('bg-brand px-6 py-3 rounded-2xl')}
               >
                 <Text style={tw('text-slate-900 font-bold text-sm')}>
@@ -781,6 +894,16 @@ export default function MyDoctorsScreen() {
             ))
           ) : (
             renderEmptyState()
+          )}
+
+          {!loading && !errorMsg && (
+            <ListPaginationFooter
+              shownCount={doctors.length}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={handleLoadMore}
+            />
           )}
         </View>
       </ScrollView>

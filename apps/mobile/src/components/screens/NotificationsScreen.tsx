@@ -37,6 +37,7 @@ import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { localizeNotificationContent } from '@/utils/notificationI18n';
 import { subscribePushEvents } from '@/services/pushNotifications';
+import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 interface NotificationViewItem {
@@ -114,6 +115,7 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [severityFilter, setSeverityFilter] = useState<'all' | FeTypes.NotificationSeverity>('all');
   const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | undefined>(undefined);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [hasNextPage, setHasNextPage] = useState(false);
 
@@ -124,6 +126,19 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
   const [markingAll, setMarkingAll] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const seenRealtimeIdsRef = useRef<Set<string>>(new Set());
+  const filterRef = useRef(filter);
+  const severityFilterRef = useRef(severityFilter);
+  const pageRef = useRef(page);
+  const nextCursorRef = useRef(nextCursor);
+  const hasNextPageRef = useRef(hasNextPage);
+  const loadingRef = useRef(loading);
+  const loadingMoreRef = useRef(loadingMore);
+  const refreshingRef = useRef(refreshing);
+  const queryVersionRef = useRef(0);
+  const loadMoreLockRef = useRef(false);
+
+  filterRef.current = filter;
+  severityFilterRef.current = severityFilter;
 
   const fetchUnreadCount = useCallback(async () => {
     try {
@@ -139,12 +154,42 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
 
   const loadNotifications = useCallback(
     async (mode: 'initial' | 'refresh' | 'more' | 'silent' = 'initial') => {
-      if (mode === 'initial') setLoading(true);
-      if (mode === 'refresh') setRefreshing(true);
-      if (mode === 'more') setLoadingMore(true);
+      if (
+        mode === 'more' &&
+        (!hasNextPageRef.current ||
+          loadingRef.current ||
+          loadingMoreRef.current ||
+          refreshingRef.current ||
+          loadMoreLockRef.current)
+      ) {
+        return;
+      }
+
+      if (mode === 'initial' || mode === 'refresh') {
+        queryVersionRef.current += 1;
+        loadMoreLockRef.current = false;
+      }
+      const reqVersion = queryVersionRef.current;
+
+      if (mode === 'initial') {
+        loadingRef.current = true;
+        setLoading(true);
+      }
+      if (mode === 'refresh') {
+        refreshingRef.current = true;
+        setRefreshing(true);
+      }
+      if (mode === 'more') {
+        loadMoreLockRef.current = true;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      }
       if (mode !== 'more') setError(null);
 
-      const targetPage = mode === 'more' ? page + 1 : 1;
+      const activeFilter = filterRef.current;
+      const activeSeverity = severityFilterRef.current;
+      const targetPage = mode === 'more' ? pageRef.current + 1 : 1;
+      const activeCursor = mode === 'more' ? nextCursorRef.current : undefined;
 
       try {
         const [listRes, countRes] = await Promise.all([
@@ -154,17 +199,23 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
               limit: 20,
               sortBy: 'createdAt',
               sortOrder: -1,
-              ...(severityFilter !== 'all' ? { severity: severityFilter } : {}),
-              ...(filter === 'unread' ? { unreadOnly: true } : {}),
-              ...(mode === 'more' && nextCursor ? { cursor: nextCursor } : {}),
+              ...(activeSeverity !== 'all' ? { severity: activeSeverity } : {}),
+              ...(activeFilter === 'unread' ? { unreadOnly: true } : {}),
+              ...(activeCursor ? { cursor: activeCursor } : {}),
             },
           }),
           mobileApi.notificationsCountUnread().catch(() => null),
         ]);
 
+        if (reqVersion !== queryVersionRef.current) return;
+
         const dataObj = (listRes as { data?: Record<string, unknown> })?.data;
+        const normalizeInput =
+          dataObj && Array.isArray(dataObj.notifications)
+            ? { ...dataObj, items: dataObj.notifications }
+            : listRes;
         const normalized = normalizePaginatedList<Record<string, unknown>>(
-          Array.isArray(dataObj?.notifications) ? dataObj.notifications : listRes,
+          normalizeInput,
           targetPage,
           20
         );
@@ -181,26 +232,49 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
           typeof dataObj?.nextCursor === 'string' && dataObj.nextCursor
             ? dataObj.nextCursor
             : undefined;
+        const resolvedTotal =
+          typeof dataObj?.total === 'number'
+            ? dataObj.total
+            : typeof normalized.total === 'number' && normalized.total > 0
+              ? normalized.total
+              : undefined;
 
         setItems((prev) => {
-          if (mode !== 'more') return mapped;
-          const seen = new Set(prev.map((x) => x.id));
-          return [...prev, ...mapped.filter((x) => !seen.has(x.id))];
+          if (mode === 'more') {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...mapped.filter((x) => !seen.has(x.id))];
+          }
+          if (mode === 'silent' && prev.length > 0) {
+            const seenNew = new Set(mapped.map((x) => x.id));
+            const remaining = prev.filter((x) => !seenNew.has(x.id));
+            return [...mapped, ...remaining];
+          }
+          return mapped;
         });
-        setPage(targetPage);
-        setNextCursor(remoteCursor);
-        setHasNextPage(Boolean(remoteHasNext));
+
+        if (mode !== 'silent' || pageRef.current <= 1) {
+          pageRef.current = targetPage;
+          setPage(targetPage);
+          nextCursorRef.current = remoteCursor;
+          setNextCursor(remoteCursor);
+          hasNextPageRef.current = Boolean(remoteHasNext);
+          setHasNextPage(Boolean(remoteHasNext));
+        }
+        if (resolvedTotal !== undefined) {
+          setTotalCount(resolvedTotal);
+        }
 
         const nextUnread = (countRes as FeTypes.NotificationsCountUnreadResponse | null)?.data
           ?.unreadCount;
         if (typeof nextUnread === 'number') {
           setUnreadCount(nextUnread);
-        } else if (filter === 'unread') {
+        } else if (activeFilter === 'unread') {
           setUnreadCount(mapped.length);
         } else {
           setUnreadCount(mapped.filter((x) => !x.isRead).length);
         }
       } catch (err) {
+        if (reqVersion !== queryVersionRef.current) return;
         if (mode !== 'more' && mode !== 'silent') {
           setError(extractApiErrorMessage(err, 'mobile.notifications_load_error'));
         } else if (mode === 'more') {
@@ -211,17 +285,27 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
           });
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (mode === 'more') {
+          loadMoreLockRef.current = false;
+        }
+        if (reqVersion === queryVersionRef.current) {
+          loadingRef.current = false;
+          refreshingRef.current = false;
+          loadingMoreRef.current = false;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [filter, nextCursor, page, severityFilter, t]
+    [t]
   );
 
   useEffect(() => {
+    filterRef.current = filter;
+    severityFilterRef.current = severityFilter;
     void loadNotifications('initial');
-  }, [filter, severityFilter]);
+  }, [filter, loadNotifications, severityFilter]);
 
   useEffect(() => {
     if (!token) return;
@@ -287,6 +371,15 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
       setItems((prev) =>
         filter === 'unread' ? [] : prev.map((item) => ({ ...item, isRead: true }))
       );
+      if (filter === 'unread') {
+        pageRef.current = 1;
+        setPage(1);
+        nextCursorRef.current = undefined;
+        setNextCursor(undefined);
+        hasNextPageRef.current = false;
+        setHasNextPage(false);
+        setTotalCount(0);
+      }
       setUnreadCount(0);
       Toast.show({
         type: 'success',
@@ -804,6 +897,12 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
               onRefresh={() => void loadNotifications('refresh')}
             />
           }
+          onEndReached={() => {
+            if (hasNextPage && !loading && !refreshing && !loadingMore) {
+              void loadNotifications('more');
+            }
+          }}
+          onEndReachedThreshold={0.35}
           ListEmptyComponent={
             <View style={tw('flex-1 items-center justify-center py-20')}>
               <View
@@ -824,23 +923,13 @@ export function NotificationsScreen({ role }: NotificationsScreenProps) {
             </View>
           }
           ListFooterComponent={
-            hasNextPage ? (
-              <TouchableOpacity
-                onPress={() => void loadNotifications('more')}
-                disabled={loadingMore}
-                style={tw(
-                  'mt-2 mb-4 py-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 items-center justify-center flex-row'
-                )}
-              >
-                {loadingMore ? (
-                  <ActivityIndicator size="small" color={twInstance.color('text-slate-600')} />
-                ) : (
-                  <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-sm')}>
-                    {t('mobile.load_more')}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            ) : null
+            <ListPaginationFooter
+              shownCount={items.length}
+              totalCount={totalCount}
+              hasMore={hasNextPage}
+              loadingMore={loadingMore}
+              onLoadMore={() => void loadNotifications('more')}
+            />
           }
         />
       )}
