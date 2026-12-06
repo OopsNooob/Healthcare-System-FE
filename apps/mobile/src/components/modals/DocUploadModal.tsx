@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Modal, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { X, FileCheck, CheckCircle2, Clock, Trash2, ShieldCheck, Camera, FileText } from 'lucide-react-native';
+import { X, FileCheck, CheckCircle2, Clock, Trash2, ShieldCheck, FileText } from 'lucide-react-native';
 import Toast from 'react-native-toast-message';
 import { mobileApi } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
-import { pickNativePdfDocument, pickNativeImage } from '@/services/nativeMedia';
+import { pickNativePdfDocument } from '@/services/nativeMedia';
 import { extractApiErrorMessage } from '@/utils/apiError';
 
 export interface VerificationDocument {
@@ -95,34 +95,6 @@ export const DocUploadModal: React.FC<DocUploadModalProps> = ({
     }
   };
 
-  const handleCaptureDocPhoto = async () => {
-    if (isUploading || uploadImmediately) return;
-    setIsUploading(true);
-    try {
-      const result = await pickNativeImage('camera', { allowsEditing: false, quality: 0.85 });
-      if (!result) return;
-      const newDoc: VerificationDocument = {
-        id: `doc-${Date.now()}`,
-        type: 'id_card',
-        title: t('mobile.doc_identity_card', 'Citizen ID / Certificate Photo'),
-        fileName: result.name,
-        fileSize: result.size,
-        status: 'pending',
-        uploadDate: new Date().toISOString().split('T')[0],
-        uri: result.uri,
-        mimeType: result.mimeType || 'image/jpeg',
-      };
-      setDocuments((prev) => [...prev, newDoc]);
-      Toast.show({
-        type: 'success',
-        text1: t('mobile.document_added', 'Document Added'),
-        text2: result.name,
-      });
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
   const handleRemoveDoc = (id: string) => {
     setDocuments((prev) => prev.filter((d) => d.id !== id));
     Toast.show({
@@ -199,7 +171,7 @@ export const DocUploadModal: React.FC<DocUploadModalProps> = ({
                     <View style={tw('flex-1')}>
                       <Text style={tw('text-xs font-bold text-slate-900 dark:text-white mb-0.5')}>{doc.title}</Text>
                       <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400')} numberOfLines={1}>
-                        {doc.fileName} • {doc.fileSize}
+                        {[doc.fileName, doc.fileSize].filter(Boolean).join(' • ')}
                       </Text>
                       <View style={tw('flex-row items-center mt-1')}>
                         {doc.status === 'verified' ? (
@@ -248,19 +220,6 @@ export const DocUploadModal: React.FC<DocUploadModalProps> = ({
                   </>
                 )}
               </TouchableOpacity>
-
-              {!uploadImmediately && (
-                <TouchableOpacity
-                  onPress={handleCaptureDocPhoto}
-                  disabled={isUploading}
-                  style={tw('border border-slate-300 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800/40 p-3.5 items-center flex-row justify-center gap-2 active:opacity-80')}
-                >
-                  <Camera color={twInstance.color('text-slate-600 dark:text-slate-300')} size={18} />
-                  <Text style={tw('text-xs font-bold text-slate-700 dark:text-slate-300')}>
-                    {t('mobile.capture_doc_photo', 'Scan / Take Photo of Certificate')}
-                  </Text>
-                </TouchableOpacity>
-              )}
             </View>
           </ScrollView>
 

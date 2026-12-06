@@ -619,6 +619,7 @@
     "docVerification": {
       "title": "Document Verification",
       "subtitle": "Review and verify doctor certificates and credentials.",
+      "refresh": "Refresh",
       "pendingReviews_part1": "You have ",
       "pendingReviews_part2": " pending reviews.",
       "tabs": {
@@ -633,9 +634,11 @@
         "email": "EMAIL",
         "specialty": "SPECIALTY",
         "workplace": "WORKPLACE",
+        "documents": "DOCUMENTS",
         "sentAt": "SENT AT",
         "status": "STATUS",
         "actions": "ACTIONS",
+        "filesCount": "{{count}} files",
         "view": "View",
         "pending": "Pending",
         "approved": "Approved",
@@ -2658,6 +2661,7 @@
       "AUTH_OAUTH_USE_PASSWORD": "This email already has a password account. Please sign in with password.",
       "AUTH_OAUTH_DIFFERENT_GOOGLE": "This email is already linked to a different Google account.",
       "AUTH_OAUTH_UNAVAILABLE_FOR_ACCOUNT": "Google sign-in is unavailable for this account. Please sign in with password.",
+      "AUTH_PASSWORD_RESET_GOOGLE_ACCOUNT": "This account uses Google Sign-In and does not have a local password. Please sign in with Google.",
       "AUTH_OTP_SEND_FAILED": "Failed to send OTP email. Please try again.",
       "AUTH_APPROVE_EMAIL_FAILED": "Failed to send approval notification email.",
       "AUTH_REJECT_EMAIL_FAILED": "Failed to send rejection notification email.",

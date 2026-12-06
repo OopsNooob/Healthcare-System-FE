@@ -84,7 +84,7 @@ export default function RegisterScreen() {
 
     try {
       if (role === 'patient') {
-        const res = await signUpPatient({
+        await signUpPatient({
           email: cleanEmail,
           password,
           fullName: cleanName,
@@ -94,12 +94,10 @@ export default function RegisterScreen() {
         Toast.show({
           type: 'success',
           text1: t('mobile.registration_success', 'Account Created'),
-          text2:
-            res?.message ||
-            t(
-              'mobile.verify_email_prompt_patient',
-              'Please check your email and enter the 6-digit verification code.',
-            ),
+          text2: t(
+            'mobile.verify_email_prompt_patient',
+            'Please check your email and enter the 6-digit verification code.',
+          ),
         });
         router.replace({
           pathname: '/(auth)/verify-email',
@@ -150,12 +148,10 @@ export default function RegisterScreen() {
         Toast.show({
           type: 'success',
           text1: t('mobile.registration_success', 'Account Created'),
-          text2:
-            res.message ||
-            t(
-              'mobile.verify_email_prompt_doctor',
-              'Please verify your email first so administrators can review your doctor application.',
-            ),
+          text2: t(
+            'mobile.verify_email_prompt_doctor',
+            'Please verify your email first so administrators can review your doctor application.',
+          ),
         });
         router.replace({
           pathname: '/(auth)/verify-email',
@@ -165,9 +161,10 @@ export default function RegisterScreen() {
         Toast.show({
           type: 'success',
           text1: t('mobile.doctor_registration_submitted', 'Application Submitted'),
-          text2:
-            res.message ||
-            t('mobile.doctor_pending_review_desc', 'Your credentials are under admin review. Sign in once approved.'),
+          text2: t(
+            'mobile.doctor_pending_review_desc',
+            'Your credentials are under admin review. Sign in once approved.',
+          ),
         });
         router.replace('/(auth)/login');
       }
@@ -419,7 +416,7 @@ export default function RegisterScreen() {
                       {t('mobile.upload_medical_degree_and_prac', 'Upload Medical Degree and Practice License')}
                     </Text>
                     <Text style={tw('text-xs text-gray-500 dark:text-slate-400')}>
-                      {t('mobile.pdf_jpg_png_max_10_mb', 'PDF, JPG, PNG, MAX 10 MB')}
+                      {t('mobile.pdf_max_10_mb', 'PDF, MAX 10 MB')}
                     </Text>
                   </TouchableOpacity>
                 </View>

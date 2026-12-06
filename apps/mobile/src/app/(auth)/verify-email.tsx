@@ -72,15 +72,14 @@ export default function VerifyEmailScreen() {
     }
 
     try {
-      const res = await verifyEmail({ email: cleanEmail, otpCode: cleanOtp });
+      await verifyEmail({ email: cleanEmail, otpCode: cleanOtp });
       const successText =
         params.role === 'doctor'
           ? t(
               'mobile.verify_email_doctor_success',
               'Email verified. Your doctor profile is now waiting for admin approval.',
             )
-          : res?.message ||
-            t(
+          : t(
               'mobile.verify_email_patient_success',
               'Email verified successfully! You can now sign in.',
             );

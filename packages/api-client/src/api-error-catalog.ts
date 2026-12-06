@@ -1296,6 +1296,10 @@ export const API_ERROR_MESSAGES = {
     en: 'The Google account email is invalid.',
     vi: 'Email từ tài khoản Google không hợp lệ.',
   },
+  AUTH_PASSWORD_RESET_GOOGLE_ACCOUNT: {
+    en: 'This account uses Google Sign-In and does not have a local password. Please sign in with Google.',
+    vi: 'Tài khoản này đăng nhập bằng Google nên không thể đặt lại mật khẩu qua email. Vui lòng đăng nhập bằng Google.',
+  },
   GOOGLE_OAUTH_INVALID_CHALLENGE: {
     en: 'Invalid Google sign-in security challenge. Please start Google sign-in again.',
     vi: 'Thử thách bảo mật đăng nhập Google không hợp lệ. Vui lòng thử lại.',
@@ -2115,6 +2119,8 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'this google account cannot be used. sign in with the existing method or contact support.':
     'AUTH_GOOGLE_ACCOUNT_CONFLICT',
   'google account email is invalid': 'AUTH_GOOGLE_EMAIL_INVALID',
+  'this account uses google sign-in and does not have a local password. please sign in with google.':
+    'AUTH_PASSWORD_RESET_GOOGLE_ACCOUNT',
   'this account uses password sign-in. please use the password sign-in option.':
     'AUTH_OAUTH_USE_PASSWORD',
   'this email already has a password account. sign in with your email and password instead.':

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import axios from "axios";
+import i18n from "@/i18n";
+import { extractApiErrorMessage } from "@/lib/api";
 import {
   submitForgotPassword,
   type ForgotPasswordPayload,
@@ -16,8 +17,9 @@ export function useForgotPassword() {
     setError(null);
 
     if (!payload.email.trim()) {
-      const errorMsg = "Please enter your email";
+      const errorMsg = i18n.t("auth.emailRequired");
       setError(errorMsg);
+      setLoading(false);
       throw new Error(errorMsg);
     }
 
@@ -26,17 +28,12 @@ export function useForgotPassword() {
       setData(res);
       return res;
     } catch (forgotPasswordError) {
-      const message = axios.isAxiosError(forgotPasswordError)
-        ? ((forgotPasswordError.response?.data as { message?: string })
-            ?.message ??
-          (forgotPasswordError.response?.status === 404
-            ? "Email not found"
-            : "Failed to send email"))
-        : forgotPasswordError instanceof Error
-          ? forgotPasswordError.message
-          : "Failed to send email";
+      const message = extractApiErrorMessage(
+        forgotPasswordError,
+        "auth.sendOtpFailed",
+      );
       setError(message);
-      throw new Error(message);
+      throw forgotPasswordError;
     } finally {
       setLoading(false);
     }

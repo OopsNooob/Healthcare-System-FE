@@ -8,7 +8,7 @@ import type {
 export type VerificationFile = {
   name: string;
   url: string;
-  type: "pdf" | "jpg" | "jpeg" | "png";
+  type: "pdf" | "jpg" | "jpeg" | "png" | "doc" | "docx";
   size: number;
 };
 
@@ -112,12 +112,17 @@ function resolveJoinedDate(value?: string) {
 
 function decodeFileName(rawUrl: string): string {
   const rawName = rawUrl.split("/").pop() ?? "document";
-  const withoutQuery = rawName.split("?")[0] ?? rawName;
-  try {
-    return decodeURIComponent(withoutQuery);
-  } catch {
-    return withoutQuery;
+  let current = rawName.split("?")[0] ?? rawName;
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
   }
+  return current;
 }
 
 function mapApitoUi(item: ApiDoctor): DocumentItemReceiver | null {
@@ -144,7 +149,11 @@ function mapApitoUi(item: ApiDoctor): DocumentItemReceiver | null {
       const fileName = decodeFileName(normalizedUrl);
       const extension = fileName.split(".").pop()?.toLowerCase();
       const type: VerificationFile["type"] =
-        extension === "jpg" || extension === "jpeg" || extension === "png"
+        extension === "jpg" ||
+        extension === "jpeg" ||
+        extension === "png" ||
+        extension === "doc" ||
+        extension === "docx"
           ? extension
           : "pdf";
 
