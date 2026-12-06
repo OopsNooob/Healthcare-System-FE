@@ -267,10 +267,6 @@ export default function DoctorProfileScreen() {
 
     setIsSaving(true);
     try {
-      const existingUrls = verificationDocs
-        .map((d) => d.remoteUrl || d.uri || '')
-        .filter((url) => /^https?:\/\//i.test(url));
-
       await mobileApi.usersUpdateMe({
         fullName: form.fullName.trim(),
         phoneNumber: form.phoneNumber.trim() || undefined,
@@ -286,12 +282,6 @@ export default function DoctorProfileScreen() {
           city: form.address.city.trim(),
           country: form.address.country.trim(),
         },
-        ...(existingUrls.length > 0
-          ? {
-              existingVerificationDocuments: existingUrls,
-              verificationDocuments: existingUrls,
-            }
-          : {}),
       });
 
       setSavedForm(form);
@@ -601,41 +591,47 @@ export default function DoctorProfileScreen() {
               </Text>
 
               <View style={tw('flex-row items-center gap-2 mt-3')}>
-                <View
-                  style={tw(
-                    `px-3 py-1 rounded-full flex-row items-center ${
-                      verificationStatus === 'verified'
-                        ? 'bg-emerald-100 dark:bg-emerald-900/30'
-                        : verificationStatus === 'rejected'
-                          ? 'bg-rose-100 dark:bg-rose-900/30'
-                          : 'bg-amber-100 dark:bg-amber-900/30'
-                    }`
-                  )}
-                >
-                  <ShieldCheck
-                    size={13}
-                    color={twInstance.color(
-                      verificationStatus === 'verified'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : verificationStatus === 'rejected'
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-amber-600 dark:text-amber-400'
-                    )}
-                  />
-                  <Text
-                    style={tw(
-                      `text-xs font-bold ml-1 ${
-                        verificationStatus === 'verified'
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : verificationStatus === 'rejected'
-                            ? 'text-rose-700 dark:text-rose-300'
-                            : 'text-amber-700 dark:text-amber-300'
-                      }`
-                    )}
-                  >
-                    {t(`mobile.verification_${verificationStatus}`, verificationStatus)}
-                  </Text>
-                </View>
+                {(() => {
+                  const isApproved =
+                    verificationStatus === 'approved' || verificationStatus === 'verified';
+                  return (
+                    <View
+                      style={tw(
+                        `px-3 py-1 rounded-full flex-row items-center ${
+                          isApproved
+                            ? 'bg-emerald-100 dark:bg-emerald-900/30'
+                            : verificationStatus === 'rejected'
+                              ? 'bg-rose-100 dark:bg-rose-900/30'
+                              : 'bg-amber-100 dark:bg-amber-900/30'
+                        }`
+                      )}
+                    >
+                      <ShieldCheck
+                        size={13}
+                        color={twInstance.color(
+                          isApproved
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : verificationStatus === 'rejected'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                        )}
+                      />
+                      <Text
+                        style={tw(
+                          `text-xs font-bold ml-1 ${
+                            isApproved
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : verificationStatus === 'rejected'
+                                ? 'text-rose-700 dark:text-rose-300'
+                                : 'text-amber-700 dark:text-amber-300'
+                          }`
+                        )}
+                      >
+                        {t(`mobile.verification_${verificationStatus}`, verificationStatus)}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 <TouchableOpacity
                   onPress={() => setReviewsModalVisible(true)}

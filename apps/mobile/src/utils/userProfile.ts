@@ -184,21 +184,32 @@ export async function uploadAndPersistUserAvatar(params: {
   return { avatarUrl, avatarPublicId };
 }
 
+function decodeUrlSegmentSafely(segment: string): string {
+  let current = segment;
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
 export function mapVerificationUrlsToDocs(
   urls: string[],
   verificationStatus?: string
 ): VerificationDocument[] {
   const docStatus: 'verified' | 'pending' =
-    verificationStatus === 'verified' ? 'verified' : 'pending';
+    verificationStatus === 'approved' || verificationStatus === 'verified'
+      ? 'verified'
+      : 'pending';
 
   return urls.map((url, idx) => {
     const rawSegment = url.split('/').pop()?.split('?')[0] || `document-${idx + 1}.pdf`;
-    let decodedName = rawSegment;
-    try {
-      decodedName = decodeURIComponent(rawSegment);
-    } catch {
-      decodedName = rawSegment;
-    }
+    const decodedName = decodeUrlSegmentSafely(rawSegment);
     return {
       id: `remote_${idx}_${decodedName}`,
       type: idx === 0 ? 'license' : idx === 1 ? 'degree' : 'id_card',

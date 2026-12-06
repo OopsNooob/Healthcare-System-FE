@@ -619,6 +619,7 @@
     "docVerification": {
       "title": "Xác thực Tài liệu",
       "subtitle": "Xem xét và xác thực chứng chỉ của bác sĩ.",
+      "refresh": "Làm mới",
       "pendingReviews_part1": "Bạn có ",
       "pendingReviews_part2": " đánh giá đang chờ.",
       "tabs": {
@@ -633,9 +634,11 @@
         "email": "EMAIL",
         "specialty": "CHUYÊN KHOA",
         "workplace": "NƠI LÀM VIỆC",
+        "documents": "TÀI LIỆU",
         "sentAt": "GỬI LÚC",
         "status": "TRẠNG THÁI",
         "actions": "HÀNH ĐỘNG",
+        "filesCount": "{{count}} tệp",
         "view": "Xem",
         "pending": "Chờ duyệt",
         "approved": "Đã duyệt",
@@ -2658,6 +2661,7 @@
       "AUTH_OAUTH_USE_PASSWORD": "Email này đã đăng ký bằng mật khẩu. Vui lòng đăng nhập bằng mật khẩu.",
       "AUTH_OAUTH_DIFFERENT_GOOGLE": "Email này đã được liên kết với một tài khoản Google khác.",
       "AUTH_OAUTH_UNAVAILABLE_FOR_ACCOUNT": "Tài khoản này không hỗ trợ đăng nhập Google. Vui lòng đăng nhập bằng mật khẩu.",
+      "AUTH_PASSWORD_RESET_GOOGLE_ACCOUNT": "Tài khoản này đăng nhập bằng Google nên không thể đặt lại mật khẩu qua email. Vui lòng đăng nhập bằng Google.",
       "AUTH_OTP_SEND_FAILED": "Không thể gửi email mã OTP. Vui lòng thử lại.",
       "AUTH_APPROVE_EMAIL_FAILED": "Không thể gửi email thông báo phê duyệt tài khoản.",
       "AUTH_REJECT_EMAIL_FAILED": "Không thể gửi email thông báo từ chối hồ sơ.",

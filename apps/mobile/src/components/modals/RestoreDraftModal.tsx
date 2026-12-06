@@ -286,7 +286,8 @@ export const RestoreDraftModal: React.FC<RestoreDraftModalProps> = ({
                 {draft.verificationStatus && (
                   <View style={tw('pt-1 border-t border-slate-200 dark:border-slate-800')}>
                     <Text style={tw('text-[11px] font-semibold text-slate-600 dark:text-slate-300')}>
-                      {t('mobile.verification_status', 'Status')}: {draft.verificationStatus}
+                      {t('mobile.verification_status', 'Status')}:{' '}
+                      {t(`mobile.verification_${draft.verificationStatus}`, draft.verificationStatus)}
                     </Text>
                     {Boolean(draft.rejectReason) && (
                       <Text style={tw('text-[11px] text-rose-600 dark:text-rose-400 mt-0.5')}>

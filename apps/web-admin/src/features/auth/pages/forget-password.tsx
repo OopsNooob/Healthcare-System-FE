@@ -16,6 +16,7 @@ import { Spinner } from "@repo/ui/components/ui/spinner";
 import { showToast } from "@repo/ui/components/ui/toasts";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { extractApiErrorMessage } from "@/lib/api";
 import { useForgotPassword } from "../hooks/useForgotPassword";
 
 interface ForgetPasswordProps {
@@ -96,11 +97,9 @@ export function ForgetPassword({
       showToast.success(t("auth.otpSent", "OTP has been sent to your email"));
       navigate("/confirm-otp", { state: { email: cleanEmail } });
     } catch (submitError) {
-      const message =
-        submitError instanceof Error
-          ? submitError.message
-          : t("auth.sendOtpFailed", "Failed to send OTP");
-      showToast.error(message);
+      showToast.error(
+        extractApiErrorMessage(submitError, "auth.sendOtpFailed"),
+      );
     }
   }
 

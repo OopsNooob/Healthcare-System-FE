@@ -37,7 +37,7 @@ export function useForgotPassword() {
           ? forgotPasswordError.message
           : "Failed to send email";
       setError(message);
-      throw new Error(message);
+      throw forgotPasswordError;
     } finally {
       setLoading(false);
     }

@@ -117,8 +117,26 @@ function FilePreviewComponent({ file }: { file: VerificationFile }) {
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-      <p className="text-slate-700 dark:text-slate-300 font-semibold">{file.name}</p>
+    <div className="w-full h-full flex flex-col items-center justify-center gap-4 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 text-center">
+      <div className="h-14 w-14 rounded-2xl bg-slate-200/70 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300">
+        <FileText className="h-7 w-7" />
+      </div>
+      <div className="max-w-md space-y-1">
+        <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+          {file.name}
+        </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {file.type.toUpperCase()}
+        </p>
+      </div>
+      <a
+        href={file.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="rounded-lg bg-brand px-4 py-2 text-xs font-medium text-white transition hover:bg-brand-dark"
+      >
+        {t("docVerification.modal.openInNewTab", "Open in new tab")}
+      </a>
     </div>
   );
 }
@@ -145,7 +163,11 @@ function ReviewModal({
 
   if (!isOpen || !document) return null;
 
-  const selectedFile = document.verificationFiles[selectedFileIndex];
+  const safeSelectedIndex = Math.min(
+    selectedFileIndex,
+    Math.max(0, document.verificationFiles.length - 1),
+  );
+  const selectedFile = document.verificationFiles[safeSelectedIndex];
 
   const handleReject = async () => {
     if (rejectReason.trim()) {
@@ -190,7 +212,7 @@ function ReviewModal({
                         key={idx}
                         onClick={() => setSelectedFileIndex(idx)}
                         className={`cursor-pointer rounded-md border px-2 py-2 text-left transition ${
-                          selectedFileIndex === idx
+                          safeSelectedIndex === idx
                             ? "border-brand bg-brand/5 dark:bg-brand/10"
                             : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-600"
                         }`}
@@ -199,8 +221,9 @@ function ReviewModal({
                           {file.name}
                         </p>
                         <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400 dark:text-slate-500">
-                          {file.type.toUpperCase()} ·{" "}
-                          {Math.max(file.size / 1024, 1).toFixed(0)} KB
+                          {file.size > 0
+                            ? `${file.type.toUpperCase()} · ${Math.max(file.size / 1024, 1).toFixed(0)} KB`
+                            : file.type.toUpperCase()}
                         </p>
                       </button>
                     ))}
@@ -444,6 +467,13 @@ export function DocumentVerification() {
       }),
     [documents, statusOverrides],
   );
+  const activeReviewingDoc = useMemo(() => {
+    if (!reviewingDoc) return null;
+    return (
+      mergedDocuments.find((item) => item.id === reviewingDoc.id) ??
+      reviewingDoc
+    );
+  }, [reviewingDoc, mergedDocuments]);
 
   const summary = documentData?.summary;
   const pagination = documentData?.pagination;
@@ -553,6 +583,7 @@ export function DocumentVerification() {
   const openReviewModal = (doc: DocumentRecord) => {
     setReviewingDoc(doc);
     setIsReviewOpen(true);
+    void refresh();
   };
 
   const handleLookupDoctor = async () => {
@@ -704,6 +735,17 @@ export function DocumentVerification() {
               variant="outline"
               size="sm"
               className="rounded-xl gap-2"
+              disabled={isLoading}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
+              {t("docVerification.refresh", "Refresh")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-xl gap-2"
               onClick={() => {
                 setIsLookupOpen(true);
                 setLookupResult(null);
@@ -814,6 +856,9 @@ export function DocumentVerification() {
                     {t("docVerification.table.workplace")}
                   </TableHead>
                   <TableHead className="px-3 text-xs text-slate-400 dark:text-slate-500">
+                    {t("docVerification.table.documents", "DOCUMENTS")}
+                  </TableHead>
+                  <TableHead className="px-3 text-xs text-slate-400 dark:text-slate-500">
                     {t("docVerification.table.sentAt")}
                   </TableHead>
                   <TableHead className="px-3 text-xs text-slate-400 dark:text-slate-500">
@@ -832,6 +877,7 @@ export function DocumentVerification() {
                     <TableCell className="px-3"><Skeleton className="h-5 w-40" /></TableCell>
                     <TableCell className="px-3"><Skeleton className="h-5 w-24" /></TableCell>
                     <TableCell className="px-3"><Skeleton className="h-5 w-32" /></TableCell>
+                    <TableCell className="px-3"><Skeleton className="h-5 w-16" /></TableCell>
                     <TableCell className="px-3"><Skeleton className="h-5 w-24" /></TableCell>
                     <TableCell className="px-3"><Skeleton className="h-5 w-16" /></TableCell>
                     <TableCell className="px-3"><Skeleton className="h-8 w-16 rounded-lg" /></TableCell>
@@ -866,6 +912,15 @@ export function DocumentVerification() {
 
                     <TableCell className="px-3 text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">
                       {doc.workplace}
+                    </TableCell>
+                    <TableCell className="px-3 text-sm text-slate-600 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        <FileText className="h-3.5 w-3.5" />
+                        {t("docVerification.table.filesCount", {
+                          count: doc.verificationFiles.length,
+                          defaultValue: `${doc.verificationFiles.length} files`,
+                        })}
+                      </span>
                     </TableCell>
                     <TableCell className="px-3 text-sm text-slate-500 dark:text-slate-400">
                       {doc.sentAtRaw
@@ -910,7 +965,7 @@ export function DocumentVerification() {
               ) : (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={8}
                     className="px-3 py-16 text-center"
                   >
                     <div className="flex flex-col items-center justify-center">
@@ -939,9 +994,9 @@ export function DocumentVerification() {
         </div>
 
         <ReviewModal
-          key={reviewingDoc?.id ?? "review-modal"}
+          key={activeReviewingDoc?.id ?? "review-modal"}
           isOpen={isReviewOpen}
-          document={reviewingDoc}
+          document={activeReviewingDoc}
           onClose={() => setIsReviewOpen(false)}
           onApprove={handleApprove}
           onReject={handleReject}
@@ -1003,7 +1058,13 @@ export function DocumentVerification() {
                     <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       {lookupResult.fullName}
                     </span>
-                    <Badge variant="outline">{lookupResult.verificationStatus}</Badge>
+                    <Badge variant="outline">
+                      {lookupResult.verificationStatus === "pending" ||
+                      lookupResult.verificationStatus === "approved" ||
+                      lookupResult.verificationStatus === "rejected"
+                        ? t(`docVerification.table.${lookupResult.verificationStatus}`)
+                        : lookupResult.verificationStatus}
+                    </Badge>
                   </div>
                   <p className="text-slate-600 dark:text-slate-300">
                     {lookupResult.email} • {lookupResult.phoneNumber || "-"}
