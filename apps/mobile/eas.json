@@ -9,12 +9,20 @@
     },
     "preview": {
       "distribution": "internal",
+      "node": "22.14.0",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://healthcare-2026.eastasia.cloudapp.azure.com/api/v1"
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "node": "22.14.0",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://healthcare-2026.eastasia.cloudapp.azure.com/api/v1"
+      }
     }
   },
   "submit": {
