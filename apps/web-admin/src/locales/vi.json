@@ -68,7 +68,7 @@
       "userManagement": "Quản lý Người dùng",
       "docVerification": "Xác thực Tài liệu",
       "aiKnowledgeBase": "Cơ sở dữ liệu AI",
-      "premium": "Gói dịch vụ",
+      "premium": "Gói dịch vụ & Thanh toán",
       "appointments": "Lịch hẹn",
       "violationReports": "Báo cáo vi phạm",
       "careProgram": "Chương trình Chăm sóc",
@@ -701,8 +701,8 @@
       "yearsCount": "{{count}} năm"
     },
     "premiumManagement": {
-      "title": "Quản lý Gói dịch vụ",
-      "subtitle": "Cấu hình phiên bản, hạn mức và phát hành các gói dịch vụ cho bệnh nhân",
+      "title": "Gói dịch vụ & Thanh toán",
+      "subtitle": "Theo dõi đơn thanh toán VNPAY, đối soát cấp bù gói và quản lý phiên bản gói dịch vụ",
       "stats": {
         "totalRevenue": "Tổng doanh thu",
         "successfulTransactions": "Giao dịch thành công",
@@ -979,36 +979,44 @@
         "transactionSection": "Giao dịch & IPN"
       },
       "payments": {
+        "mockBanner": "Dữ liệu mẫu (chờ Backend API)",
+        "grantMissingBadge": "Chưa kích hoạt gói",
         "bannerBadge": "Theo dõi dòng tiền",
         "manualRefundNotice": "Hệ thống hiện chưa kết nối luồng hoàn tiền tự động qua VNPAY. Quản trị viên xử lý hoàn tiền qua cổng ngân hàng/VNPAY Merchant rồi ghi nhận trạng thái hoàn tiền thủ công tại đây để quản lý dòng tiền ra.",
         "liveEvidenceToggle": "Tra cứu Evidence API thực tế",
         "liveEvidenceHide": "Ẩn tra cứu Evidence",
         "kpi": {
-          "inflowTitle": "Tổng tiền vào (Đã thu)",
-          "inflowSub": "{{count}} giao dịch thanh toán thành công",
+          "inflowTitle": "Tổng tiền đã thu (Paid)",
+          "inflowSub": "{{count}} đơn đã thanh toán",
           "outflowTitle": "Tổng tiền ra (Hoàn tiền)",
           "outflowSub": "{{refunded}} đã hoàn • {{pending}} chờ hoàn",
           "netFlowTitle": "Dòng tiền ròng (Thực thu)",
           "netFlowSub": "Tổng tiền vào trừ tiền đã hoàn trả",
-          "pendingTitle": "Chờ thu / Cần đối soát",
-          "pendingSub": "{{pending}} chờ xác nhận • {{failed}} thất bại/hủy"
+          "pendingTitle": "Đang chờ thanh toán",
+          "pendingSub": "{{pending}} chờ xác nhận • {{failed}} thất bại/hủy",
+          "missingGrantTitle": "Cần đối soát cấp gói",
+          "missingGrantSub": "Đơn đã thu tiền nhưng chưa kích hoạt gói",
+          "failedTitle": "Thất bại / Hết hạn / Hủy",
+          "failedSub": "Trên tổng {{total}} đơn thanh toán"
         },
         "filters": {
           "all": "Tất cả ({{count}})",
-          "inflow": "Tiền vào • Đã thu ({{count}})",
+          "inflow": "Đã thanh toán ({{count}})",
+          "missingGrant": "Cần đối soát cấp gói ({{count}})",
           "outflow": "Tiền ra • Hoàn tiền ({{count}})",
-          "pending": "Chờ xử lý ({{count}})",
+          "pending": "Đang chờ ({{count}})",
           "failed": "Thất bại / Hủy ({{count}})",
           "allPlans": "Tất cả gói"
         },
         "searchPlaceholder": "Tìm theo mã đơn, tên bệnh nhân, email hoặc mã VNPAY...",
         "flow": {
-          "inflow": "Tiền vào (+)",
+          "inflow": "Đã thu (+)",
           "outflow": "Tiền ra (-)",
-          "pending": "Chờ thu",
+          "pending": "Chờ thanh toán",
           "none": "Không phát sinh"
         },
         "status": {
+          "created": "Mới tạo",
           "paid": "Đã thanh toán",
           "pending": "Chờ thanh toán",
           "processing": "Đang xử lý",
@@ -1047,8 +1055,8 @@
           "refreshing": "Đang đồng bộ dữ liệu thanh toán..."
         },
         "modal": {
-          "title": "Chi tiết Thanh toán & Dòng tiền",
-          "subtitle": "Kiểm tra chứng từ VNPAY IPN, quyền lợi gói và ghi nhận hoàn tiền thủ công",
+          "title": "Chi tiết Thanh toán & Đối soát",
+          "subtitle": "Kiểm tra chứng từ VNPAY IPN, trạng thái Outbox và đối soát cấp bù quyền lợi gói",
           "cashFlowLabel": "Phân loại dòng tiền",
           "orderCode": "Mã đơn hàng",
           "copyOrderCode": "Sao chép mã",
@@ -1072,8 +1080,8 @@
           "refundReasonLabel": "Lý do / Mã tham chiếu hoàn tiền thủ công",
           "refundReasonPlaceholder": "Ví dụ: Hoàn tiền chuyển khoản VCB ref #RF20261120 theo yêu cầu bệnh nhân...",
           "currentRefundNote": "Ghi chú hoàn tiền đã lưu",
-          "reconcileSection": "Đối soát đơn chưa hoàn tất",
-          "reconcileHint": "Đơn hàng đang ở trạng thái chờ hoặc lỗi. Quản trị viên có thể đối soát để đánh dấu đã thu tiền vào nếu giao dịch đã thành công phía ngân hàng.",
+          "reconcileSection": "Đối soát cấp bù quyền lợi gói",
+          "reconcileHint": "Đơn hàng đã được VNPAY xác nhận thanh toán (paid) nhưng chưa kích hoạt Subscription do sự cố hàng đợi Outbox. Nhấn Đối soát để kích hoạt quyền lợi gói ngay cho bệnh nhân.",
           "liveEvidenceSection": "Kiểm tra chứng từ thực tế từ Backend (API Evidence)",
           "liveEvidenceHint": "Nhập Payment Order ID (MongoDB 24 ký tự) để gọi API GET /api/v1/billing/payments/orders/:id/evidence kiểm tra trực tiếp.",
           "orderIdInputPlaceholder": "Nhập Payment Order ID (ObjectId 24 ký tự)...",
@@ -1090,7 +1098,9 @@
         },
         "toasts": {
           "copied": "Đã sao chép mã đơn vào bộ nhớ tạm!",
-          "reconciled": "Đã đối soát đơn {{orderId}} thành công (Ghi nhận Tiền vào).",
+          "reconciled": "Đã đối soát cấp bù gói thành công cho đơn {{orderId}}.",
+          "reconcileFailed": "Không thể đối soát đơn thanh toán.",
+          "loadPaymentsFailed": "Không thể tải danh sách thanh toán.",
           "markedRefundPending": "Đã chuyển đơn {{orderId}} sang trạng thái Chờ hoàn tiền.",
           "confirmedManualRefund": "Đã xác nhận hoàn tiền thủ công cho đơn {{orderId}} (Ghi nhận Tiền ra).",
           "refreshed": "Đã làm mới dữ liệu thanh toán và danh mục gói.",
