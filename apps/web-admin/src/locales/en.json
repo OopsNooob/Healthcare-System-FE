@@ -68,7 +68,7 @@
       "userManagement": "User Management",
       "docVerification": "Doc Verification",
       "aiKnowledgeBase": "AI Knowledge Base",
-      "premium": "Subscription Plans",
+      "premium": "Plans & Payments",
       "appointments": "Appointments",
       "violationReports": "Violation Reports",
       "careProgram": "Care Program",
@@ -701,8 +701,8 @@
       "yearsCount": "{{count}} years"
     },
     "premiumManagement": {
-      "title": "Subscription Plans",
-      "subtitle": "Configure plan versions, quotas, and publish subscription tiers for patients",
+      "title": "Plans & Payments",
+      "subtitle": "Monitor VNPAY payment orders, reconcile subscription grants, and manage plan versions",
       "stats": {
         "totalRevenue": "Total Revenue",
         "successfulTransactions": "Successful Transactions",
@@ -979,23 +979,30 @@
         "transactionSection": "Gateway & IPN"
       },
       "payments": {
+        "mockBanner": "Sample Data (Pending Backend API)",
+        "grantMissingBadge": "Grant Missing",
         "bannerBadge": "Cash Flow Ledger",
         "manualRefundNotice": "Automated VNPAY refund flow is not yet available. Process the refund via your bank/VNPAY Merchant portal and record the manual refund status here to track cash outflow.",
         "liveEvidenceToggle": "Query Live API Evidence",
         "liveEvidenceHide": "Hide Live Evidence",
         "kpi": {
-          "inflowTitle": "Total Cash Inflow (Paid)",
+          "inflowTitle": "Total Paid Revenue",
           "inflowSub": "{{count}} successful paid orders",
           "outflowTitle": "Total Cash Outflow (Refunds)",
           "outflowSub": "{{refunded}} refunded • {{pending}} pending refund",
           "netFlowTitle": "Net Cash Flow",
           "netFlowSub": "Total inflow minus confirmed refunds",
-          "pendingTitle": "Pending / Needs Review",
-          "pendingSub": "{{pending}} awaiting payment • {{failed}} failed/cancelled"
+          "pendingTitle": "Awaiting Payment",
+          "pendingSub": "{{pending}} awaiting confirmation • {{failed}} failed/cancelled",
+          "missingGrantTitle": "Needs Grant Reconcile",
+          "missingGrantSub": "Paid orders missing subscription activation",
+          "failedTitle": "Failed / Expired / Cancelled",
+          "failedSub": "Out of {{total}} payment orders"
         },
         "filters": {
           "all": "All ({{count}})",
-          "inflow": "Cash In • Paid ({{count}})",
+          "inflow": "Paid ({{count}})",
+          "missingGrant": "Needs Reconcile ({{count}})",
           "outflow": "Cash Out • Refunds ({{count}})",
           "pending": "Pending ({{count}})",
           "failed": "Failed / Cancelled ({{count}})",
@@ -1003,12 +1010,13 @@
         },
         "searchPlaceholder": "Search by order code, patient name, email, or VNPAY ref...",
         "flow": {
-          "inflow": "Cash In (+)",
+          "inflow": "Paid (+)",
           "outflow": "Cash Out (-)",
           "pending": "Awaiting",
           "none": "No Flow"
         },
         "status": {
+          "created": "Created",
           "paid": "Paid",
           "pending": "Pending",
           "processing": "Processing",
@@ -1047,8 +1055,8 @@
           "refreshing": "Refreshing payment data..."
         },
         "modal": {
-          "title": "Payment & Cash Flow Details",
-          "subtitle": "Inspect VNPAY IPN verification, entitlement status, and record manual refunds",
+          "title": "Payment & Reconciliation Details",
+          "subtitle": "Inspect VNPAY IPN verification, outbox status, and reconcile missing subscription grants",
           "cashFlowLabel": "Cash Flow Classification",
           "orderCode": "Order Code",
           "copyOrderCode": "Copy code",
@@ -1072,8 +1080,8 @@
           "refundReasonLabel": "Manual Refund Reason / Bank Reference Note",
           "refundReasonPlaceholder": "E.g. Manual bank transfer refund #RF20261120 upon patient request...",
           "currentRefundNote": "Recorded Refund Note",
-          "reconcileSection": "Reconcile Unfinished Order",
-          "reconcileHint": "This order is pending or failed. Admin can manually reconcile and mark it as paid if bank settlement succeeded.",
+          "reconcileSection": "Reconcile Missing Subscription Grant",
+          "reconcileHint": "This order is confirmed as paid by VNPAY but the subscription was not activated due to outbox delay/failure. Click Reconcile to grant the subscription now.",
           "liveEvidenceSection": "Live Backend Evidence Lookup (API Evidence)",
           "liveEvidenceHint": "Enter a 24-char MongoDB Payment Order ID to call GET /api/v1/billing/payments/orders/:id/evidence directly.",
           "orderIdInputPlaceholder": "Enter Payment Order ID (24-char ObjectId)...",
@@ -1090,7 +1098,9 @@
         },
         "toasts": {
           "copied": "Order code copied to clipboard!",
-          "reconciled": "Order {{orderId}} reconciled successfully (Cash Inflow recorded).",
+          "reconciled": "Reconciled subscription grant for order {{orderId}}.",
+          "reconcileFailed": "Failed to reconcile payment order.",
+          "loadPaymentsFailed": "Failed to load payment orders.",
           "markedRefundPending": "Marked order {{orderId}} as Refund Pending.",
           "confirmedManualRefund": "Confirmed manual refund for order {{orderId}} (Cash Outflow recorded).",
           "refreshed": "Payment ledger and plan catalog refreshed.",

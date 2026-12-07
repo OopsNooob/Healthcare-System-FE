@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@repo/ui/components/ui/badge";
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
 import { showToast } from "@repo/ui/components/ui/toasts";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
-  Info,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -21,6 +21,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { PaymentsGetEvidenceResponse } from "@/lib/api";
 import {
+  USE_ADMIN_PAYMENTS_MOCK,
   getCashFlowDirection,
   premiumManagementService,
   type PaymentOrderStatus,
@@ -33,8 +34,6 @@ interface TransactionDetailModalProps {
   transaction: PaymentTransactionRecord | null;
   busyActionId?: string | null;
   onReconcile: (orderId: string) => Promise<void>;
-  onMarkRefundPending: (orderId: string, note: string) => Promise<void>;
-  onConfirmManualRefund: (orderId: string, note: string) => Promise<void>;
 }
 
 export function TransactionDetailModal({
@@ -43,36 +42,63 @@ export function TransactionDetailModal({
   transaction,
   busyActionId,
   onReconcile,
-  onMarkRefundPending,
-  onConfirmManualRefund,
 }: TransactionDetailModalProps) {
   const { t } = useTranslation();
   const locale = t("common.dateLocale", "vi-VN");
 
-  const [refundReason, setRefundReason] = useState(
-    transaction?.refundNote ??
-      (transaction?.refundNoteKey ? t(transaction.refundNoteKey) : "")
-  );
   const [evidenceOrderId, setEvidenceOrderId] = useState(
-    transaction?.mongoOrderId ?? ""
+    transaction?.id ?? "",
   );
   const [isLoadingEvidence, setIsLoadingEvidence] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [liveEvidence, setLiveEvidence] =
     useState<PaymentsGetEvidenceResponse | null>(null);
 
+  useEffect(() => {
+    if (USE_ADMIN_PAYMENTS_MOCK || !isOpen || !transaction?.id) {
+      return;
+    }
+
+    let cancelled = false;
+    const targetId = transaction.id;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        setIsLoadingEvidence(true);
+        setEvidenceError(null);
+        try {
+          const res = await premiumManagementService.getPaymentEvidence(targetId);
+          if (!cancelled) {
+            setLiveEvidence(res);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setEvidenceError(
+              err instanceof Error
+                ? err.message
+                : t("premiumManagement.errors.evidenceNotFound"),
+            );
+          }
+        } finally {
+          if (!cancelled) {
+            setIsLoadingEvidence(false);
+          }
+        }
+      })();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, transaction?.id, t]);
+
   if (!isOpen || !transaction) return null;
 
   const flow = getCashFlowDirection(transaction.status);
-  const isPaid = transaction.status === "paid";
-  const isRefundPending = transaction.status === "refund_pending";
   const isRefunded = transaction.status === "refunded";
-  const isPending =
-    transaction.status === "pending" || transaction.status === "processing";
   const canReconcile =
-    isPending ||
-    transaction.status === "failed" ||
-    transaction.status === "expired";
+    transaction.status === "paid" && !transaction.subscriptionGranted;
 
   const isRowBusy = Boolean(busyActionId && busyActionId === transaction.id);
 
@@ -105,7 +131,7 @@ export function TransactionDetailModal({
       showToast.success(
         t("premiumManagement.payments.toasts.evidenceLoaded", {
           orderId: trimmed,
-        })
+        }),
       );
     } catch (err) {
       const message =
@@ -118,9 +144,6 @@ export function TransactionDetailModal({
     }
   };
 
-  const resolvedNote =
-    refundReason.trim() || t("premiumManagement.payments.toasts.refundReasonDefault");
-
   const renderStatusBadge = (status: PaymentOrderStatus) => {
     switch (status) {
       case "paid":
@@ -128,6 +151,21 @@ export function TransactionDetailModal({
           <Badge className="bg-emerald-600 text-white gap-1">
             <CheckCircle2 size={12} />
             {t("premiumManagement.payments.status.paid")}
+          </Badge>
+        );
+      case "created":
+        return (
+          <Badge variant="outline" className="gap-1 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200">
+            <Clock size={12} />
+            {t("premiumManagement.payments.status.created")}
+          </Badge>
+        );
+      case "pending":
+      case "processing":
+        return (
+          <Badge className="bg-sky-600 text-white gap-1">
+            <Clock size={12} />
+            {t(`premiumManagement.payments.status.${status}`)}
           </Badge>
         );
       case "refund_pending":
@@ -142,14 +180,6 @@ export function TransactionDetailModal({
           <Badge className="bg-purple-600 text-white gap-1">
             <RotateCcw size={12} />
             {t("premiumManagement.payments.status.refunded")}
-          </Badge>
-        );
-      case "pending":
-      case "processing":
-        return (
-          <Badge className="bg-sky-600 text-white gap-1">
-            <Clock size={12} />
-            {t(`premiumManagement.payments.status.${status}`)}
           </Badge>
         );
       case "expired":
@@ -201,10 +231,6 @@ export function TransactionDetailModal({
       </span>
     );
   };
-
-  const existingSavedNote =
-    transaction.refundNote ||
-    (transaction.refundNoteKey ? t(transaction.refundNoteKey) : "");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-fade-in">
@@ -259,10 +285,10 @@ export function TransactionDetailModal({
               {renderStatusBadge(transaction.status)}
               <button
                 type="button"
-                onClick={() => void handleCopyCode(transaction.id)}
+                onClick={() => void handleCopyCode(transaction.orderCode)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-mono font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                <span>{transaction.id}</span>
+                <span>{transaction.orderCode}</span>
                 <Copy size={12} className="text-slate-400" />
               </button>
             </div>
@@ -293,7 +319,7 @@ export function TransactionDetailModal({
                 </span>
               </p>
               <p className="font-mono text-slate-500 dark:text-slate-400">
-                {transaction.maskedReference || "—"}
+                {transaction.providerTransactionNo || "—"}
               </p>
             </div>
 
@@ -310,13 +336,22 @@ export function TransactionDetailModal({
                   {formatDateTime(transaction.paidAt)}
                 </p>
               )}
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono truncate">
+                ID: {transaction.id}
+              </p>
             </div>
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-1">
               <p className="text-slate-400 dark:text-slate-500 font-medium">
                 {t("premiumManagement.payments.modal.grantStatus")}
               </p>
-              <p className="font-semibold text-slate-900 dark:text-slate-100">
+              <p
+                className={`font-semibold ${
+                  canReconcile
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-slate-900 dark:text-slate-100"
+                }`}
+              >
                 {transaction.subscriptionGranted
                   ? t("premiumManagement.transactionModal.entitlementGranted")
                   : isRefunded
@@ -364,121 +399,32 @@ export function TransactionDetailModal({
                     : t("premiumManagement.payments.modal.awaitingIpn")}
                 </span>
               </div>
-              {transaction.refundedAt && (
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-indigo-200/50 dark:border-indigo-900/40">
-                  <span className="text-purple-700 dark:text-purple-300 font-medium">
-                    {t("premiumManagement.payments.modal.refundedAt")}
-                  </span>
-                  <span className="font-mono font-semibold text-purple-700 dark:text-purple-300">
-                    {formatDateTime(transaction.refundedAt)}
-                  </span>
-                </div>
-              )}
             </div>
           </div>
 
-          {/* Manual Refund Tracking / Reconciliation Section */}
-          {(isPaid || isRefundPending || isRefunded || canReconcile) && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3 text-xs">
-              {(isPaid || isRefundPending || isRefunded) && (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                      <RotateCcw size={14} className="text-purple-500" />
-                      <span>
-                        {t("premiumManagement.payments.modal.manualRefundSection")}
-                      </span>
-                    </h4>
-                  </div>
-
-                  <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 p-2.5 flex items-start gap-2 text-amber-800 dark:text-amber-200">
-                    <Info size={14} className="shrink-0 mt-0.5" />
-                    <p>{t("premiumManagement.payments.manualRefundNotice")}</p>
-                  </div>
-
-                  {existingSavedNote && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5">
-                      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {t("premiumManagement.payments.modal.currentRefundNote")}
-                      </p>
-                      <p className="text-slate-800 dark:text-slate-200 mt-0.5">
-                        {existingSavedNote}
-                      </p>
-                    </div>
-                  )}
-
-                  {(isPaid || isRefundPending) && (
-                    <div className="space-y-2">
-                      <label className="block font-medium text-slate-700 dark:text-slate-300">
-                        {t("premiumManagement.payments.modal.refundReasonLabel")}
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={refundReason}
-                        onChange={(e) => setRefundReason(e.target.value)}
-                        placeholder={t(
-                          "premiumManagement.payments.modal.refundReasonPlaceholder"
-                        )}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand"
-                      />
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {isPaid && (
-                          <button
-                            type="button"
-                            disabled={isRowBusy}
-                            onClick={() =>
-                              void onMarkRefundPending(transaction.id, resolvedNote)
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-50"
-                          >
-                            <Clock size={13} />
-                            <span>
-                              {t("premiumManagement.payments.actions.markRefundPending")}
-                            </span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={isRowBusy}
-                          onClick={() =>
-                            void onConfirmManualRefund(transaction.id, resolvedNote)
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 px-3.5 py-2 font-semibold text-white transition-colors disabled:opacity-50"
-                        >
-                          <ArrowUpRight size={13} />
-                          <span>
-                            {t("premiumManagement.payments.actions.confirmManualRefund")}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {canReconcile && (
-                <div className="space-y-2">
-                  <h4 className="font-bold text-slate-900 dark:text-slate-100">
-                    {t("premiumManagement.payments.modal.reconcileSection")}
-                  </h4>
-                  <p className="text-slate-500 dark:text-slate-400">
-                    {t("premiumManagement.payments.modal.reconcileHint")}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={isRowBusy}
-                    onClick={() => void onReconcile(transaction.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-semibold text-white transition-colors disabled:opacity-50"
-                  >
-                    <RefreshCw size={13} className={isRowBusy ? "animate-spin" : ""} />
-                    <span>{t("premiumManagement.payments.actions.reconcileNow")}</span>
-                  </button>
-                </div>
-              )}
+          {/* Grant Reconciliation Section (only for PAID orders missing a subscription grant) */}
+          {canReconcile && (
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-2.5 text-xs">
+              <h4 className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                <AlertTriangle size={15} className="text-amber-600 dark:text-amber-400" />
+                <span>{t("premiumManagement.payments.modal.reconcileSection")}</span>
+              </h4>
+              <p className="text-amber-800 dark:text-amber-300/90">
+                {t("premiumManagement.payments.modal.reconcileHint")}
+              </p>
+              <button
+                type="button"
+                disabled={isRowBusy}
+                onClick={() => void onReconcile(transaction.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-semibold text-white transition-colors disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={isRowBusy ? "animate-spin" : ""} />
+                <span>{t("premiumManagement.payments.actions.reconcileNow")}</span>
+              </button>
             </div>
           )}
 
-          {/* Optional Live Backend Evidence Lookup */}
+          {/* Live Backend Evidence Lookup */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-4 space-y-3 text-xs">
             <div>
               <h4 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -496,7 +442,7 @@ export function TransactionDetailModal({
                 value={evidenceOrderId}
                 onChange={(e) => setEvidenceOrderId(e.target.value)}
                 placeholder={t(
-                  "premiumManagement.payments.modal.orderIdInputPlaceholder"
+                  "premiumManagement.payments.modal.orderIdInputPlaceholder",
                 )}
                 className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand"
               />
@@ -592,4 +538,3 @@ export function TransactionDetailModal({
     </div>
   );
 }
-
