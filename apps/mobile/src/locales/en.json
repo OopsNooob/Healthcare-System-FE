@@ -1787,7 +1787,7 @@
   "mobile.quick_actions": "Quick Actions",
   "mobile.record_vitals": "Record Vitals",
   "mobile.metric_alerts_count": "{{count}} alerts",
-  "mobile.track_bp_glucose": "Blood pressure & glucose",
+  "mobile.track_bp_glucose": "Daily vitals tracking",
   "mobile.ask_medical_questions": "24/7 health guidance",
   "mobile.video_and_slots": "On-demand & scheduled",
   "mobile.trends_and_exports": "Trends & AI summary",
