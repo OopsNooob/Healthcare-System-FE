@@ -26,10 +26,6 @@ const initialSummary: OverviewSummary = {
     consultationLimits: [],
     careProgramLimits: [],
   },
-  systemHealth: {
-    live: "down",
-    ready: "down",
-  },
   monthly: {
     labels: Array.from({ length: 8 }, () => ""),
     totalUsers: Array.from({ length: 8 }, () => 0),

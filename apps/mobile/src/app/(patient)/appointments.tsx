@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import Toast from 'react-native-toast-message';
 import {
   AlertCircle,
@@ -26,6 +27,8 @@ import {
   LogIn,
   MessageCircle,
   RefreshCw,
+  Search,
+  SlidersHorizontal,
   Star,
   Video,
   X,
@@ -58,6 +61,7 @@ interface AppointmentViewItem {
   date: string;
   time: string;
   scheduledStartAtIso: string | null;
+  sortTimestamp: number;
   checkInEarlyMinutes: number;
   noShowAfterMinutes: number;
   cancellationDeadlineMinutes: number;
@@ -90,21 +94,83 @@ interface SlotOption {
   startAt: string;
 }
 
+type AppointmentDatePreset = 'all' | '7d' | '30d' | 'custom';
+
+interface AppointmentTabFilter {
+  search: string;
+  mode: 'all' | 'scheduled' | 'on_demand';
+  status: 'all' | AppointmentViewItem['status'];
+  datePreset: AppointmentDatePreset;
+  customFrom: Date | null;
+  customTo: Date | null;
+}
+
+const DEFAULT_APPOINTMENT_FILTER: AppointmentTabFilter = {
+  search: '',
+  mode: 'all',
+  status: 'all',
+  datePreset: 'all',
+  customFrom: null,
+  customTo: null,
+};
+
+const UPCOMING_STATUS_OPTIONS: ReadonlyArray<AppointmentViewItem['status']> = [
+  'Pending',
+  'Confirmed',
+  'Waiting',
+  'InConsultation',
+];
+
+const HISTORY_STATUS_OPTIONS: ReadonlyArray<AppointmentViewItem['status']> = [
+  'Completed',
+  'Cancelled',
+  'Declined',
+  'Interrupted',
+  'NoShow',
+];
+
+function startOfLocalDayMs(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0).getTime();
+}
+
+function endOfLocalDayMs(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999).getTime();
+}
+
+function addLocalDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
 export default function AppointmentsScreen() {
   const { t } = useTranslation();
-  useThemeContext();
+  const { isDark } = useThemeContext();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const router = useRouter();
   const token = useSharedAuthStore((s) => s.token);
   const [activeTab, setActiveTab] = useState<'upcoming' | 'history'>('upcoming');
+  const [tabFilters, setTabFilters] = useState<
+    Record<'upcoming' | 'history', AppointmentTabFilter>
+  >({
+    upcoming: { ...DEFAULT_APPOINTMENT_FILTER },
+    history: { ...DEFAULT_APPOINTMENT_FILTER },
+  });
+  const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const [draftMode, setDraftMode] = useState<'all' | 'scheduled' | 'on_demand'>('all');
+  const [draftStatus, setDraftStatus] = useState<'all' | AppointmentViewItem['status']>('all');
+  const [draftDatePreset, setDraftDatePreset] = useState<AppointmentDatePreset>('all');
+  const [draftCustomFrom, setDraftCustomFrom] = useState<Date | null>(null);
+  const [draftCustomTo, setDraftCustomTo] = useState<Date | null>(null);
+  const [datePickerTarget, setDatePickerTarget] = useState<'from' | 'to' | null>(null);
+  const [filterDateError, setFilterDateError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [allAppointments, setAllAppointments] = useState<AppointmentViewItem[]>([]);
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -135,6 +201,9 @@ export default function AppointmentsScreen() {
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
+  const activeFilter = tabFilters[activeTab];
+  const activeModeFilter = activeFilter.mode;
+
   const { upcomingList, historyList } = useMemo(() => {
     const upcoming: AppointmentViewItem[] = [];
     const history: AppointmentViewItem[] = [];
@@ -150,6 +219,63 @@ export default function AppointmentsScreen() {
     }
     return { upcomingList: upcoming, historyList: history };
   }, [allAppointments]);
+
+  const currentTabRawList = useMemo(
+    () => (activeTab === 'upcoming' ? upcomingList : historyList),
+    [activeTab, upcomingList, historyList],
+  );
+
+  const activeFilterBadgeCount = useMemo(() => {
+    let count = 0;
+    if (activeFilter.mode !== 'all') count += 1;
+    if (activeFilter.status !== 'all') count += 1;
+    if (activeFilter.datePreset !== 'all') count += 1;
+    return count;
+  }, [activeFilter.datePreset, activeFilter.mode, activeFilter.status]);
+
+  const hasAnyTabFilter = Boolean(activeFilter.search.trim()) || activeFilterBadgeCount > 0;
+
+  const filteredTabList = useMemo(() => {
+    const q = activeFilter.search.trim().toLowerCase();
+    const today = new Date();
+    let rangeFromMs: number | null = null;
+    let rangeToMs: number | null = null;
+
+    if (activeFilter.datePreset === '7d' || activeFilter.datePreset === '30d') {
+      const span = activeFilter.datePreset === '7d' ? 6 : 29;
+      if (activeTab === 'upcoming') {
+        rangeFromMs = startOfLocalDayMs(today);
+        rangeToMs = endOfLocalDayMs(addLocalDays(today, span));
+      } else {
+        rangeFromMs = startOfLocalDayMs(addLocalDays(today, -span));
+        rangeToMs = endOfLocalDayMs(today);
+      }
+    } else if (activeFilter.datePreset === 'custom') {
+      rangeFromMs = activeFilter.customFrom
+        ? startOfLocalDayMs(activeFilter.customFrom)
+        : null;
+      rangeToMs = activeFilter.customTo ? endOfLocalDayMs(activeFilter.customTo) : null;
+    }
+
+    return currentTabRawList.filter((apt) => {
+      if (activeFilter.mode !== 'all' && apt.mode !== activeFilter.mode) {
+        return false;
+      }
+      if (activeFilter.status !== 'all' && apt.status !== activeFilter.status) {
+        return false;
+      }
+      if (q) {
+        const haystack = `${apt.doctor} ${apt.specialty} ${apt.patientNotes}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      if (rangeFromMs !== null || rangeToMs !== null) {
+        if (!apt.sortTimestamp) return false;
+        if (rangeFromMs !== null && apt.sortTimestamp < rangeFromMs) return false;
+        if (rangeToMs !== null && apt.sortTimestamp > rangeToMs) return false;
+      }
+      return true;
+    });
+  }, [activeFilter, activeTab, currentTabRawList]);
 
   const loadData = useCallback(
     async (
@@ -181,9 +307,16 @@ export default function AppointmentsScreen() {
         }
 
         const [upcomingRes, allRes, reviewsRes] = await Promise.all([
-          !append ? mobileApi.consultationsUpcoming().catch(() => null) : Promise.resolve(null),
+          !append && activeModeFilter === 'all'
+            ? mobileApi.consultationsUpcoming().catch(() => null)
+            : Promise.resolve(null),
           mobileApi.consultationsFindAll({
-            query: { page: targetPage, limit: 15, sortOrder: -1 },
+            query: {
+              page: targetPage,
+              limit: 15,
+              sortOrder: -1,
+              ...(activeModeFilter !== 'all' ? { mode: activeModeFilter } : {}),
+            },
           }),
           meId
             ? mobileApi.reviewsFindAll({ query: { patientId: meId, page: 1, limit: 100 } }).catch(() => null)
@@ -373,6 +506,7 @@ export default function AppointmentsScreen() {
             }),
             time: d.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }),
             scheduledStartAtIso,
+            sortTimestamp: Number.isFinite(d.getTime()) ? d.getTime() : 0,
             checkInEarlyMinutes,
             noShowAfterMinutes,
             cancellationDeadlineMinutes,
@@ -429,14 +563,10 @@ export default function AppointmentsScreen() {
 
         if (append) {
           setPage(pagedAll.page);
-          setTotalCount(pagedAll.total);
           setHasMore(pagedAll.hasNextPage);
         } else if (!preserveLoadedPages) {
           setPage(pagedAll.page);
-          setTotalCount(pagedAll.total);
           setHasMore(pagedAll.hasNextPage);
-        } else {
-          setTotalCount(pagedAll.total);
         }
       } catch (err) {
         if (reqSeq !== reqSeqRef.current) return;
@@ -460,7 +590,7 @@ export default function AppointmentsScreen() {
         }
       }
     },
-    [dateLocale, t],
+    [activeModeFilter, dateLocale, t],
   );
 
   const didMountFocusRef = useRef(false);
@@ -793,7 +923,106 @@ export default function AppointmentsScreen() {
     </View>
   );
 
-  const renderEmptyState = (tab: 'upcoming' | 'history') => (
+  const handleOpenFilterModal = () => {
+    setDraftMode(activeFilter.mode);
+    setDraftStatus(activeFilter.status);
+    setDraftDatePreset(activeFilter.datePreset);
+    setDraftCustomFrom(activeFilter.customFrom ?? addLocalDays(new Date(), activeTab === 'upcoming' ? 0 : -6));
+    setDraftCustomTo(activeFilter.customTo ?? addLocalDays(new Date(), activeTab === 'upcoming' ? 6 : 0));
+    setDatePickerTarget(null);
+    setFilterDateError(null);
+    setFilterModalVisible(true);
+  };
+
+  const handleResetActiveTabFilter = () => {
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: { ...DEFAULT_APPOINTMENT_FILTER },
+    }));
+  };
+
+  const handleApplyFilterModal = () => {
+    if (draftDatePreset === 'custom') {
+      const fromMs = draftCustomFrom ? startOfLocalDayMs(draftCustomFrom) : null;
+      const toMs = draftCustomTo ? startOfLocalDayMs(draftCustomTo) : null;
+      if (fromMs !== null && toMs !== null && fromMs > toMs) {
+        const msg = t('mobile.filter_invalid_date_range');
+        setFilterDateError(msg);
+        Toast.show({
+          type: 'error',
+          text1: t('mobile.error', 'Error'),
+          text2: msg,
+        });
+        return;
+      }
+    }
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: {
+        ...prev[activeTab],
+        mode: draftMode,
+        status: draftStatus,
+        datePreset: draftDatePreset,
+        customFrom: draftDatePreset === 'custom' ? draftCustomFrom : null,
+        customTo: draftDatePreset === 'custom' ? draftCustomTo : null,
+      },
+    }));
+    setDatePickerTarget(null);
+    setFilterDateError(null);
+    setFilterModalVisible(false);
+  };
+
+  const formatShortDate = (date: Date | null) => {
+    if (!date) return '—';
+    return date.toLocaleDateString(dateLocale, {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  };
+
+  const renderEmptyState = (tab: 'upcoming' | 'history') => {
+    if (hasAnyTabFilter) {
+      return (
+        <View style={tw('items-center justify-center py-16 px-6')}>
+          <View
+            style={tw(
+              'w-20 h-20 bg-slate-100 dark:bg-slate-800 rounded-full items-center justify-center mb-5',
+            )}
+          >
+            <Search color="#94a3b8" size={32} />
+          </View>
+          <Text style={tw('text-lg font-bold text-slate-900 dark:text-white mb-2 text-center')}>
+            {t('mobile.appointments_filter_empty_title')}
+          </Text>
+          <Text style={tw('text-slate-500 dark:text-slate-400 text-center text-sm mb-6')}>
+            {t('mobile.appointments_filter_empty_desc')}
+          </Text>
+          <View style={tw('flex-row gap-3')}>
+            <TouchableOpacity
+              onPress={handleResetActiveTabFilter}
+              style={tw('bg-brand px-6 py-3 rounded-2xl flex-row items-center')}
+            >
+              <Text style={tw('text-slate-900 font-bold text-sm')}>
+                {t('mobile.filter_clear')}
+              </Text>
+            </TouchableOpacity>
+            {hasMore ? (
+              <TouchableOpacity
+                onPress={handleLoadMore}
+                style={tw('bg-slate-100 dark:bg-slate-800 px-5 py-3 rounded-2xl flex-row items-center')}
+              >
+                <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-sm')}>
+                  {t('mobile.load_more', 'Load more')}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+
+    return (
     <View style={tw('items-center justify-center py-20 px-6')}>
       <View
         style={tw(
@@ -823,7 +1052,8 @@ export default function AppointmentsScreen() {
         </TouchableOpacity>
       )}
     </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950')}>
@@ -863,6 +1093,7 @@ export default function AppointmentsScreen() {
             )}
           >
             {t('mobile.upcoming', 'Upcoming')}
+            {!loading ? ` (${upcomingList.length})` : ''}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -881,7 +1112,82 @@ export default function AppointmentsScreen() {
             )}
           >
             {t('mobile.history', 'History')}
+            {!loading ? ` (${historyList.length})` : ''}
           </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Search & Filter Bar */}
+      <View
+        style={tw(
+          'px-5 py-3 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex-row items-center gap-2.5',
+        )}
+      >
+        <View
+          style={tw(
+            'flex-1 flex-row items-center bg-slate-100 dark:bg-slate-800 rounded-2xl px-3.5 py-2.5 border border-slate-200/70 dark:border-slate-700',
+          )}
+        >
+          <Search color="#94a3b8" size={16} />
+          <TextInput
+            value={activeFilter.search}
+            onChangeText={(text) =>
+              setTabFilters((prev) => ({
+                ...prev,
+                [activeTab]: { ...prev[activeTab], search: text },
+              }))
+            }
+            placeholder={t('mobile.appointments_search_placeholder')}
+            placeholderTextColor={isDark ? '#94a3b8' : '#64748b'}
+            style={tw('flex-1 ml-2 text-sm text-slate-900 dark:text-white py-0')}
+          />
+          {activeFilter.search ? (
+            <TouchableOpacity
+              onPress={() =>
+                setTabFilters((prev) => ({
+                  ...prev,
+                  [activeTab]: { ...prev[activeTab], search: '' },
+                }))
+              }
+              style={tw('p-0.5')}
+            >
+              <X color="#94a3b8" size={16} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <TouchableOpacity
+          onPress={handleOpenFilterModal}
+          style={tw(
+            `flex-row items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border ${
+              activeFilterBadgeCount > 0
+                ? 'bg-brand/15 border-brand dark:bg-brand/20'
+                : 'bg-slate-100 dark:bg-slate-800 border-slate-200/70 dark:border-slate-700'
+            }`,
+          )}
+        >
+          <SlidersHorizontal
+            color={activeFilterBadgeCount > 0 ? (isDark ? '#a3e635' : '#4d7c0f') : '#64748b'}
+            size={16}
+          />
+          <Text
+            style={tw(
+              `text-xs font-bold ${
+                activeFilterBadgeCount > 0
+                  ? 'text-lime-800 dark:text-lime-300'
+                  : 'text-slate-700 dark:text-slate-200'
+              }`,
+            )}
+          >
+            {t('mobile.filter_btn')}
+          </Text>
+          {activeFilterBadgeCount > 0 ? (
+            <View style={tw('min-w-[18px] h-[18px] px-1 rounded-full bg-brand items-center justify-center')}>
+              <Text style={tw('text-[10px] font-extrabold text-slate-900')}>
+                {activeFilterBadgeCount}
+              </Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -920,8 +1226,8 @@ export default function AppointmentsScreen() {
         ) : (
           <>
             {activeTab === 'upcoming' &&
-              (upcomingList.length > 0
-                ? upcomingList.map((apt) => (
+              (filteredTabList.length > 0
+                ? filteredTabList.map((apt) => (
                     <View
                       key={apt.id}
                       style={tw(
@@ -1302,8 +1608,8 @@ export default function AppointmentsScreen() {
                 : renderEmptyState('upcoming'))}
 
             {activeTab === 'history' &&
-              (historyList.length > 0
-                ? historyList.map((apt) => (
+              (filteredTabList.length > 0
+                ? filteredTabList.map((apt) => (
                     <View
                       key={apt.id}
                       style={tw(
@@ -1443,8 +1749,8 @@ export default function AppointmentsScreen() {
                 : renderEmptyState('history'))}
 
             <ListPaginationFooter
-              shownCount={allAppointments.length}
-              totalCount={totalCount}
+              shownCount={filteredTabList.length}
+              totalCount={!hasMore ? filteredTabList.length : undefined}
               hasMore={hasMore}
               loadingMore={loadingMore}
               onLoadMore={handleLoadMore}
@@ -1452,6 +1758,290 @@ export default function AppointmentsScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Filter Modal */}
+      <Modal
+        visible={filterModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterModalVisible(false)}
+      >
+        <View style={tw('flex-1 justify-end bg-black/60')}>
+          <View
+            style={tw(
+              'bg-white dark:bg-slate-900 rounded-t-3xl p-6 max-h-[85%] border-t border-slate-200 dark:border-slate-800',
+            )}
+          >
+            <View style={tw('flex-row justify-between items-center mb-4')}>
+              <View style={tw('flex-1 mr-3')}>
+                <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')}>
+                  {t('mobile.appointments_filter_title')}
+                </Text>
+                <Text style={tw('text-xs text-slate-500 dark:text-slate-400 mt-0.5')}>
+                  {activeTab === 'upcoming'
+                    ? t('mobile.upcoming', 'Upcoming')
+                    : t('mobile.history', 'History')}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setFilterModalVisible(false)}
+                style={tw('p-2 bg-slate-100 dark:bg-slate-800 rounded-full')}
+              >
+                <X color="#64748b" size={18} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('gap-5 pb-2')}>
+              {/* Mode */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_mode_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      { key: 'scheduled', label: t('mobile.mode_scheduled', 'Scheduled') },
+                      { key: 'on_demand', label: t('mobile.mode_on_demand', 'On-demand') },
+                    ] as const
+                  ).map((item) => {
+                    const selected = draftMode === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => setDraftMode(item.key)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Status per tab */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_status_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  <TouchableOpacity
+                    onPress={() => setDraftStatus('all')}
+                    style={tw(
+                      `px-3.5 py-2 rounded-xl border ${
+                        draftStatus === 'all'
+                          ? 'bg-brand border-brand'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                      }`,
+                    )}
+                  >
+                    <Text
+                      style={tw(
+                        `text-xs font-bold ${
+                          draftStatus === 'all'
+                            ? 'text-slate-900'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`,
+                      )}
+                    >
+                      {t('mobile.filter_all')}
+                    </Text>
+                  </TouchableOpacity>
+                  {(activeTab === 'upcoming'
+                    ? UPCOMING_STATUS_OPTIONS
+                    : HISTORY_STATUS_OPTIONS
+                  ).map((st) => {
+                    const selected = draftStatus === st;
+                    return (
+                      <TouchableOpacity
+                        key={st}
+                        onPress={() => setDraftStatus(st)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {st === 'Pending'
+                            ? t('mobile.status_pending_request', 'Pending')
+                            : statusLabel(st)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Date Range */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_date_range_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      {
+                        key: '7d',
+                        label:
+                          activeTab === 'upcoming'
+                            ? t('mobile.filter_next_7d')
+                            : t('mobile.filter_last_7d'),
+                      },
+                      {
+                        key: '30d',
+                        label:
+                          activeTab === 'upcoming'
+                            ? t('mobile.filter_next_30d')
+                            : t('mobile.filter_last_30d'),
+                      },
+                      { key: 'custom', label: t('mobile.filter_custom_range') },
+                    ] as const
+                  ).map((preset) => {
+                    const selected = draftDatePreset === preset.key;
+                    return (
+                      <TouchableOpacity
+                        key={preset.key}
+                        onPress={() => {
+                          setDraftDatePreset(preset.key);
+                          setFilterDateError(null);
+                        }}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {preset.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {draftDatePreset === 'custom' && (
+                  <View style={tw('flex-row gap-3 mt-3')}>
+                    <TouchableOpacity
+                      onPress={() => setDatePickerTarget('from')}
+                      style={tw(
+                        'flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5',
+                      )}
+                    >
+                      <Text style={tw('text-[10px] font-semibold text-slate-400 uppercase')}>
+                        {t('mobile.filter_from_date')}
+                      </Text>
+                      <Text style={tw('text-xs font-bold text-slate-900 dark:text-white mt-0.5')}>
+                        {formatShortDate(draftCustomFrom)}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setDatePickerTarget('to')}
+                      style={tw(
+                        'flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5',
+                      )}
+                    >
+                      <Text style={tw('text-[10px] font-semibold text-slate-400 uppercase')}>
+                        {t('mobile.filter_to_date')}
+                      </Text>
+                      <Text style={tw('text-xs font-bold text-slate-900 dark:text-white mt-0.5')}>
+                        {formatShortDate(draftCustomTo)}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {filterDateError ? (
+                  <Text style={tw('text-xs font-medium text-rose-500 mt-2')}>
+                    {filterDateError}
+                  </Text>
+                ) : null}
+
+                {datePickerTarget && (
+                  <DateTimePicker
+                    value={
+                      (datePickerTarget === 'from' ? draftCustomFrom : draftCustomTo) ?? new Date()
+                    }
+                    mode="date"
+                    onChange={(_event, selectedDate) => {
+                      const target = datePickerTarget;
+                      setDatePickerTarget(null);
+                      if (!selectedDate) return;
+                      if (target === 'from') {
+                        setDraftCustomFrom(selectedDate);
+                      } else {
+                        setDraftCustomTo(selectedDate);
+                      }
+                      setFilterDateError(null);
+                    }}
+                  />
+                )}
+              </View>
+            </ScrollView>
+
+            <View style={tw('flex-row gap-3 pt-4 mt-2 border-t border-slate-100 dark:border-slate-800')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setDraftMode('all');
+                  setDraftStatus('all');
+                  setDraftDatePreset('all');
+                  setFilterDateError(null);
+                  setDatePickerTarget(null);
+                  handleResetActiveTabFilter();
+                  setFilterModalVisible(false);
+                }}
+                style={tw(
+                  'flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center',
+                )}
+              >
+                <Text style={tw('text-sm font-bold text-slate-700 dark:text-slate-200')}>
+                  {t('mobile.filter_reset')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleApplyFilterModal}
+                style={tw('flex-1 py-3.5 rounded-xl bg-brand items-center justify-center')}
+              >
+                <Text style={tw('text-sm font-bold text-slate-900')}>
+                  {t('mobile.filter_apply')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          <AppModalToast visible={filterModalVisible} />
+        </View>
+      </Modal>
 
       {/* Reschedule Modal */}
       <Modal
