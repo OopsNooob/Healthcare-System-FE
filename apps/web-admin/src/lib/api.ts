@@ -160,6 +160,11 @@ const authFreePaths = new Set([
   "/auth/verify-email",
 ]);
 
+function getResolvedFallback(resolved: { fallbackEn: string; fallbackVi: string }): string {
+  const lang = (i18n.language || "vi").toLowerCase();
+  return lang.startsWith("en") ? resolved.fallbackEn : resolved.fallbackVi;
+}
+
 function extractApiErrorMessage(
   error: unknown,
   fallbackKey = "apiErrors.GENERIC_ERROR",
@@ -168,6 +173,7 @@ function extractApiErrorMessage(
   if (resolved) {
     return i18n.t(`apiErrors.${resolved.key}`, {
       ...resolved.params,
+      defaultValue: getResolvedFallback(resolved),
     });
   }
 
@@ -184,6 +190,7 @@ function getApiErrorMessage(error: AxiosError): string | undefined {
   if (resolved) {
     return i18n.t(`apiErrors.${resolved.key}`, {
       ...resolved.params,
+      defaultValue: getResolvedFallback(resolved),
     });
   }
 
@@ -375,6 +382,7 @@ export {
   API_BASE_URL,
   api,
   webAdminApi,
+  extractApiErrorContext,
   extractApiErrorMessage,
   socket,
   consultationsSocket,

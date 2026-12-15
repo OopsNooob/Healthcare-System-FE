@@ -88,6 +88,10 @@ function isBinaryLike(value: unknown): boolean {
 function appendFormEntry(formData: FormData, key: string, value: unknown): void {
   if (value === undefined || value === null) return;
   if (Array.isArray(value)) {
+    if (value.length === 0 && !FILE_FIELD_NAMES.has(key)) {
+      formData.append(key, '[]');
+      return;
+    }
     for (const item of value) {
       appendFormEntry(formData, key, item);
     }
@@ -2088,13 +2092,13 @@ export function createFeApiSdk(executor: ApiExecutor) {
         options,
       );
     },
-    /** GET /api/v1/billing/plans */
+    /** GET /api/v1/admin/billing/plans */
     plansList(input?: FeTypes.PlansListRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansListResponse> {
       return runEndpoint<FeTypes.PlansListRequest, FeTypes.PlansListResponse>(
         executor,
         {
           method: 'GET',
-          path: '/billing/plans',
+          path: '/admin/billing/plans',
           isWrapper: true,
           isMultipart: false,
           requiresIdempotency: false,
@@ -2103,13 +2107,13 @@ export function createFeApiSdk(executor: ApiExecutor) {
         options,
       );
     },
-    /** POST /api/v1/billing/plans/drafts */
-    plansCreate(input?: FeTypes.PlansCreateRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansCreateResponse> {
-      return runEndpoint<FeTypes.PlansCreateRequest, FeTypes.PlansCreateResponse>(
+    /** GET /api/v1/admin/billing/plans/{id} */
+    plansGet(input: FeTypes.PlansGetRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansGetResponse> {
+      return runEndpoint<FeTypes.PlansGetRequest, FeTypes.PlansGetResponse>(
         executor,
         {
-          method: 'POST',
-          path: '/billing/plans/drafts',
+          method: 'GET',
+          path: '/admin/billing/plans/{id}',
           isWrapper: true,
           isMultipart: false,
           requiresIdempotency: false,
@@ -2118,46 +2122,76 @@ export function createFeApiSdk(executor: ApiExecutor) {
         options,
       );
     },
-    /** POST /api/v1/billing/plans/deploy-defaults */
-    plansDeployDefaults(input?: FeTypes.PlansDeployDefaultsRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansDeployDefaultsResponse> {
-      return runEndpoint<FeTypes.PlansDeployDefaultsRequest, FeTypes.PlansDeployDefaultsResponse>(
+    /** POST /api/v1/admin/billing/plans/drafts */
+    plansCreate(input: WithFlexibleHeaders<FeTypes.PlansCreateRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PlansCreateResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PlansCreateRequest>, FeTypes.PlansCreateResponse>(
         executor,
         {
           method: 'POST',
-          path: '/billing/plans/deploy-defaults',
+          path: '/admin/billing/plans/drafts',
           isWrapper: true,
           isMultipart: false,
-          requiresIdempotency: false,
+          requiresIdempotency: true,
         },
         input,
         options,
       );
     },
-    /** POST /api/v1/billing/plans/{id}/publish */
-    plansPublish(input: FeTypes.PlansPublishRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansPublishResponse> {
-      return runEndpoint<FeTypes.PlansPublishRequest, FeTypes.PlansPublishResponse>(
+    /** PATCH /api/v1/admin/billing/plans/{id} */
+    plansUpdateDraft(input: WithFlexibleHeaders<FeTypes.PlansUpdateDraftRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PlansUpdateDraftResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PlansUpdateDraftRequest>, FeTypes.PlansUpdateDraftResponse>(
         executor,
         {
-          method: 'POST',
-          path: '/billing/plans/{id}/publish',
+          method: 'PATCH',
+          path: '/admin/billing/plans/{id}',
           isWrapper: true,
           isMultipart: false,
-          requiresIdempotency: false,
+          requiresIdempotency: true,
         },
         input,
         options,
       );
     },
-    /** POST /api/v1/billing/plans/{id}/retire */
-    plansRetire(input: FeTypes.PlansRetireRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PlansRetireResponse> {
-      return runEndpoint<FeTypes.PlansRetireRequest, FeTypes.PlansRetireResponse>(
+    /** POST /api/v1/admin/billing/plans/deploy-defaults */
+    plansDeployDefaults(input?: WithFlexibleHeaders<FeTypes.PlansDeployDefaultsRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PlansDeployDefaultsResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PlansDeployDefaultsRequest>, FeTypes.PlansDeployDefaultsResponse>(
         executor,
         {
           method: 'POST',
-          path: '/billing/plans/{id}/retire',
+          path: '/admin/billing/plans/deploy-defaults',
           isWrapper: true,
           isMultipart: false,
-          requiresIdempotency: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/billing/plans/{id}/publish */
+    plansPublish(input: WithFlexibleHeaders<FeTypes.PlansPublishRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PlansPublishResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PlansPublishRequest>, FeTypes.PlansPublishResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/billing/plans/{id}/publish',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/billing/plans/{id}/retire */
+    plansRetire(input: WithFlexibleHeaders<FeTypes.PlansRetireRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PlansRetireResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PlansRetireRequest>, FeTypes.PlansRetireResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/billing/plans/{id}/retire',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
         },
         input,
         options,
@@ -2223,21 +2257,6 @@ export function createFeApiSdk(executor: ApiExecutor) {
         options,
       );
     },
-    /** GET /api/v1/billing/payments/orders/{id}/evidence */
-    paymentsGetEvidence(input: FeTypes.PaymentsGetEvidenceRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PaymentsGetEvidenceResponse> {
-      return runEndpoint<FeTypes.PaymentsGetEvidenceRequest, FeTypes.PaymentsGetEvidenceResponse>(
-        executor,
-        {
-          method: 'GET',
-          path: '/billing/payments/orders/{id}/evidence',
-          isWrapper: true,
-          isMultipart: false,
-          requiresIdempotency: false,
-        },
-        input,
-        options,
-      );
-    },
     /** GET /api/v1/billing/payments/vnpay/return */
     paymentsReturnFromVnpay(input?: FeTypes.PaymentsReturnFromVnpayRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PaymentsReturnFromVnpayResponse> {
       return runEndpoint<FeTypes.PaymentsReturnFromVnpayRequest, FeTypes.PaymentsReturnFromVnpayResponse>(
@@ -2260,6 +2279,51 @@ export function createFeApiSdk(executor: ApiExecutor) {
         {
           method: 'GET',
           path: '/billing/payments/vnpay/ipn',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/admin/billing/orders */
+    adminBillingOrdersList(input?: FeTypes.AdminBillingOrdersListRequest, options?: RequestRuntimeOptions): Promise<FeTypes.AdminBillingOrdersListResponse> {
+      return runEndpoint<FeTypes.AdminBillingOrdersListRequest, FeTypes.AdminBillingOrdersListResponse>(
+        executor,
+        {
+          method: 'GET',
+          path: '/admin/billing/orders',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/admin/billing/orders/{id} */
+    adminBillingOrdersGet(input: FeTypes.AdminBillingOrdersGetRequest, options?: RequestRuntimeOptions): Promise<FeTypes.AdminBillingOrdersGetResponse> {
+      return runEndpoint<FeTypes.AdminBillingOrdersGetRequest, FeTypes.AdminBillingOrdersGetResponse>(
+        executor,
+        {
+          method: 'GET',
+          path: '/admin/billing/orders/{id}',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** GET /api/v1/admin/billing/transactions */
+    adminBillingTransactionsList(input?: FeTypes.AdminBillingTransactionsListRequest, options?: RequestRuntimeOptions): Promise<FeTypes.AdminBillingTransactionsListResponse> {
+      return runEndpoint<FeTypes.AdminBillingTransactionsListRequest, FeTypes.AdminBillingTransactionsListResponse>(
+        executor,
+        {
+          method: 'GET',
+          path: '/admin/billing/transactions',
           isWrapper: true,
           isMultipart: false,
           requiresIdempotency: false,

@@ -177,7 +177,7 @@ export async function getOverviewSummary(): Promise<OverviewSummary> {
     webAdminApi.violationsFindAll({ query: { page: 1, limit: 100 } }),
     webAdminApi.aiDocumentsGetAllDocuments({ query: { page: 1, limit: 100 } }),
     webAdminApi.careProgramRuleListPrograms({ query: { page: 1, limit: 100 } }),
-    webAdminApi.plansList(),
+    webAdminApi.plansList({ query: { page: 1, limit: 100 } }),
   ]);
 
   const usersPaged =

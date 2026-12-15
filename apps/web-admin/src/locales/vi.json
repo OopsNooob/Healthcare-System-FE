@@ -31,7 +31,7 @@
       "otpPlaceholder": "Nhập mã OTP",
       "otpRequired": "Vui lòng nhập mã OTP.",
       "otpInvalid": "OTP phải có từ 4-8 chữ số.",
-      "otpSent": "OTP đã được gửi đến email của bạn",
+      "otpSent": "Nếu email hợp lệ và sử dụng mật khẩu, mã OTP đã được gửi đến hộp thư của bạn.",
       "otpVerified": "Xác thực OTP thành công. Vui lòng thiết lập mật khẩu mới.",
       "verifyFailed": "Xác thực OTP thất bại",
       "verifyOtpButton": "Xác thực OTP",
@@ -703,6 +703,11 @@
     "premiumManagement": {
       "title": "Gói dịch vụ & Thanh toán",
       "subtitle": "Theo dõi đơn thanh toán VNPAY, đối soát cấp bù gói và quản lý phiên bản gói dịch vụ",
+      "subtitleReal": "Theo dõi lịch sử thu tiền VNPAY, tra cứu đơn thanh toán và quản lý phiên bản gói dịch vụ",
+      "forbidden": {
+        "title": "Chỉ dành cho Super Admin",
+        "desc": "Chỉ quản trị viên cấp cao (Super Admin) mới có quyền xem thanh toán và cấu hình gói dịch vụ."
+      },
       "stats": {
         "totalRevenue": "Tổng doanh thu",
         "successfulTransactions": "Giao dịch thành công",
@@ -710,9 +715,14 @@
         "draftPlans": "Phiên bản nháp chờ duyệt",
         "inspectedOrders": "Đơn hàng đã tra cứu",
         "publishedPlans": "Gói dịch vụ đang mở bán",
-        "retiredPlans": "Phiên bản ngừng lưu hành"
+        "retiredPlans": "Phiên bản ngừng lưu hành",
+        "totalMatchingPlans": "Tổng số phiên bản gói",
+        "publishedPlansPage": "Đang mở bán (trang hiện tại)",
+        "draftPlansPage": "Bản nháp (trang hiện tại)"
       },
       "tabs": {
+        "receipts": "Lịch sử thu tiền",
+        "orders": "Đơn thanh toán",
         "transactions": "Giao dịch VNPAY",
         "config": "Cấu hình Gói",
         "refunds": "Yêu cầu Hoàn tiền",
@@ -759,6 +769,7 @@
         "reconcileTooltip": "Đối soát giao dịch với cổng thanh toán",
         "clone": "Nhân bản",
         "cloneDraft": "Nhân bản thành bản nháp",
+        "editDraft": "Sửa nháp",
         "publish": "Phát hành",
         "publishVersion": "Phát hành phiên bản",
         "retire": "Ngừng lưu hành",
@@ -788,6 +799,10 @@
       "detailModal": {
         "title": "Chi tiết Gói Premium",
         "subtitle": "Thông tin cấu hình, hạn mức tài nguyên và chính sách hoàn tiền của phiên bản gói",
+        "subtitleNoRefund": "Thông tin cấu hình, hạn mức tài nguyên và thời hạn hiệu lực của phiên bản gói",
+        "planId": "Mã định danh (ID)",
+        "effectiveFrom": "Hiệu lực từ",
+        "effectiveUntil": "Hiệu lực đến",
         "description": "Mô tả gói",
         "noDescription": "Chưa có mô tả cho gói này.",
         "pricingSection": "Giá & Chu kỳ",
@@ -870,7 +885,10 @@
         "save": "Lưu thay đổi",
         "aiRequests": "Lượt hỏi Trợ lý AI",
         "cloneTitle": "Tạo phiên bản nháp tiếp theo cho gói",
+        "editDraftTitle": "Chỉnh sửa bản nháp ({{code}} v{{version}})",
+        "editDraftDesc": "Cập nhật giá, thời hạn và hạn mức cho phiên bản nháp chưa phát hành.",
         "createDraftBtn": "Tạo phiên bản nháp",
+        "saveDraftBtn": "Lưu thay đổi bản nháp",
         "description": "Mô tả gói",
         "durationDays": "Thời hạn sử dụng theo ngày",
         "periodCycle": "Theo chu kỳ gói",
@@ -923,6 +941,7 @@
         "planRetired": "Đã ngừng lưu hành gói thành công",
         "planPublished": "Đã phát hành gói thành công",
         "draftCreated": "Đã tạo phiên bản nháp thành công",
+        "draftUpdated": "Đã cập nhật bản nháp gói dịch vụ thành công",
         "orderReconciled": "Đối soát đơn hàng {{orderId}} thành công: Đã xác nhận thanh toán và kích hoạt quyền lợi gói.",
         "draftCreatedForPlan": "Đã tạo phiên bản nháp mới cho gói {{code}} ({{version}})",
         "versionPublished": "Đã phát hành phiên bản {{code}} {{version}}",
@@ -935,6 +954,8 @@
       "catalog": {
         "title": "Danh mục Gói & Phiên bản",
         "subtitle": "Mỗi gói chỉ có tối đa 1 phiên bản đang phát hành. Tạo bản nháp mới để chỉnh sửa hạn mức trước khi phát hành.",
+        "filterCodePlaceholder": "Lọc theo mã gói (VD: PLUS)...",
+        "filterCodeHint": "Nhập tối thiểu 2 ký tự chữ hoa (A-Z, 0-9, _) để lọc theo mã gói.",
         "code": "Mã gói",
         "version": "Phiên bản",
         "priceVnd": "Giá (VND)",
@@ -959,6 +980,7 @@
       },
       "errors": {
         "createDraftFailed": "Không thể tạo bản nháp gói dịch vụ.",
+        "updateDraftFailed": "Không thể cập nhật bản nháp gói dịch vụ.",
         "deployFailed": "Không thể triển khai các gói mặc định.",
         "evidenceNotFound": "Không tìm thấy chứng từ đơn thanh toán.",
         "loadPlansFailed": "Không thể tải danh sách gói dịch vụ.",
@@ -1107,6 +1129,115 @@
           "evidenceLoaded": "Đã tải chứng từ thực tế từ máy chủ cho đơn {{orderId}}.",
           "refundReasonDefault": "Hoàn tiền thủ công bởi quản trị viên qua đối soát ngân hàng."
         }
+      },
+      "filters": {
+        "invalidOrderCode": "Mã đơn chỉ gồm chữ, số, '-' hoặc '_'.",
+        "digitsOnly": "Chỉ nhập chữ số (1–15 chữ số).",
+        "alphanumericOnly": "Chỉ nhập chữ cái và số (1–20 ký tự).",
+        "mongoIdRequired": "Nhập đủ 24 ký tự hex MongoDB User ID để lọc.",
+        "invalidDateRange": "Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc."
+      },
+      "receipts": {
+        "kpi": {
+          "totalAmountTitle": "Tổng tiền đã thu (Theo bộ lọc)",
+          "totalAmountNote": "Tổng VND khách đã thanh toán qua các khoản thu đã xác nhận (không tính ca đang kiểm tra); số tiền về ngân hàng xem ở báo cáo quyết toán.",
+          "countTitle": "Số khoản thu đã xác nhận",
+          "countNote": "Chỉ tính các giao dịch VNPAY IPN thành công đã ghi nhận hợp lệ.",
+          "dateScopeTitle": "Khoảng ngày thanh toán VNPAY",
+          "dateScopeAll": "Tất cả thời gian",
+          "invalidDateScope": "Khoảng ngày không hợp lệ",
+          "missingDateHint": "Bỏ lọc ngày để tra cứu cả những dòng thiếu ngày thanh toán từ VNPAY."
+        },
+        "presets": {
+          "all": "Tất cả",
+          "today": "Hôm nay",
+          "7d": "7 ngày",
+          "30d": "30 ngày"
+        },
+        "filters": {
+          "paidFrom": "VNPAY từ ngày",
+          "paidTo": "VNPAY đến ngày",
+          "orderCode": "Mã đơn hàng",
+          "providerTxNo": "Mã GD VNPAY",
+          "bankCode": "Ngân hàng"
+        },
+        "table": {
+          "orderCode": "Mã đơn",
+          "providerTxNo": "Mã GD VNPAY",
+          "plan": "Gói dịch vụ",
+          "bankCode": "Ngân hàng",
+          "amount": "Số tiền thu",
+          "providerPaidAt": "Ngày TT VNPAY"
+        },
+        "missingProviderDate": "Thiếu ngày thanh toán từ VNPAY",
+        "providerTxNo": "Mã GD VNPAY",
+        "amount": "Số tiền thu",
+        "providerPaidAt": "Ngày TT VNPAY",
+        "viewOrder": "Xem đơn",
+        "emptyTitle": "Chưa có khoản thu nào phù hợp bộ lọc",
+        "emptyHint": "Hãy thử mở rộng khoảng ngày hoặc xóa bớt điều kiện lọc. Lưu ý bỏ khoảng ngày để thấy dòng thiếu ngày VNPAY.",
+        "loadFailed": "Không thể tải lịch sử thu tiền."
+      },
+      "orders": {
+        "kpi": {
+          "totalOrders": "Tổng số đơn thanh toán",
+          "totalOrdersSub": "Tính trên tập điều kiện lọc hiện tại",
+          "filterGrantMissing": "Lọc nhanh cần theo dõi",
+          "filterGrantMissingSub": "Xem các đơn đã thu tiền nhưng chưa cấp xong quyền lợi gói",
+          "filterReview": "Lọc nhanh ca cần kiểm tra",
+          "filterReviewSub": "Xem các đơn có khoản bổ sung hoặc xung đột cần vận hành rà soát"
+        },
+        "filters": {
+          "allReconciliation": "Tất cả tình trạng xử lý",
+          "orderStatus": "Trạng thái đơn",
+          "allStatuses": "Tất cả trạng thái",
+          "orderCode": "Mã đơn hàng",
+          "userId": "User ID bệnh nhân",
+          "userIdPlaceholder": "24 ký tự hex ObjectId...",
+          "patient": "Bệnh nhân",
+          "patientPlaceholder": "Tìm theo tên hoặc email bệnh nhân...",
+          "patientMinChars": "Nhập ít nhất 2 ký tự để tìm bệnh nhân",
+          "patientSearching": "Đang tìm bệnh nhân...",
+          "patientNoMatch": "Không tìm thấy bệnh nhân phù hợp",
+          "patientUseRawId": "Lọc trực tiếp theo mã ID: {{id}}",
+          "patientClear": "Xóa bộ lọc bệnh nhân",
+          "createdFrom": "Tạo đơn từ ngày",
+          "createdTo": "Tạo đơn đến ngày"
+        },
+        "table": {
+          "orderCode": "Mã đơn",
+          "userId": "User ID",
+          "patient": "Bệnh nhân",
+          "reconciliation": "Tình trạng xử lý",
+          "latestCapture": "Khoản thu gần nhất"
+        },
+        "createdAt": "Tạo đơn lúc",
+        "expiresAt": "Hết hạn lúc",
+        "cancelledAt": "Đã hủy lúc",
+        "viewDetail": "Chi tiết",
+        "modalTitle": "Chi tiết Đơn thanh toán",
+        "modalSubtitle": "Theo dõi vòng đời đơn thanh toán VNPAY và tình trạng xác nhận quyền lợi",
+        "loadDetailFailed": "Không thể tải chi tiết đơn thanh toán.",
+        "reconciliationLabel": "Tình trạng xử lý khoản thu & quyền lợi",
+        "nextPlanStartsAt": "Gói mới dự kiến bắt đầu lúc",
+        "historicalRefundReadOnly": "Đây là trạng thái hoàn tiền lịch sử (chỉ đọc). Hệ thống không hỗ trợ thao tác hoàn tiền trực tiếp trên trang quản trị.",
+        "userIdLabel": "Bệnh nhân (User ID)",
+        "patientLabel": "Bệnh nhân",
+        "unknownPatient": "Tài khoản không còn tồn tại",
+        "timelineSection": "Các mốc thời gian đơn",
+        "latestCaptureSection": "Khoản thu thành công gần nhất",
+        "scheduledShort": "Bắt đầu gói",
+        "viewReceiptsBtn": "Xem chứng từ thu tiền"
+      },
+      "reconciliation": {
+        "verified": "Đã xác nhận",
+        "unconfirmed": "Chưa xác nhận khoản thu",
+        "grant_missing": "Đã thu, chưa cấp quyền lợi",
+        "review_required": "Cần kiểm tra",
+        "guidanceVerified": "Khoản thu đã được VNPAY IPN xác nhận và đã ghi nhận cấp quyền lợi. Bệnh nhân xem quyền lợi hiện hành qua mục gói của tài khoản.",
+        "guidanceUnconfirmed": "Hệ thống chưa nhận được IPN xác nhận thu tiền cho đơn này. Nhấn Làm mới để kiểm tra lại; nếu khách báo đã trừ tiền, chuyển mã đơn cho vận hành kiểm tra VNPAY Merchant Portal và tình trạng callback IPN.",
+        "guidanceGrantMissing": "Đơn đã xác nhận thu tiền nhưng quyền lợi gói đang chờ hoàn tất. Worker/job định kỳ hoặc CLI nội bộ sẽ tự động phục hồi dựa trên bằng chứng thu hợp lệ.",
+        "guidanceReviewRequired": "Đơn đang có khoản thu bổ sung hoặc ngoại lệ cần bộ phận vận hành kiểm tra đối chiếu. Khoản bổ sung đang kiểm tra không cộng vào tổng tiền đã thu."
       }
     },
     "appointmentManagement": {
@@ -2751,6 +2882,9 @@
       "USER_NOT_FOUND": "Không tìm thấy người dùng.",
       "DOCTOR_NOT_FOUND": "Không tìm thấy bác sĩ.",
       "DOCTOR_PROFILE_NOT_FOUND": "Không tìm thấy hồ sơ bác sĩ.",
+      "DOCTOR_PROFILE_CONCURRENT_CHANGE": "Hồ sơ của bạn vừa được thay đổi ở nơi khác. Vui lòng tải lại dữ liệu mới nhất trước khi lưu.",
+      "DOCTOR_INVALID_RETAINED_DOC": "Một hoặc nhiều tài liệu hành nghề giữ lại không còn hợp lệ trên hồ sơ. Vui lòng tải lại và thử lại.",
+      "DOCTOR_CONFLICTING_RETAINED_DOCS": "Danh sách tài liệu hành nghề gửi lên bị mâu thuẫn. Vui lòng tải lại và thử lại.",
       "USER_NOT_DOCTOR": "Tài khoản người dùng này không phải là bác sĩ.",
       "PATIENT_NOT_FOUND": "Không tìm thấy hồ sơ bệnh nhân.",
       "PATIENT_PROFILE_ALREADY_EXISTS": "Người dùng này đã có hồ sơ bệnh nhân từ trước.",
@@ -2786,6 +2920,11 @@
       "PAYMENT_PLAN_CHANGE_SCHEDULED": "Bạn đã đặt lịch đổi gói cho chu kỳ tiếp theo trước đó.",
       "PAYMENT_VNPAY_UNAVAILABLE": "Cổng thanh toán VNPAY hiện tạm thời không khả dụng.",
       "PAYMENT_ORDER_CREATE_FAILED": "Không thể tạo đơn thanh toán. Vui lòng thử lại.",
+      "BILLING_ORDER_ALREADY_OPEN": "Bạn đang có một đơn thanh toán chưa hoàn tất. Vui lòng kiểm tra hoặc hủy đơn cũ trước khi tạo đơn mới.",
+      "BILLING_IDEMPOTENCY_CONFLICT": "Yêu cầu thanh toán bị xung đột với phiên hoặc gói khác. Vui lòng thử lại.",
+      "BILLING_PLAN_NOT_DRAFT": "Phiên bản gói này không còn ở trạng thái nháp hoặc không tồn tại.",
+      "BILLING_NO_DRAFT_FIELDS": "Không có thông tin thay đổi nào để cập nhật bản nháp.",
+      "BILLING_PLAN_NOT_FOUND": "Không tìm thấy gói dịch vụ.",
       "INVALID_STATS_DATE_RANGE": "Khoảng ngày thống kê không hợp lệ.",
       "FROM_AFTER_TO_INVALID": "Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.",
       "INVALID_CLOUDINARY_URL": "Đường dẫn tệp phải là liên kết Cloudinary hợp lệ.",

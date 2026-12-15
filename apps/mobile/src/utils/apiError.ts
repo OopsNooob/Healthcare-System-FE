@@ -13,15 +13,21 @@ export interface ApiErrorInfo {
 
 type TranslateFn = (key: string, opts?: Record<string, unknown>) => string;
 
+function getResolvedFallback(resolved: { fallbackEn: string; fallbackVi: string }): string {
+  const lang = (i18n.language || 'vi').toLowerCase();
+  return lang.startsWith('en') ? resolved.fallbackEn : resolved.fallbackVi;
+}
+
 /**
  * Extracts structured backend error code, details, and raw message from an HTTP/Error object.
  */
-export function extractApiErrorInfo(err: unknown): ApiErrorInfo {
+export function extractApiErrorInfo(err: unknown): ApiErrorInfo & { status?: number } {
   const ctx = extractApiErrorContext(err);
   return {
     code: ctx.code,
     details: ctx.details,
     rawMessage: ctx.rawMessage,
+    status: ctx.status,
   };
 }
 
@@ -38,6 +44,7 @@ export function translateApiErrorCode(
 
   return tFn(`apiErrors.${resolved.key}`, {
     ...resolved.params,
+    defaultValue: getResolvedFallback(resolved),
   });
 }
 
@@ -49,6 +56,7 @@ export function extractApiErrorMessage(err: unknown, fallbackKey = 'mobile.error
   if (resolved) {
     return i18n.t(`apiErrors.${resolved.key}`, {
       ...resolved.params,
+      defaultValue: getResolvedFallback(resolved),
     });
   }
 
