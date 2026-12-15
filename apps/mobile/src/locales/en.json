@@ -3161,5 +3161,17 @@
   "mobile.health_time_filter_max_hint": "Custom date range can span at most 366 days.",
   "mobile.health_time_filter_max_366": "Statistics date range cannot exceed 366 days.",
   "mobile.health_time_filter_empty": "No metric readings found in the selected time range.",
-  "mobile.health_time_filter_clear": "Clear time filter"
+  "mobile.health_time_filter_clear": "Clear time filter",
+  "mobile.alert_high_risk": "High Risk!",
+  "mobile.alert_high_risk_desc": "Your reading is significantly outside the safe range. Please rest, re-measure shortly, and contact your doctor promptly if it remains abnormal or you experience symptoms.",
+  "mobile.alert_vital_high_msg": "{{value}} {{unit}} is at a high-risk level and should be reviewed by a doctor soon.",
+  "mobile.alert_consultation_already_exists": "Consultation already exists for this alert",
+  "mobile.alert_consultation_already_exists_desc": "Each care alert can only link to one consultation. View it in Consultations or mark this alert as resolved.",
+  "mobile.alert_consultation_completed": "Consultation completed",
+  "mobile.alert_consultation_ended": "Consultation ended",
+  "mobile.view_consultation": "View consultation",
+  "mobile.metric_bp_systolic_gt_diastolic": "Systolic blood pressure must be greater than diastolic blood pressure.",
+  "mobile.metric_bp_systolic_range": "Valid systolic blood pressure must be between {{min}} and {{max}} {{unit}}.",
+  "mobile.metric_bp_diastolic_range": "Valid diastolic blood pressure must be between {{min}} and {{max}} {{unit}}.",
+  "mobile.metric_value_out_of_range": "Valid {{metric}} value must be between {{min}} and {{max}} {{unit}}."
 }

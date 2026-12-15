@@ -1,6 +1,7 @@
 import {
   evaluateHealthMetricAlert,
   type EvaluateOptions,
+  type MetricAlertLevel,
   type MetricsTypes,
 } from '@repo/shared-hooks';
 import { DEFAULT_METRIC_UNIT, formatHealthMetricUnit } from '@/utils/healthMetricUnit';
@@ -151,6 +152,8 @@ export interface NormalizedHealthMetric {
 
 export interface MetricEvaluationOutput {
   severity: 'normal' | 'warning' | 'critical';
+  alertLevel: MetricAlertLevel;
+  isUrgent: boolean;
   isWarning: boolean;
   isHigh: boolean;
   label: string;
@@ -313,16 +316,20 @@ export function evaluateMetricForReport(
     result.severity === 'none' ? 'normal' : result.severity;
 
   const label =
-    severity === 'critical'
-      ? t('mobile.eval_critical', 'Nguy cơ cao')
-      : severity === 'warning'
-        ? t('mobile.eval_elevated', 'Cần chú ý')
-        : t('mobile.eval_normal', 'Bình thường');
+    result.alertLevel === 'urgent'
+      ? t('mobile.severity_urgent', 'Khẩn cấp')
+      : result.alertLevel === 'high'
+        ? t('mobile.eval_critical', 'Nguy cơ cao')
+        : result.alertLevel === 'warning'
+          ? t('mobile.severity_attention', 'Cần chú ý')
+          : t('mobile.eval_normal', 'Bình thường');
 
   return {
     severity,
-    isWarning: severity === 'warning' || severity === 'critical',
-    isHigh: severity === 'critical',
+    alertLevel: result.alertLevel,
+    isUrgent: result.isUrgent,
+    isWarning: result.alertLevel !== 'none',
+    isHigh: result.alertLevel === 'high' || result.alertLevel === 'urgent',
     label,
   };
 }
@@ -498,12 +505,16 @@ export function buildExcelExportPayload(input: {
       heartRate: m.metricType === 'heart_rate' ? m.primaryValue : null,
     });
 
-    if (evaluation.severity !== 'normal' && derivedAlerts.length < 50) {
+    if (evaluation.alertLevel !== 'none' && derivedAlerts.length < 50) {
+      const alertSeverityLabel =
+        evaluation.alertLevel === 'urgent'
+          ? t('mobile.severity_urgent', 'Khẩn cấp')
+          : evaluation.alertLevel === 'high'
+            ? t('mobile.eval_critical', 'Nguy cơ cao')
+            : t('mobile.severity_attention', 'Cần chú ý');
       derivedAlerts.push({
         time,
-        severity: evaluation.isHigh
-          ? t('mobile.severity_urgent', 'Khẩn cấp')
-          : t('mobile.severity_attention', 'Cần chú ý'),
+        severity: alertSeverityLabel,
         isHigh: evaluation.isHigh,
         description: `${metricLabel}: ${valueDisplay} ${unit}`,
         action: `${evaluation.label} — ${t(

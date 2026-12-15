@@ -41,6 +41,7 @@ import {
   mobileApi,
   normalizeEvaluationGender,
   useHealthMetrics,
+  validateHealthMetricInput,
   type EvaluateOptions,
   type FeTypes,
   type HealthMetric,
@@ -320,7 +321,7 @@ export default function HealthMetricScreen() {
 
   const [voidTarget, setVoidTarget] = useState<HealthMetric | null>(null);
   const [alertVisible, setAlertVisible] = useState(false);
-  const [alertType, setAlertType] = useState<'attention' | 'urgent'>('attention');
+  const [alertType, setAlertType] = useState<'warning' | 'high' | 'urgent'>('warning');
   const [alertReason, setAlertReason] = useState('');
 
   const loadStatistics = useCallback(async () => {
@@ -484,6 +485,49 @@ export default function HealthMetricScreen() {
       }
     }
 
+    const validation = validateHealthMetricInput(selectedMetricId, {
+      primaryValue: primaryNum,
+      secondaryValue: secondaryNum,
+      unit: selectedConfig.unit,
+    });
+    if (!validation.valid) {
+      const errorText =
+        validation.reason === 'systolic_not_greater_than_diastolic'
+          ? t(
+              'mobile.metric_bp_systolic_gt_diastolic',
+              'Systolic blood pressure must be greater than diastolic blood pressure.',
+            )
+          : validation.reason === 'systolic_out_of_range'
+            ? t('mobile.metric_bp_systolic_range', {
+                min: validation.min,
+                max: validation.max,
+                unit: selectedDisplayUnit,
+                defaultValue: `Valid systolic blood pressure must be between ${validation.min} and ${validation.max} ${selectedDisplayUnit}.`,
+              })
+            : validation.reason === 'diastolic_out_of_range'
+              ? t('mobile.metric_bp_diastolic_range', {
+                  min: validation.min,
+                  max: validation.max,
+                  unit: selectedDisplayUnit,
+                  defaultValue: `Valid diastolic blood pressure must be between ${validation.min} and ${validation.max} ${selectedDisplayUnit}.`,
+                })
+              : validation.reason === 'out_of_range'
+                ? t('mobile.metric_value_out_of_range', {
+                    metric: t(selectedConfig.titleKey, selectedConfig.fallbackTitle),
+                    min: validation.min,
+                    max: validation.max,
+                    unit: selectedDisplayUnit,
+                    defaultValue: `Valid value must be between ${validation.min} and ${validation.max} ${selectedDisplayUnit}.`,
+                  })
+                : t('mobile.please_fill_all', 'Please enter a valid positive numeric value.');
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Error'),
+        text2: errorText,
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
       const recordedAt = formDateObj.toISOString();
@@ -523,22 +567,31 @@ export default function HealthMetricScreen() {
         patientEvalOptions,
       );
 
-      if (savedEval.shouldTriggerAlert) {
-        setAlertType(savedEval.isUrgent ? 'urgent' : 'attention');
+      if (savedEval.alertLevel !== 'none') {
+        setAlertType(savedEval.alertLevel);
+        const readingText = formatMetricReading(savedMetric);
+        const metricTitle = t(selectedConfig.titleKey, selectedConfig.fallbackTitle);
         setAlertReason(
-          savedEval.isUrgent
+          savedEval.alertLevel === 'urgent'
             ? t('mobile.alert_vital_urgent_msg', {
-              metric: t(selectedConfig.titleKey, selectedConfig.fallbackTitle),
-              value: formatMetricReading(savedMetric),
+              metric: metricTitle,
+              value: readingText,
               unit: selectedDisplayUnit,
-              defaultValue: `${formatMetricReading(savedMetric)} ${selectedDisplayUnit} requires urgent clinical review.`,
+              defaultValue: `${readingText} ${selectedDisplayUnit} requires urgent clinical review.`,
             })
-            : t('mobile.alert_vital_attention_msg', {
-              metric: t(selectedConfig.titleKey, selectedConfig.fallbackTitle),
-              value: formatMetricReading(savedMetric),
-              unit: selectedDisplayUnit,
-              defaultValue: `${formatMetricReading(savedMetric)} ${selectedDisplayUnit} is outside the target range.`,
-            })
+            : savedEval.alertLevel === 'high'
+              ? t('mobile.alert_vital_high_msg', {
+                metric: metricTitle,
+                value: readingText,
+                unit: selectedDisplayUnit,
+                defaultValue: `${readingText} ${selectedDisplayUnit} is at a high-risk level and should be reviewed by a doctor soon.`,
+              })
+              : t('mobile.alert_vital_attention_msg', {
+                metric: metricTitle,
+                value: readingText,
+                unit: selectedDisplayUnit,
+                defaultValue: `${readingText} ${selectedDisplayUnit} is outside the target range.`,
+              })
         );
         setAlertVisible(true);
       } else {
@@ -852,8 +905,26 @@ export default function HealthMetricScreen() {
               },
               patientEvalOptions,
             );
-            const hasAlert = entryEval.shouldTriggerAlert;
-            const isCriticalAlert = entryEval.severity === 'critical';
+            const alertLevel = entryEval.alertLevel;
+            const hasAlert = alertLevel !== 'none';
+            const alertBadgeBg =
+              alertLevel === 'urgent'
+                ? 'bg-red-100 dark:bg-red-900/40'
+                : alertLevel === 'high'
+                  ? 'bg-orange-100 dark:bg-orange-900/40'
+                  : 'bg-amber-100 dark:bg-amber-900/40';
+            const alertBadgeText =
+              alertLevel === 'urgent'
+                ? 'text-red-700 dark:text-red-300'
+                : alertLevel === 'high'
+                  ? 'text-orange-700 dark:text-orange-300'
+                  : 'text-amber-700 dark:text-amber-300';
+            const alertBadgeLabel =
+              alertLevel === 'urgent'
+                ? t('mobile.severity_urgent', 'Urgent')
+                : alertLevel === 'high'
+                  ? t('mobile.eval_critical', 'Critical')
+                  : t('mobile.severity_attention', 'Attention');
             const valueText = formatMetricReading(entry);
             return (
               <TouchableOpacity
@@ -876,25 +947,9 @@ export default function HealthMetricScreen() {
                         </Text>
                       </Text>
                       {hasAlert && (
-                        <View
-                          style={tw(
-                            `px-2 py-0.5 rounded-full ${
-                              isCriticalAlert
-                                ? 'bg-red-100 dark:bg-red-900/40'
-                                : 'bg-amber-100 dark:bg-amber-900/40'
-                            }`,
-                          )}
-                        >
-                          <Text
-                            style={tw(
-                              `text-[10px] font-bold ${
-                                isCriticalAlert
-                                  ? 'text-red-700 dark:text-red-300'
-                                  : 'text-amber-700 dark:text-amber-300'
-                              }`,
-                            )}
-                          >
-                            {t('mobile.alert_badge', 'Alert')}
+                        <View style={tw(`px-2 py-0.5 rounded-full ${alertBadgeBg}`)}>
+                          <Text style={tw(`text-[10px] font-bold ${alertBadgeText}`)}>
+                            {alertBadgeLabel}
                           </Text>
                         </View>
                       )}
@@ -1110,16 +1165,40 @@ export default function HealthMetricScreen() {
       >
         <View style={tw('flex-1 justify-center items-center bg-slate-900/60 dark:bg-black/70 px-6')}>
           <View style={tw('bg-white dark:bg-slate-900 rounded-3xl w-full overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800')}>
-            <View style={tw(`p-6 items-center ${alertType === 'urgent' ? 'bg-red-50 dark:bg-red-900/30' : 'bg-amber-50 dark:bg-amber-900/30'}`)}>
+            <View
+              style={tw(
+                `p-6 items-center ${
+                  alertType === 'urgent'
+                    ? 'bg-red-50 dark:bg-red-900/30'
+                    : alertType === 'high'
+                      ? 'bg-orange-50 dark:bg-orange-900/30'
+                      : 'bg-amber-50 dark:bg-amber-900/30'
+                }`,
+              )}
+            >
               {alertType === 'urgent' ? (
                 <AlertTriangle size={48} color={twInstance.color('text-red-500')} />
+              ) : alertType === 'high' ? (
+                <AlertTriangle size={48} color={twInstance.color('text-orange-500')} />
               ) : (
                 <AlertCircle size={48} color={twInstance.color('text-amber-500')} />
               )}
-              <Text style={tw(`text-xl font-bold mt-4 text-center ${alertType === 'urgent' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`)}>
+              <Text
+                style={tw(
+                  `text-xl font-bold mt-4 text-center ${
+                    alertType === 'urgent'
+                      ? 'text-red-600 dark:text-red-400'
+                      : alertType === 'high'
+                        ? 'text-orange-600 dark:text-orange-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                  }`,
+                )}
+              >
                 {alertType === 'urgent'
                   ? t('mobile.alert_urgent', 'Urgent Attention Required')
-                  : t('mobile.alert_attention', 'Attention Needed')}
+                  : alertType === 'high'
+                    ? t('mobile.alert_high_risk', 'High Risk!')
+                    : t('mobile.alert_attention', 'Attention Needed')}
               </Text>
             </View>
 
@@ -1148,9 +1227,28 @@ export default function HealthMetricScreen() {
                 </View>
               )}
 
+              {alertType === 'high' && (
+                <View style={tw('bg-orange-50 dark:bg-orange-900/20 rounded-2xl p-4 mb-5 border border-orange-100 dark:border-orange-800/50')}>
+                  <Text style={tw('text-orange-800 dark:text-orange-300 text-xs leading-5')}>
+                    {t(
+                      'mobile.alert_high_risk_desc',
+                      'Your reading is significantly outside the safe range. Please rest, re-measure shortly, and contact your doctor promptly if it remains abnormal or you experience symptoms.',
+                    )}
+                  </Text>
+                </View>
+              )}
+
               <TouchableOpacity
                 onPress={() => setAlertVisible(false)}
-                style={tw(`py-4 rounded-xl items-center ${alertType === 'urgent' ? 'bg-slate-100 dark:bg-slate-800' : 'bg-amber-500'}`)}
+                style={tw(
+                  `py-4 rounded-xl items-center ${
+                    alertType === 'urgent'
+                      ? 'bg-slate-100 dark:bg-slate-800'
+                      : alertType === 'high'
+                        ? 'bg-orange-500'
+                        : 'bg-amber-500'
+                  }`,
+                )}
               >
                 <Text style={tw(`font-bold text-base ${alertType === 'urgent' ? 'text-slate-700 dark:text-slate-300' : 'text-white'}`)}>
                   {t('mobile.i_understand', 'I Understand')}
