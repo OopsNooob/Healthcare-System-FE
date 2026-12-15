@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Modal, TouchableOpacity, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { X, LineChart, Activity, Heart, Droplet, AlertCircle, RefreshCw } from 'lucide-react-native';
-import { mobileApi, type FeTypes } from '@repo/shared-hooks';
+import { evaluateHealthMetricAlert, mobileApi, type FeTypes } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -93,19 +93,22 @@ export const HealthChartModal: React.FC<HealthChartModalProps> = ({
               label: `${Math.round(sys)}/${Math.round(dia)}`,
               primary: sys,
               secondary: dia,
-              alert: sys >= 140 || dia >= 90 || (item.validationReasonCodes?.length ?? 0) > 0,
+              alert: evaluateHealthMetricAlert('blood_pressure', {
+                primaryValue: sys,
+                secondaryValue: dia,
+                recordedAt: item.recordedAt,
+              }).shouldTriggerAlert,
               day,
             };
           }
           const v = Number(vals.value?.value ?? vals.amount?.value ?? 0);
-          const isElevated =
-            metricType === 'blood_glucose'
-              ? v < 70 || v > 140
-              : v < 50 || v > 100;
           return {
             label: `${Math.round(v)}`,
             primary: v,
-            alert: isElevated || (item.validationReasonCodes?.length ?? 0) > 0,
+            alert: evaluateHealthMetricAlert(metricType, {
+              primaryValue: v,
+              recordedAt: item.recordedAt,
+            }).shouldTriggerAlert,
             day,
           };
         });

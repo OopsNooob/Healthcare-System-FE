@@ -39,7 +39,9 @@ import {
 } from 'lucide-react-native';
 import {
   generateIdempotencyKey,
+  isHealthMetricAlert,
   mobileApi,
+  normalizeEvaluationGender,
   normalizePaginatedList,
   notificationsSocket,
   type FeTypes,
@@ -154,10 +156,13 @@ export default function PatientHomeScreen() {
         throw enrollListResult.reason;
       }
 
+      let userGender: ReturnType<typeof normalizeEvaluationGender>;
+
       if (meResult.status === 'fulfilled') {
         const rawMe = meResult.value as unknown as { data?: FeTypes.UsersGetMeResponse };
         const me = rawMe?.data ?? (meResult.value as FeTypes.UsersGetMeResponse);
         setFullName(me?.fullName ?? '');
+        userGender = normalizeEvaluationGender(me?.gender);
       }
 
       if (unreadResult.status === 'fulfilled') {
@@ -204,7 +209,10 @@ export default function PatientHomeScreen() {
 
       if (metricAlertsResult.status === 'fulfilled') {
         const alertsData = (metricAlertsResult.value as FeTypes.HealthMetricsGetAlertsResponse)?.data;
-        setHealthAlertsCount(Array.isArray(alertsData) ? alertsData.length : 0);
+        const filteredAlerts = Array.isArray(alertsData)
+          ? alertsData.filter((item) => isHealthMetricAlert(item, { gender: userGender }))
+          : [];
+        setHealthAlertsCount(filteredAlerts.length);
       }
 
       if (upcomingResult.status === 'fulfilled') {

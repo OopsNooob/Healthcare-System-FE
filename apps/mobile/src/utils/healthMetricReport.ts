@@ -1,3 +1,8 @@
+import {
+  evaluateHealthMetricAlert,
+  type EvaluateOptions,
+  type MetricsTypes,
+} from '@repo/shared-hooks';
 import { DEFAULT_METRIC_UNIT, formatHealthMetricUnit } from '@/utils/healthMetricUnit';
 import type {
   ExcelHealthAlertRow,
@@ -292,69 +297,20 @@ export function filterMetricsByDays(
 export function evaluateMetricForReport(
   metric: NormalizedHealthMetric,
   t: ReportTranslateFn,
+  options?: EvaluateOptions,
 ): MetricEvaluationOutput {
-  const v = metric.primaryValue;
-  const dia = metric.secondaryValue ?? 0;
-  let severity: 'normal' | 'warning' | 'critical' = 'normal';
-
-  switch (metric.metricType) {
-    case 'blood_pressure':
-      if (v >= 140 || dia >= 90) {
-        severity = 'critical';
-      } else if ((v >= 130 && v < 140) || (dia > 80 && dia < 90)) {
-        severity = 'warning';
-      }
-      break;
-    case 'heart_rate':
-      if (v >= 101) {
-        severity = 'critical';
-      } else if (v <= 59) {
-        severity = 'warning';
-      }
-      break;
-    case 'blood_glucose':
-      if (v <= 69 || v >= 126) {
-        severity = 'critical';
-      } else if (v >= 100 && v <= 125) {
-        severity = 'warning';
-      }
-      break;
-    case 'oxygen_saturation':
-      if (v <= 89) {
-        severity = 'critical';
-      } else if (v >= 90 && v <= 94) {
-        severity = 'warning';
-      }
-      break;
-    case 'body_temperature':
-      if (v <= 34.9 || v >= 38.0) {
-        severity = 'critical';
-      } else if (v >= 37.6 && v <= 37.9) {
-        severity = 'warning';
-      }
-      break;
-    case 'respiratory_rate':
-      if (v >= 21) {
-        severity = 'critical';
-      } else if (v <= 11) {
-        severity = 'warning';
-      }
-      break;
-    case 'bmi':
-      if (v >= 30.0) {
-        severity = 'critical';
-      } else if (v <= 18.4 || (v >= 25.0 && v <= 29.9)) {
-        severity = 'warning';
-      }
-      break;
-    case 'weight':
-    case 'height':
-    case 'water_intake':
-    case 'kcal_intake':
-    default:
-      severity = 'normal';
-      break;
-  }
+  const result = evaluateHealthMetricAlert(
+    metric.metricType as MetricsTypes,
+    {
+      primaryValue: metric.primaryValue,
+      secondaryValue: metric.secondaryValue ?? undefined,
+      unit: metric.unit,
+      recordedAt: metric.recordedAt,
+    },
+    options,
+  );
+  const severity: 'normal' | 'warning' | 'critical' =
+    result.severity === 'none' ? 'normal' : result.severity;
 
   const label =
     severity === 'critical'

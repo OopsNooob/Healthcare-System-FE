@@ -37,8 +37,11 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  evaluateHealthMetricAlert,
   mobileApi,
+  normalizeEvaluationGender,
   useHealthMetrics,
+  type EvaluateOptions,
   type FeTypes,
   type HealthMetric,
   type MetricsTypes,
@@ -247,9 +250,29 @@ export default function HealthMetricScreen() {
     [activeTimeFilter],
   );
 
+  const [patientEvalOptions, setPatientEvalOptions] = useState<EvaluateOptions>({});
+
+  useEffect(() => {
+    let active = true;
+    mobileApi
+      .usersGetMe()
+      .then((res) => {
+        if (!active) return;
+        const raw = res as unknown as { data?: FeTypes.UsersGetMeResponse };
+        const me = raw?.data ?? (res as unknown as FeTypes.UsersGetMeResponse);
+        const gender = normalizeEvaluationGender(me?.gender);
+        if (gender) {
+          setPatientEvalOptions({ gender });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const {
     data: entries,
-    alerts,
     isLoading,
     error,
     total,
@@ -259,7 +282,6 @@ export default function HealthMetricScreen() {
     correctEntry,
     voidEntry,
     refresh,
-    refreshAlerts,
     loadMore,
   } = useHealthMetrics({
     metricType: selectedMetricId,
@@ -318,18 +340,17 @@ export default function HealthMetricScreen() {
   }, [activeTimeRange.endDate, activeTimeRange.startDate, selectedMetricId]);
 
   useEffect(() => {
-    void refreshAlerts().catch(() => undefined);
     void loadStatistics();
-  }, [refreshAlerts, loadStatistics]);
+  }, [loadStatistics]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.allSettled([refresh(), refreshAlerts(), loadStatistics()]);
+      await Promise.allSettled([refresh(), loadStatistics()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refresh, refreshAlerts, loadStatistics]);
+  }, [refresh, loadStatistics]);
 
   const locale = t('mobile.date_locale', 'vi-VN');
   const formatTime = (date: Date) =>
@@ -489,29 +510,23 @@ export default function HealthMetricScreen() {
       }
 
       setModalVisible(false);
-      const [, alertsResult] = await Promise.allSettled([
-        refresh(),
-        refreshAlerts(),
-        loadStatistics(),
-      ]);
+      await Promise.allSettled([refresh(), loadStatistics()]);
 
-      const latestAlerts =
-        alertsResult.status === 'fulfilled' && Array.isArray(alertsResult.value)
-          ? alertsResult.value
-          : [];
-      const isAlerted =
-        latestAlerts.some((a) => a.id === savedMetric.id) ||
-        (savedMetric.validationReasonCodes?.length ?? 0) > 0 ||
-        (selectedMetricId === 'blood_pressure' && (primaryNum >= 140 || (secondaryNum ?? 0) >= 90));
+      const savedEval = evaluateHealthMetricAlert(
+        selectedMetricId,
+        {
+          primaryValue: primaryNum,
+          secondaryValue: secondaryNum,
+          unit: savedMetric.unit || selectedConfig.unit,
+          recordedAt,
+        },
+        patientEvalOptions,
+      );
 
-      if (isAlerted) {
-        const isUrgent =
-          (selectedMetricId === 'blood_pressure' && (primaryNum >= 180 || (secondaryNum ?? 0) >= 120)) ||
-          (selectedMetricId === 'blood_glucose' && (primaryNum < 70 || primaryNum >= 250)) ||
-          (selectedMetricId === 'oxygen_saturation' && primaryNum < 90);
-        setAlertType(isUrgent ? 'urgent' : 'attention');
+      if (savedEval.shouldTriggerAlert) {
+        setAlertType(savedEval.isUrgent ? 'urgent' : 'attention');
         setAlertReason(
-          isUrgent
+          savedEval.isUrgent
             ? t('mobile.alert_vital_urgent_msg', {
               metric: t(selectedConfig.titleKey, selectedConfig.fallbackTitle),
               value: formatMetricReading(savedMetric),
@@ -557,7 +572,7 @@ export default function HealthMetricScreen() {
     const reason = note.trim() ? `${reasonCode}: ${note.trim()}` : reasonCode;
     await voidEntry(voidTarget.id, reason);
     setVoidTarget(null);
-    await Promise.allSettled([refresh(), refreshAlerts(), loadStatistics()]);
+    await Promise.allSettled([refresh(), loadStatistics()]);
   };
 
   const handleAskAI = (entry: HealthMetric) => {
@@ -583,8 +598,6 @@ export default function HealthMetricScreen() {
       params: { id: 'new-session', prefill: prompt, fresh: String(Date.now()) },
     });
   };
-
-  const activeAlertIds = useMemo(() => new Set(alerts.map((a) => a.id)), [alerts]);
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950')}>
@@ -830,7 +843,17 @@ export default function HealthMetricScreen() {
         ) : (
           entries.map((entry) => {
             const dt = new Date(entry.recordedAt);
-            const hasAlert = activeAlertIds.has(entry.id) || (entry.validationReasonCodes?.length ?? 0) > 0;
+            const entryEval = evaluateHealthMetricAlert(
+              entry.type,
+              {
+                values: entry.values,
+                unit: entry.unit || selectedConfig.unit,
+                recordedAt: entry.recordedAt,
+              },
+              patientEvalOptions,
+            );
+            const hasAlert = entryEval.shouldTriggerAlert;
+            const isCriticalAlert = entryEval.severity === 'critical';
             const valueText = formatMetricReading(entry);
             return (
               <TouchableOpacity
@@ -853,8 +876,24 @@ export default function HealthMetricScreen() {
                         </Text>
                       </Text>
                       {hasAlert && (
-                        <View style={tw('px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40')}>
-                          <Text style={tw('text-[10px] font-bold text-amber-700 dark:text-amber-300')}>
+                        <View
+                          style={tw(
+                            `px-2 py-0.5 rounded-full ${
+                              isCriticalAlert
+                                ? 'bg-red-100 dark:bg-red-900/40'
+                                : 'bg-amber-100 dark:bg-amber-900/40'
+                            }`,
+                          )}
+                        >
+                          <Text
+                            style={tw(
+                              `text-[10px] font-bold ${
+                                isCriticalAlert
+                                  ? 'text-red-700 dark:text-red-300'
+                                  : 'text-amber-700 dark:text-amber-300'
+                              }`,
+                            )}
+                          >
                             {t('mobile.alert_badge', 'Alert')}
                           </Text>
                         </View>

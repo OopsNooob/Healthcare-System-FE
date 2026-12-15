@@ -1,5 +1,9 @@
 import type { FeTypes } from "@healthcare/api-client";
 import { mobileApi } from "../api";
+import {
+  isHealthMetricAlert,
+  type EvaluateOptions,
+} from "../utils/useMetricStatus";
 
 export type MetricType =
   | "blood_pressure"
@@ -269,11 +273,15 @@ export async function getHealthMetricStatistics(
   return response.data;
 }
 
-export async function getHealthMetricAlerts(): Promise<HealthMetric[]> {
+export async function getHealthMetricAlerts(
+  options?: EvaluateOptions,
+): Promise<HealthMetric[]> {
   const response = await mobileApi.healthMetricsGetAlerts();
   const items = ((response as { data?: ApiHealthMetric[] })?.data ??
     []) as ApiHealthMetric[];
-  return items.map(mapApiMetric);
+  return items
+    .map(mapApiMetric)
+    .filter((item) => isHealthMetricAlert(item, options));
 }
 
 function serializeValuesForApi(

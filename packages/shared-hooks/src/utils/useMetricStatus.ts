@@ -20,13 +20,13 @@ type DailyTotalMetricType = Extract<
   EvaluatorMetricType,
   "water_intake" | "kcal_intake"
 >;
-type Gender = "male" | "female";
+export type Gender = "male" | "female";
 type GenderScope = Gender | "all";
 type AgeRange = "all" | "child" | "adult";
 type MetricKey = "value" | "systolic" | "diastolic";
 type ConditionOp = "lt" | "lte" | "gt" | "gte" | "between";
 type RuleLogic = "all" | "any";
-type AlertSeverity = "none" | "warning" | "critical";
+export type AlertSeverity = "none" | "warning" | "critical";
 
 type ThresholdCondition = {
   key: MetricKey;
@@ -60,9 +60,39 @@ export type MetricReading = {
   status: TableStatus;
 };
 
-type EvaluateOptions = {
+export type EvaluateOptions = {
   gender?: Gender;
   birthDay?: Date | string;
+};
+
+export type HealthMetricAlertEvaluation = {
+  metricType: MetricsTypes;
+  severity: AlertSeverity;
+  status: string;
+  shouldTriggerAlert: boolean;
+  isUrgent: boolean;
+};
+
+export type HealthMetricAlertInput = {
+  primaryValue?: number;
+  secondaryValue?: number;
+  values?: Record<string, unknown>;
+  unit?: string;
+  recordedAt?: string;
+  isDailyTotal?: boolean;
+};
+
+export type HealthMetricAlertLike = {
+  type?: MetricsTypes;
+  metricType?: MetricsTypes;
+  unit?: string;
+  meta?: {
+    metricType?: MetricsTypes;
+    unit?: string;
+  };
+  values?: Record<string, unknown>;
+  recordedAt?: string;
+  validationStatus?: string;
 };
 
 type UseMetricStatusParams = {
@@ -670,4 +700,237 @@ export function useMetricStatus({
     () => deriveMetricStatuses({ metricType, entries, options: { birthDay, gender } }),
     [entries, metricType, birthDay, gender],
   );
+}
+
+export function normalizeEvaluationGender(
+  gender?: string | null,
+): Gender | undefined {
+  const normalized = typeof gender === "string" ? gender.trim().toLowerCase() : "";
+  if (normalized === "male" || normalized === "female") {
+    return normalized;
+  }
+  return undefined;
+}
+
+function extractNumericField(
+  values: Record<string, unknown> | undefined,
+  key: string,
+): number | undefined {
+  if (!values) return undefined;
+  const raw = values[key];
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw;
+  }
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as { value?: unknown }).value === "number" &&
+    Number.isFinite((raw as { value: number }).value)
+  ) {
+    return (raw as { value: number }).value;
+  }
+  return undefined;
+}
+
+function resolveWaterIntakeMax(gender?: Gender): number {
+  return gender === "female" ? 4.5 : 5.5;
+}
+
+function normalizeWaterValue(value: number, unit?: string): number {
+  const normalizedUnit = (unit ?? "").trim().toLowerCase();
+  if (
+    normalizedUnit === "ml" ||
+    normalizedUnit === "milliliter" ||
+    normalizedUnit === "milliliters"
+  ) {
+    return value / 1000;
+  }
+  return value;
+}
+
+function isUrgentMetricReading(
+  metricType: MetricsTypes,
+  input: MetricEvaluationInput,
+): boolean {
+  switch (metricType) {
+    case "blood_pressure":
+      return (
+        (input.systolic !== undefined && input.systolic > 180) ||
+        (input.diastolic !== undefined && input.diastolic > 120)
+      );
+    case "blood_glucose":
+      return (
+        input.value !== undefined && (input.value <= 69 || input.value >= 250)
+      );
+    case "oxygen_saturation":
+      return input.value !== undefined && input.value <= 89;
+    case "body_temperature":
+      return (
+        input.value !== undefined && (input.value <= 34.9 || input.value >= 39.5)
+      );
+    case "heart_rate":
+      return (
+        input.value !== undefined && (input.value <= 40 || input.value >= 150)
+      );
+    case "respiratory_rate":
+      return (
+        input.value !== undefined && (input.value <= 8 || input.value >= 30)
+      );
+    default:
+      return false;
+  }
+}
+
+export function evaluateHealthMetricAlert(
+  metricType: MetricsTypes,
+  input: HealthMetricAlertInput,
+  options?: EvaluateOptions,
+): HealthMetricAlertEvaluation {
+  const normalResult: HealthMetricAlertEvaluation = {
+    metricType,
+    severity: "none",
+    status: "Normal",
+    shouldTriggerAlert: false,
+    isUrgent: false,
+  };
+
+  if (!isEvaluatorMetricType(metricType)) {
+    return normalResult;
+  }
+
+  let evalInput: MetricEvaluationInput;
+  if (metricType === "blood_pressure") {
+    const systolic =
+      typeof input.primaryValue === "number" && Number.isFinite(input.primaryValue)
+        ? input.primaryValue
+        : extractNumericField(input.values, "systolic");
+    const diastolic =
+      typeof input.secondaryValue === "number" &&
+      Number.isFinite(input.secondaryValue)
+        ? input.secondaryValue
+        : extractNumericField(input.values, "diastolic");
+
+    if (
+      !Number.isFinite(systolic) ||
+      !Number.isFinite(diastolic) ||
+      (systolic as number) <= 0 ||
+      (diastolic as number) <= 0
+    ) {
+      return normalResult;
+    }
+
+    evalInput = {
+      systolic: systolic as number,
+      diastolic: diastolic as number,
+    };
+  } else {
+    const rawValue =
+      typeof input.primaryValue === "number" && Number.isFinite(input.primaryValue)
+        ? input.primaryValue
+        : (extractNumericField(input.values, "value") ??
+          extractNumericField(input.values, "amount"));
+
+    if (!Number.isFinite(rawValue) || (rawValue as number) <= 0) {
+      return normalResult;
+    }
+
+    const numericValue = rawValue as number;
+    evalInput = {
+      value:
+        metricType === "water_intake"
+          ? normalizeWaterValue(numericValue, input.unit)
+          : numericValue,
+    };
+  }
+
+  const gender: Gender = options?.gender ?? "male";
+  const ageRange: AgeRange = options?.birthDay
+    ? convertBirthdayToAgeRange(options.birthDay)
+    : "adult";
+  const profile =
+    selectProfile(metricType, gender, ageRange) ??
+    selectProfile(metricType, gender, "adult");
+
+  if (!profile) {
+    return normalResult;
+  }
+
+  const matchedRule = profile.rules.find((rule) => matchRule(evalInput, rule));
+  const isOverWaterMax =
+    metricType === "water_intake" &&
+    (evalInput.value ?? 0) > resolveWaterIntakeMax(gender);
+
+  if (matchedRule) {
+    const isLow = LOW_STATUS_KEYWORDS.some((keyword) =>
+      matchedRule.status.toLowerCase().includes(keyword),
+    );
+
+    if (isDailyTotalMetricType(metricType) && isLow) {
+      if (!input.isDailyTotal) {
+        return normalResult;
+      }
+
+      if (metricType === "water_intake" && input.recordedAt && !isOverWaterMax) {
+        const dateKey = toDateKeyFromRecordedAt(input.recordedAt);
+        if (!hasReachedWaterCutoff(dateKey, new Date())) {
+          return normalResult;
+        }
+      }
+    }
+
+    if (matchedRule.severity !== "none") {
+      return {
+        metricType,
+        severity: matchedRule.severity,
+        status: matchedRule.status,
+        shouldTriggerAlert: true,
+        isUrgent: isUrgentMetricReading(metricType, evalInput),
+      };
+    }
+
+    if (!isOverWaterMax) {
+      return normalResult;
+    }
+  }
+
+  if (isOverWaterMax) {
+    return {
+      metricType,
+      severity: "warning",
+      status: "Above Recommended",
+      shouldTriggerAlert: true,
+      isUrgent: false,
+    };
+  }
+
+  return normalResult;
+}
+
+export function isHealthMetricAlert(
+  metric: HealthMetricAlertLike,
+  options?: EvaluateOptions,
+): boolean {
+  const validationStatus =
+    typeof metric.validationStatus === "string"
+      ? metric.validationStatus.trim().toLowerCase()
+      : "";
+  if (validationStatus && validationStatus !== "valid") {
+    return false;
+  }
+
+  const metricType = metric.metricType ?? metric.type ?? metric.meta?.metricType;
+  if (!metricType) {
+    return false;
+  }
+
+  const unit = metric.unit ?? metric.meta?.unit;
+  return evaluateHealthMetricAlert(
+    metricType,
+    {
+      values: metric.values,
+      unit,
+      recordedAt: metric.recordedAt,
+    },
+    options,
+  ).shouldTriggerAlert;
 }
