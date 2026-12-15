@@ -1,11 +1,6 @@
 import { normalizePaginatedList, webAdminApi } from "@/lib/api";
 import { format, startOfDay, startOfMonth, subDays, subMonths } from "date-fns";
 
-export interface SystemHealthStatus {
-  live: "ok" | "degraded" | "down";
-  ready: "ok" | "degraded" | "down";
-}
-
 export interface OverviewSummary {
   totalUsers: number;
   activeDoctors: number;
@@ -28,7 +23,6 @@ export interface OverviewSummary {
     consultationLimits: number[];
     careProgramLimits: number[];
   };
-  systemHealth: SystemHealthStatus;
   monthly: {
     labels: string[];
     totalUsers: number[];
@@ -135,15 +129,6 @@ function buildDailyCounts(items: CreatedAtRecord[], dayKeys: string[]) {
   return dayKeys.map((dayKey) => dailyCounter.get(dayKey) ?? 0);
 }
 
-function toHealthState(
-  settled: PromiseSettledResult<{ status?: string }>,
-): "ok" | "degraded" | "down" {
-  if (settled.status !== "fulfilled") return "down";
-  const status = settled.value?.status?.toLowerCase();
-  if (status === "ok") return "ok";
-  return status ? "degraded" : "ok";
-}
-
 export async function getOverviewSummary(): Promise<OverviewSummary> {
   const monthKeys = getMonthKeysLast8Months();
   const dayKeys = getDayKeysLast7Days();
@@ -151,8 +136,6 @@ export async function getOverviewSummary(): Promise<OverviewSummary> {
   const dailyRangeStart = startOfDay(subDays(new Date(), 6)).getTime();
 
   const [
-    liveRes,
-    readyRes,
     dashboardStatsRes,
     usersPagedRes,
     doctorsPagedRes,
@@ -164,8 +147,6 @@ export async function getOverviewSummary(): Promise<OverviewSummary> {
     careProgramsRes,
     plansRes,
   ] = await Promise.allSettled([
-    webAdminApi.healthLive(),
-    webAdminApi.healthReady(),
     webAdminApi.adminGetDashboardStats(),
     webAdminApi.usersFindAllPaged({ query: { page: 1, limit: 100 } }),
     webAdminApi.usersSearchDoctors({ query: { page: 1, limit: 100 } }),
@@ -177,7 +158,7 @@ export async function getOverviewSummary(): Promise<OverviewSummary> {
     webAdminApi.violationsFindAll({ query: { page: 1, limit: 100 } }),
     webAdminApi.aiDocumentsGetAllDocuments({ query: { page: 1, limit: 100 } }),
     webAdminApi.careProgramRuleListPrograms({ query: { page: 1, limit: 100 } }),
-    webAdminApi.plansList(),
+    webAdminApi.plansList({ query: { page: 1, limit: 100 } }),
   ]);
 
   const usersPaged =
@@ -303,10 +284,6 @@ export async function getOverviewSummary(): Promise<OverviewSummary> {
       careProgramLimits: displayPlans.map((p) =>
         Number(p.activeCareProgramLimit ?? 0),
       ),
-    },
-    systemHealth: {
-      live: toHealthState(liveRes),
-      ready: toHealthState(readyRes),
     },
     monthly: {
       labels: monthKeys.map((monthKey) => {

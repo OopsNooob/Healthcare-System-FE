@@ -38,6 +38,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -60,6 +61,30 @@ import { extractApiErrorMessage } from '@/utils/apiError';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 
 const RELATIONSHIPS = ['parent', 'child', 'spouse', 'sibling', 'caregiver'] as const;
+
+const FAMILY_STATUS_OPTIONS: ReadonlyArray<FeTypes.FamilyLinkStatus> = [
+  'active',
+  'pending',
+  'paused',
+  'revoked',
+  'declined',
+  'expired',
+];
+
+type FamilyRoleFilter = 'all' | (typeof RELATIONSHIPS)[number];
+type FamilyStatusFilter = 'all' | FeTypes.FamilyLinkStatus;
+
+interface FamilyTabFilter {
+  search: string;
+  relationship: FamilyRoleFilter;
+  status: FamilyStatusFilter;
+}
+
+const DEFAULT_FAMILY_TAB_FILTER: FamilyTabFilter = {
+  search: '',
+  relationship: 'all',
+  status: 'all',
+};
 
 const METRIC_TYPES: ReadonlyArray<{
   type: FeTypes.FamilySharedMetricType;
@@ -153,6 +178,15 @@ export default function FamilyCompanionScreen() {
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [activeTab, setActiveTab] = useState<'sent' | 'received'>('sent');
+  const [tabFilters, setTabFilters] = useState<
+    Record<'sent' | 'received', FamilyTabFilter>
+  >({
+    sent: { ...DEFAULT_FAMILY_TAB_FILTER },
+    received: { ...DEFAULT_FAMILY_TAB_FILTER },
+  });
+  const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const [draftRole, setDraftRole] = useState<FamilyRoleFilter>('all');
+  const [draftStatus, setDraftStatus] = useState<FamilyStatusFilter>('all');
   const [links, setLinks] = useState<FeTypes.FamilyLink[]>([]);
   const [page, setPage] = useState(1);
   const [totalLinks, setTotalLinks] = useState<number | undefined>(undefined);
@@ -352,6 +386,7 @@ export default function FamilyCompanionScreen() {
         return;
       }
       const targetDirection = directionOverride ?? activeTab;
+      const targetStatus = tabFilters[targetDirection].status;
       const reqId = ++loadSeqRef.current;
       if (append) {
         loadMoreLockRef.current = true;
@@ -369,7 +404,12 @@ export default function FamilyCompanionScreen() {
       }
       try {
         const res = await mobileApi.familyLinksList({
-          query: { direction: targetDirection, page: targetPage, limit: 20 },
+          query: {
+            direction: targetDirection,
+            ...(targetStatus !== 'all' ? { status: targetStatus } : {}),
+            page: targetPage,
+            limit: 20,
+          },
         });
         if (reqId !== loadSeqRef.current) return;
         const pageData = normalizePaginatedList<FeTypes.FamilyLink>(res, targetPage, 20);
@@ -412,13 +452,20 @@ export default function FamilyCompanionScreen() {
         }
       }
     },
-    [activeTab, hasMore, loading, loadingMore, t],
+    [activeTab, hasMore, loading, loadingMore, t, tabFilters],
   );
+
+  const activeFilter = tabFilters[activeTab];
+  const activeStatusFilter = activeFilter.status;
+  const loadLinksRef = useRef(loadLinks);
+  useEffect(() => {
+    loadLinksRef.current = loadLinks;
+  }, [loadLinks]);
 
   useFocusEffect(
     useCallback(() => {
-      void loadLinks(false);
-    }, [activeTab]),
+      void loadLinksRef.current(false);
+    }, [activeTab, activeStatusFilter]),
   );
 
   const onRefresh = useCallback(() => {
@@ -978,7 +1025,66 @@ export default function FamilyCompanionScreen() {
     );
   };
 
-  const displayedLinks = useMemo(() => links, [links]);
+  const activeFilterCount =
+    (activeFilter.relationship !== 'all' ? 1 : 0) +
+    (activeFilter.status !== 'all' ? 1 : 0);
+  const hasAnyFilter = Boolean(activeFilter.search.trim()) || activeFilterCount > 0;
+  const hasClientFilter =
+    Boolean(activeFilter.search.trim()) || activeFilter.relationship !== 'all';
+
+  const displayedLinks = useMemo(() => {
+    const q = activeFilter.search.trim().toLowerCase();
+    return links.filter((link) => {
+      if (activeFilter.relationship !== 'all') {
+        const rel = (link.relationship ?? 'caregiver').toLowerCase();
+        if (rel !== activeFilter.relationship) return false;
+      }
+      if (q) {
+        const personName =
+          link.counterparty?.fullName?.trim() || sessionContactLabels[link.id] || '';
+        const personEmail = link.counterparty?.email?.trim() || '';
+        const fallbackDisplay =
+          !personName &&
+          activeTab === 'sent' &&
+          link.status === 'pending' &&
+          link.invitationDelivery === 'shared_link'
+            ? t('mobile.family_waiting_companion')
+            : '';
+        const relLabel = link.relationship
+          ? t(`mobile.rel_${link.relationship}`, link.relationship)
+          : t('mobile.rel_caregiver');
+        const haystack =
+          `${personName} ${personEmail} ${fallbackDisplay} ${relLabel}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activeFilter.relationship, activeFilter.search, activeTab, links, sessionContactLabels, t]);
+
+  const handleOpenFilterModal = () => {
+    setDraftRole(activeFilter.relationship);
+    setDraftStatus(activeFilter.status);
+    setFilterModalVisible(true);
+  };
+
+  const handleResetActiveFilter = () => {
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: { ...DEFAULT_FAMILY_TAB_FILTER },
+    }));
+  };
+
+  const handleApplyFilterModal = () => {
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: {
+        ...prev[activeTab],
+        relationship: draftRole,
+        status: draftStatus,
+      },
+    }));
+    setFilterModalVisible(false);
+  };
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950')} edges={['top']}>
@@ -1062,6 +1168,77 @@ export default function FamilyCompanionScreen() {
             );
           })}
         </View>
+
+        {!featureDisabled ? (
+          <View style={tw('flex-row items-center gap-2.5 mt-3')}>
+            <View
+              style={tw(
+                'flex-1 flex-row items-center bg-slate-100 dark:bg-slate-800 rounded-2xl px-3.5 py-2 border border-slate-200/70 dark:border-slate-700',
+              )}
+            >
+              <Search color="#94a3b8" size={16} />
+              <TextInput
+                value={activeFilter.search}
+                onChangeText={(text) =>
+                  setTabFilters((prev) => ({
+                    ...prev,
+                    [activeTab]: { ...prev[activeTab], search: text },
+                  }))
+                }
+                placeholder={t('mobile.family_search_placeholder')}
+                placeholderTextColor={isDark ? '#94a3b8' : '#64748b'}
+                style={tw('flex-1 ml-2 text-sm text-slate-900 dark:text-white py-0.5')}
+              />
+              {activeFilter.search ? (
+                <TouchableOpacity
+                  onPress={() =>
+                    setTabFilters((prev) => ({
+                      ...prev,
+                      [activeTab]: { ...prev[activeTab], search: '' },
+                    }))
+                  }
+                  style={tw('p-0.5')}
+                >
+                  <X color="#94a3b8" size={16} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              onPress={handleOpenFilterModal}
+              style={tw(
+                `flex-row items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border ${
+                  activeFilterCount > 0
+                    ? 'bg-brand/15 border-brand dark:bg-brand/20'
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200/70 dark:border-slate-700'
+                }`,
+              )}
+            >
+              <SlidersHorizontal
+                color={activeFilterCount > 0 ? (isDark ? '#a3e635' : '#4d7c0f') : '#64748b'}
+                size={16}
+              />
+              <Text
+                style={tw(
+                  `text-xs font-bold ${
+                    activeFilterCount > 0
+                      ? 'text-lime-800 dark:text-lime-300'
+                      : 'text-slate-700 dark:text-slate-200'
+                  }`,
+                )}
+              >
+                {t('mobile.filter_btn')}
+              </Text>
+              {activeFilterCount > 0 ? (
+                <View style={tw('min-w-[18px] h-[18px] px-1 rounded-full bg-brand items-center justify-center')}>
+                  <Text style={tw('text-[10px] font-extrabold text-slate-900')}>
+                    {activeFilterCount}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
 
       <ScrollView
@@ -1117,6 +1294,47 @@ export default function FamilyCompanionScreen() {
             ) : null}
           </View>
         ) : displayedLinks.length === 0 ? (
+          hasAnyFilter ? (
+            <View
+              style={tw(
+                'bg-white dark:bg-slate-900 rounded-3xl p-7 border border-slate-200 dark:border-slate-800 items-center',
+              )}
+            >
+              <View
+                style={tw(
+                  'w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 items-center justify-center mb-3',
+                )}
+              >
+                <Search color="#94a3b8" size={24} />
+              </View>
+              <Text style={tw('text-base font-bold text-slate-900 dark:text-white text-center')}>
+                {t('mobile.family_filter_empty_title')}
+              </Text>
+              <Text style={tw('text-xs text-slate-500 dark:text-slate-400 mt-1.5 text-center leading-5')}>
+                {t('mobile.family_filter_empty_desc')}
+              </Text>
+              <View style={tw('flex-row gap-2.5 mt-5')}>
+                <TouchableOpacity
+                  onPress={handleResetActiveFilter}
+                  style={tw('bg-brand px-5 py-3 rounded-2xl flex-row items-center')}
+                >
+                  <Text style={tw('text-slate-900 font-bold text-xs')}>
+                    {t('mobile.filter_clear')}
+                  </Text>
+                </TouchableOpacity>
+                {hasMore ? (
+                  <TouchableOpacity
+                    onPress={() => void loadLinks(true, activeTab, page + 1, true)}
+                    style={tw('bg-slate-100 dark:bg-slate-800 px-5 py-3 rounded-2xl flex-row items-center')}
+                  >
+                    <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-xs')}>
+                      {t('mobile.load_more', 'Load more')}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          ) : (
           <View
             style={tw(
               'bg-white dark:bg-slate-900 rounded-3xl p-7 border border-slate-200 dark:border-slate-800 items-center',
@@ -1157,6 +1375,7 @@ export default function FamilyCompanionScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+          )
         ) : (
           <>
           {displayedLinks.map((link) => {
@@ -1375,7 +1594,13 @@ export default function FamilyCompanionScreen() {
           })}
           <ListPaginationFooter
             shownCount={displayedLinks.length}
-            totalCount={totalLinks}
+            totalCount={
+              hasClientFilter
+                ? !hasMore
+                  ? displayedLinks.length
+                  : undefined
+                : totalLinks
+            }
             hasMore={hasMore}
             loadingMore={loadingMore}
             onLoadMore={() => void loadLinks(true, activeTab, page + 1, true)}
@@ -2089,6 +2314,179 @@ export default function FamilyCompanionScreen() {
             ) : null}
           </View>
           <AppModalToast visible={Boolean(manageTarget)} />
+        </View>
+      </Modal>
+
+      {/* Filter Role & Status Modal */}
+      <Modal
+        visible={filterModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterModalVisible(false)}
+      >
+        <View style={tw('flex-1 justify-end bg-black/60')}>
+          <View
+            style={tw(
+              'bg-white dark:bg-slate-900 rounded-t-3xl p-6 max-h-[82%] border-t border-slate-200 dark:border-slate-800',
+            )}
+          >
+            <View style={tw('flex-row justify-between items-center mb-4')}>
+              <View style={tw('flex-1 mr-3')}>
+                <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')}>
+                  {t('mobile.family_filter_title')}
+                </Text>
+                <Text style={tw('text-xs text-slate-500 dark:text-slate-400 mt-0.5')}>
+                  {activeTab === 'sent'
+                    ? t('mobile.family_tab_sent')
+                    : t('mobile.family_tab_received')}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setFilterModalVisible(false)}
+                style={tw('p-2 bg-slate-100 dark:bg-slate-800 rounded-full')}
+              >
+                <X color="#64748b" size={18} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('gap-5 pb-2')}>
+              {/* Role */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.family_filter_role_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  <TouchableOpacity
+                    onPress={() => setDraftRole('all')}
+                    style={tw(
+                      `px-3.5 py-2 rounded-xl border ${
+                        draftRole === 'all'
+                          ? 'bg-brand border-brand'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                      }`,
+                    )}
+                  >
+                    <Text
+                      style={tw(
+                        `text-xs font-bold ${
+                          draftRole === 'all' ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                        }`,
+                      )}
+                    >
+                      {t('mobile.filter_all')}
+                    </Text>
+                  </TouchableOpacity>
+                  {RELATIONSHIPS.map((rel) => {
+                    const selected = draftRole === rel;
+                    return (
+                      <TouchableOpacity
+                        key={rel}
+                        onPress={() => setDraftRole(rel)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {relationshipLabel(rel)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Status */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_status_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  <TouchableOpacity
+                    onPress={() => setDraftStatus('all')}
+                    style={tw(
+                      `px-3.5 py-2 rounded-xl border ${
+                        draftStatus === 'all'
+                          ? 'bg-brand border-brand'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                      }`,
+                    )}
+                  >
+                    <Text
+                      style={tw(
+                        `text-xs font-bold ${
+                          draftStatus === 'all' ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                        }`,
+                      )}
+                    >
+                      {t('mobile.filter_all')}
+                    </Text>
+                  </TouchableOpacity>
+                  {FAMILY_STATUS_OPTIONS.map((st) => {
+                    const selected = draftStatus === st;
+                    return (
+                      <TouchableOpacity
+                        key={st}
+                        onPress={() => setDraftStatus(st)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {statusLabel(st)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={tw('flex-row gap-3 pt-4 mt-2 border-t border-slate-100 dark:border-slate-800')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setDraftRole('all');
+                  setDraftStatus('all');
+                  handleResetActiveFilter();
+                  setFilterModalVisible(false);
+                }}
+                style={tw(
+                  'flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center',
+                )}
+              >
+                <Text style={tw('text-sm font-bold text-slate-700 dark:text-slate-200')}>
+                  {t('mobile.filter_reset')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleApplyFilterModal}
+                style={tw('flex-1 py-3.5 rounded-xl bg-brand items-center justify-center')}
+              >
+                <Text style={tw('text-sm font-bold text-slate-900')}>
+                  {t('mobile.filter_apply')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
     </SafeAreaView>

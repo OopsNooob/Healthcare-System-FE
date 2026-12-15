@@ -1076,6 +1076,18 @@ export const API_ERROR_MESSAGES = {
     en: 'Doctor profile not found.',
     vi: 'Không tìm thấy hồ sơ bác sĩ.',
   },
+  DOCTOR_PROFILE_CONCURRENT_CHANGE: {
+    en: 'Your profile was updated elsewhere. Reloading latest data before saving.',
+    vi: 'Hồ sơ của bạn vừa được thay đổi ở nơi khác. Vui lòng tải lại dữ liệu mới nhất trước khi lưu.',
+  },
+  DOCTOR_INVALID_RETAINED_DOC: {
+    en: 'One or more retained verification documents are no longer valid on your profile. Please reload and try again.',
+    vi: 'Một hoặc nhiều tài liệu hành nghề giữ lại không còn hợp lệ trên hồ sơ. Vui lòng tải lại và thử lại.',
+  },
+  DOCTOR_CONFLICTING_RETAINED_DOCS: {
+    en: 'Verification document list is inconsistent. Please reload and try again.',
+    vi: 'Danh sách tài liệu hành nghề gửi lên bị mâu thuẫn. Vui lòng tải lại và thử lại.',
+  },
   USER_NOT_DOCTOR: {
     en: 'This user account is not a doctor.',
     vi: 'Tài khoản người dùng này không phải là bác sĩ.',
@@ -1215,6 +1227,26 @@ export const API_ERROR_MESSAGES = {
   PAYMENT_ORDER_CREATE_FAILED: {
     en: 'Unable to create payment order. Please try again.',
     vi: 'Không thể tạo đơn thanh toán. Vui lòng thử lại.',
+  },
+  BILLING_ORDER_ALREADY_OPEN: {
+    en: 'You already have an unpaid payment order in progress. Please inspect or cancel it before creating a new order.',
+    vi: 'Bạn đang có một đơn thanh toán chưa hoàn tất. Vui lòng kiểm tra hoặc hủy đơn cũ trước khi tạo đơn mới.',
+  },
+  BILLING_IDEMPOTENCY_CONFLICT: {
+    en: 'This checkout request conflicted with another plan or session. Please try again.',
+    vi: 'Yêu cầu thanh toán bị xung đột với phiên hoặc gói khác. Vui lòng thử lại.',
+  },
+  BILLING_PLAN_NOT_DRAFT: {
+    en: 'This plan version is no longer a draft or does not exist.',
+    vi: 'Phiên bản gói này không còn ở trạng thái nháp hoặc không tồn tại.',
+  },
+  BILLING_NO_DRAFT_FIELDS: {
+    en: 'No draft changes were supplied to update.',
+    vi: 'Không có thông tin thay đổi nào để cập nhật bản nháp.',
+  },
+  BILLING_PLAN_NOT_FOUND: {
+    en: 'Subscription plan not found.',
+    vi: 'Không tìm thấy gói dịch vụ.',
   },
   INVALID_STATS_DATE_RANGE: {
     en: 'Invalid statistics date range.',
@@ -2156,6 +2188,9 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'doctor profile not found': 'DOCTOR_PROFILE_NOT_FOUND',
   'doctor profile not found for existing user.': 'DOCTOR_PROFILE_NOT_FOUND',
   'doctor profile not found for this user.': 'DOCTOR_PROFILE_NOT_FOUND',
+  'profile changed. reload before saving': 'DOCTOR_PROFILE_CONCURRENT_CHANGE',
+  'invalid retained verification document': 'DOCTOR_INVALID_RETAINED_DOC',
+  'conflicting retained verification documents': 'DOCTOR_CONFLICTING_RETAINED_DOCS',
   'user is not a doctor.': 'USER_NOT_DOCTOR',
   'patient profile not found': 'PATIENT_NOT_FOUND',
   'patient user not found': 'PATIENT_NOT_FOUND',
@@ -2368,6 +2403,10 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'vnpay payments are disabled': 'PAYMENT_VNPAY_UNAVAILABLE',
   'vnpay payments are not available': 'PAYMENT_VNPAY_UNAVAILABLE',
   'unable to create payment order': 'PAYMENT_ORDER_CREATE_FAILED',
+  'a payment order is already open': 'BILLING_ORDER_ALREADY_OPEN',
+  'plan is no longer a draft or does not exist': 'BILLING_PLAN_NOT_DRAFT',
+  'no draft fields supplied': 'BILLING_NO_DRAFT_FIELDS',
+  'plan not found': 'BILLING_PLAN_NOT_FOUND',
 
   // Health metrics & statistics
   'health metric not found': 'HEALTH_METRIC_NOT_FOUND',
@@ -2381,6 +2420,9 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'no numeric values found in metrics': 'NO_NUMERIC_METRIC_VALUES',
   'invalid statistics date range': 'INVALID_STATS_DATE_RANGE',
   'from must be before or equal to to': 'FROM_AFTER_TO_INVALID',
+  'from must be before to': 'FROM_AFTER_TO_INVALID',
+  'invalid paidfrom/paidto range': 'FROM_AFTER_TO_INVALID',
+  'payment history total is unavailable': 'BILLING_PROJECTION_UNAVAILABLE',
 
   // Idempotency & DTO constraints
   'idempotency-key header is required': 'IDEMPOTENCY_KEY_REQUIRED',
@@ -2493,53 +2535,53 @@ const PATTERN_MESSAGE_RULES: ReadonlyArray<{
   pattern: RegExp;
   key: ApiErrorTranslationKey;
 }> = [
-  { pattern: /^ai document with id .+ not found$/i, key: 'AI_DOC_NOT_FOUND' },
-  { pattern: /^chunk with id .+ not found$/i, key: 'AI_CHUNK_NOT_FOUND' },
-  { pattern: /^ai feedback with id .+ not found/i, key: 'AI_FEEDBACK_NOT_FOUND' },
-  { pattern: /^blacklist with id .+ not found$/i, key: 'BLACKLIST_NOT_FOUND' },
-  { pattern: /^violation #\S+ not found$/i, key: 'VIOLATION_NOT_FOUND' },
-  { pattern: /^slot cannot be changed from status /i, key: 'SLOT_NOT_MUTABLE' },
-  { pattern: /minimum notice/i, key: 'MIN_NOTICE_NOT_MET' },
-  { pattern: /^invalid .+ id$/i, key: 'INVALID_ID' },
-  { pattern: /^invalid .+ cursor$/i, key: 'VALIDATION_ERROR' },
-  { pattern: /^values for .+ must contain/i, key: 'HEALTH_METRIC_INVALID_VALUES' },
-  { pattern: /^no unit configuration found for type /i, key: 'INVALID_METRIC_TYPE' },
-  { pattern: /^failed to delete file on cloudinary/i, key: 'FILE_DELETE_FAILED' },
-  { pattern: /^failed to create (?:ai document|blacklist|ai feedback|chunk)/i, key: 'VALIDATION_ERROR' },
-  { pattern: /^delete failed:/i, key: 'FILE_DELETE_FAILED' },
-  { pattern: /^ai service error:/i, key: 'AI_SERVICE_ERROR' },
-  { pattern: /^ai provider/i, key: 'AI_SERVICE_ERROR' },
-  { pattern: /^gemini /i, key: 'AI_SERVICE_ERROR' },
-  { pattern: /^embedding /i, key: 'EMBEDDING_SERVICE_ERROR' },
-  { pattern: /^llamaparse /i, key: 'LLAMAPARSE_CONFIG_MISSING' },
-  { pattern: /^invalid embedding vector/i, key: 'EMBEDDING_SERVICE_ERROR' },
-  { pattern: /^(?:image|document) too large/i, key: 'FILE_TOO_LARGE' },
-  { pattern: /^file .+ exceeds maximum/i, key: 'FILE_TOO_LARGE' },
-  { pattern: /^file size .+ exceeds maximum/i, key: 'FILE_TOO_LARGE' },
-  { pattern: /^too many files\./i, key: 'FILE_TOO_MANY' },
-  { pattern: /^unsupported file type/i, key: 'FILE_TYPE_UNSUPPORTED' },
-  { pattern: /^file type .+ not allowed/i, key: 'FILE_TYPE_UNSUPPORTED' },
-  { pattern: /^invalid file type/i, key: 'FILE_TYPE_UNSUPPORTED' },
-  { pattern: /^cannot extract readable text from file/i, key: 'AI_DOC_TEXT_EMPTY' },
-  { pattern: /too many requests/i, key: 'TOO_MANY_REQUESTS' },
-  {
-    pattern:
-      /(?:^|,\s*)\b(?:page|limit)\s+must\s+(?:not\s+be\s+less\s+than|not\s+be\s+greater\s+than|be\s+an\s+integer)/i,
-    key: 'VALIDATION_INVALID_PAGINATION',
-  },
-  { pattern: /must be an email/i, key: 'VALIDATION_INVALID_EMAIL' },
-  { pattern: /(?:should not be empty|must not be empty)/i, key: 'VALIDATION_FIELD_REQUIRED' },
-  {
-    pattern: /must be (?:longer|shorter) than or equal to/i,
-    key: 'VALIDATION_INVALID_LENGTH',
-  },
-  { pattern: /must not be (?:less|greater) than/i, key: 'VALIDATION_INVALID_RANGE' },
-  {
-    pattern:
-      /(?:must be (?:an? (?:integer|number|string|boolean|array|object|uuid|mongodb id|valid|iso 8601)|one of the following values)|should not exist)/i,
-    key: 'VALIDATION_ERROR',
-  },
-];
+    { pattern: /^ai document with id .+ not found$/i, key: 'AI_DOC_NOT_FOUND' },
+    { pattern: /^chunk with id .+ not found$/i, key: 'AI_CHUNK_NOT_FOUND' },
+    { pattern: /^ai feedback with id .+ not found/i, key: 'AI_FEEDBACK_NOT_FOUND' },
+    { pattern: /^blacklist with id .+ not found$/i, key: 'BLACKLIST_NOT_FOUND' },
+    { pattern: /^violation #\S+ not found$/i, key: 'VIOLATION_NOT_FOUND' },
+    { pattern: /^slot cannot be changed from status /i, key: 'SLOT_NOT_MUTABLE' },
+    { pattern: /minimum notice/i, key: 'MIN_NOTICE_NOT_MET' },
+    { pattern: /^invalid .+ id$/i, key: 'INVALID_ID' },
+    { pattern: /^invalid .+ cursor$/i, key: 'VALIDATION_ERROR' },
+    { pattern: /^values for .+ must contain/i, key: 'HEALTH_METRIC_INVALID_VALUES' },
+    { pattern: /^no unit configuration found for type /i, key: 'INVALID_METRIC_TYPE' },
+    { pattern: /^failed to delete file on cloudinary/i, key: 'FILE_DELETE_FAILED' },
+    { pattern: /^failed to create (?:ai document|blacklist|ai feedback|chunk)/i, key: 'VALIDATION_ERROR' },
+    { pattern: /^delete failed:/i, key: 'FILE_DELETE_FAILED' },
+    { pattern: /^ai service error:/i, key: 'AI_SERVICE_ERROR' },
+    { pattern: /^ai provider/i, key: 'AI_SERVICE_ERROR' },
+    { pattern: /^gemini /i, key: 'AI_SERVICE_ERROR' },
+    { pattern: /^embedding /i, key: 'EMBEDDING_SERVICE_ERROR' },
+    { pattern: /^llamaparse /i, key: 'LLAMAPARSE_CONFIG_MISSING' },
+    { pattern: /^invalid embedding vector/i, key: 'EMBEDDING_SERVICE_ERROR' },
+    { pattern: /^(?:image|document) too large/i, key: 'FILE_TOO_LARGE' },
+    { pattern: /^file .+ exceeds maximum/i, key: 'FILE_TOO_LARGE' },
+    { pattern: /^file size .+ exceeds maximum/i, key: 'FILE_TOO_LARGE' },
+    { pattern: /^too many files\./i, key: 'FILE_TOO_MANY' },
+    { pattern: /^unsupported file type/i, key: 'FILE_TYPE_UNSUPPORTED' },
+    { pattern: /^file type .+ not allowed/i, key: 'FILE_TYPE_UNSUPPORTED' },
+    { pattern: /^invalid file type/i, key: 'FILE_TYPE_UNSUPPORTED' },
+    { pattern: /^cannot extract readable text from file/i, key: 'AI_DOC_TEXT_EMPTY' },
+    { pattern: /too many requests/i, key: 'TOO_MANY_REQUESTS' },
+    {
+      pattern:
+        /(?:^|,\s*)\b(?:page|limit)\s+must\s+(?:not\s+be\s+less\s+than|not\s+be\s+greater\s+than|be\s+an\s+integer)/i,
+      key: 'VALIDATION_INVALID_PAGINATION',
+    },
+    { pattern: /must be an email/i, key: 'VALIDATION_INVALID_EMAIL' },
+    { pattern: /(?:should not be empty|must not be empty)/i, key: 'VALIDATION_FIELD_REQUIRED' },
+    {
+      pattern: /must be (?:longer|shorter) than or equal to/i,
+      key: 'VALIDATION_INVALID_LENGTH',
+    },
+    { pattern: /must not be (?:less|greater) than/i, key: 'VALIDATION_INVALID_RANGE' },
+    {
+      pattern:
+        /(?:must be (?:an? (?:integer|number|string|boolean|array|object|uuid|mongodb id|valid|iso 8601)|one of the following values)|should not exist)/i,
+      key: 'VALIDATION_ERROR',
+    },
+  ];
 
 const HTTP_STATUS_MAP: Record<number, ApiErrorTranslationKey> = {
   400: 'HTTP_400',
@@ -2684,11 +2726,17 @@ function buildResolved(
 export function resolveApiError(err: unknown): ResolvedApiError | null {
   const ctx = extractApiErrorContext(err);
 
-  // 1. Parameterized structured codes first (e.g. MIN_NOTICE_NOT_MET carrying minNoticeMinutes)
+  // 1. Parameterized and priority structured codes first (e.g. MIN_NOTICE_NOT_MET carrying minNoticeMinutes)
+  if (
+    ctx.code === 'BILLING_ORDER_ALREADY_OPEN' ||
+    ctx.code === 'BILLING_IDEMPOTENCY_CONFLICT'
+  ) {
+    return buildResolved(ctx.code);
+  }
   if (ctx.code === 'MIN_NOTICE_NOT_MET') {
     const minutes =
       typeof ctx.details?.minNoticeMinutes === 'number' &&
-      Number.isFinite(ctx.details.minNoticeMinutes)
+        Number.isFinite(ctx.details.minNoticeMinutes)
         ? ctx.details.minNoticeMinutes
         : 60;
     return buildResolved('MIN_NOTICE_NOT_MET', { minutes });
@@ -2717,7 +2765,7 @@ export function resolveApiError(err: unknown): ResolvedApiError | null {
         if (rule.key === 'MIN_NOTICE_NOT_MET') {
           const minutes =
             typeof ctx.details?.minNoticeMinutes === 'number' &&
-            Number.isFinite(ctx.details.minNoticeMinutes)
+              Number.isFinite(ctx.details.minNoticeMinutes)
               ? ctx.details.minNoticeMinutes
               : 60;
           return buildResolved(rule.key, { minutes });

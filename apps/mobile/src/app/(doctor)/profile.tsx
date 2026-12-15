@@ -53,7 +53,7 @@ import {
 import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
-import { extractApiErrorMessage } from '@/utils/apiError';
+import { extractApiErrorInfo, extractApiErrorMessage } from '@/utils/apiError';
 import {
   extractUserProfileData,
   formatAddressSummary,
@@ -346,34 +346,44 @@ export default function DoctorProfileScreen() {
             }) as unknown as FeTypes.UploadBinary
         );
 
-      let uploadedUrls: string[] = [];
-      if (localFilesToUpload.length > 0) {
-        const uploadRes = await mobileApi.uploadUploadDoctorVerification({
-          files: localFilesToUpload,
-        });
-        uploadedUrls = (uploadRes?.data?.files ?? [])
-          .map((f) => f.secureUrl ?? f.url ?? '')
-          .filter(Boolean);
-      }
-
-      const mergedUrls = [...existingUrls, ...uploadedUrls];
-      await mobileApi.usersUpdateMe({
-        existingVerificationDocuments: mergedUrls,
-        verificationDocuments: mergedUrls,
+      const updatedRes = await mobileApi.usersUpdateMe({
+        existingVerificationDocuments: existingUrls,
+        ...(localFilesToUpload.length > 0 ? { newFilesToUpload: localFilesToUpload } : {}),
       });
 
-      setVerificationDocs(mapVerificationUrlsToDocs(mergedUrls, verificationStatus));
+      const updatedProfile = extractUserProfileData(updatedRes);
+      if (updatedProfile.doctorProfile) {
+        const nextStatus = updatedProfile.doctorProfile.verificationStatus || verificationStatus;
+        setVerificationStatus(nextStatus);
+        setVerificationDocs(
+          mapVerificationUrlsToDocs(
+            updatedProfile.doctorProfile.verificationDocuments,
+            nextStatus
+          )
+        );
+      } else {
+        await loadDoctorProfile(true);
+      }
+
       Toast.show({
         type: 'success',
         text1: t('mobile.success', 'Success'),
         text2: t('mobile.docs_updated'),
       });
     } catch (err) {
+      const errInfo = extractApiErrorInfo(err);
       Toast.show({
         type: 'error',
         text1: t('mobile.error', 'Error'),
         text2: extractApiErrorMessage(err, 'mobile.docs_update_failed'),
       });
+      if (
+        errInfo.status === 409 ||
+        (errInfo.rawMessage &&
+          /retained verification documents?/i.test(errInfo.rawMessage))
+      ) {
+        void loadDoctorProfile(true);
+      }
     } finally {
       setUpdatingDocs(false);
     }
@@ -1165,7 +1175,6 @@ export default function DoctorProfileScreen() {
         visible={docUploadVisible}
         onClose={() => setDocUploadVisible(false)}
         initialDocuments={verificationDocs}
-        uploadImmediately
         onConfirm={(docs) => void syncVerificationDocs(docs)}
       />
 

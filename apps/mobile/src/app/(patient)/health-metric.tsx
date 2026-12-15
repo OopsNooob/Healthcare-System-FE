@@ -23,12 +23,14 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bot,
+  Calendar,
   Droplet,
   Heart,
   PhoneCall,
   Plus,
   RefreshCw,
   Scale,
+  SlidersHorizontal,
   Thermometer,
   Trash2,
   Wind,
@@ -124,6 +126,61 @@ function formatMetricReading(metric: HealthMetric): string {
   return raw !== undefined ? String(raw) : '—';
 }
 
+type HealthTimePreset = 'all' | 'today' | '7d' | '30d' | '90d' | 'custom';
+
+interface HealthTimeFilter {
+  preset: HealthTimePreset;
+  customFrom: Date | null;
+  customTo: Date | null;
+}
+
+const DEFAULT_HEALTH_TIME_FILTER: HealthTimeFilter = {
+  preset: 'all',
+  customFrom: null,
+  customTo: null,
+};
+
+const MAX_HEALTH_STATS_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+
+function toStartOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+}
+
+function toEndOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
+function addLocalDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function resolveHealthTimeRange(filter: HealthTimeFilter): {
+  startDate?: string;
+  endDate?: string;
+} {
+  if (filter.preset === 'all') return {};
+  const today = new Date();
+  if (filter.preset === 'today') {
+    return {
+      startDate: toStartOfLocalDay(today).toISOString(),
+      endDate: toEndOfLocalDay(today).toISOString(),
+    };
+  }
+  if (filter.preset === '7d' || filter.preset === '30d' || filter.preset === '90d') {
+    const daysBack = filter.preset === '7d' ? 6 : filter.preset === '30d' ? 29 : 89;
+    return {
+      startDate: toStartOfLocalDay(addLocalDays(today, -daysBack)).toISOString(),
+      endDate: toEndOfLocalDay(today).toISOString(),
+    };
+  }
+  return {
+    ...(filter.customFrom ? { startDate: toStartOfLocalDay(filter.customFrom).toISOString() } : {}),
+    ...(filter.customTo ? { endDate: toEndOfLocalDay(filter.customTo).toISOString() } : {}),
+  };
+}
+
 export default function HealthMetricScreen() {
   const { t } = useTranslation();
   const { isDark } = useThemeContext();
@@ -174,6 +231,22 @@ export default function HealthMetricScreen() {
     [selectedConfig.unit, selectedMetricId, t],
   );
 
+  const [timeFiltersByMetric, setTimeFiltersByMetric] = useState<
+    Partial<Record<MetricsTypes, HealthTimeFilter>>
+  >({});
+  const [timeFilterModalVisible, setTimeFilterModalVisible] = useState(false);
+  const [draftTimePreset, setDraftTimePreset] = useState<HealthTimePreset>('all');
+  const [draftCustomFrom, setDraftCustomFrom] = useState<Date | null>(null);
+  const [draftCustomTo, setDraftCustomTo] = useState<Date | null>(null);
+  const [timePickerTarget, setTimePickerTarget] = useState<'from' | 'to' | null>(null);
+  const [timeFilterError, setTimeFilterError] = useState<string | null>(null);
+
+  const activeTimeFilter = timeFiltersByMetric[selectedMetricId] ?? DEFAULT_HEALTH_TIME_FILTER;
+  const activeTimeRange = useMemo(
+    () => resolveHealthTimeRange(activeTimeFilter),
+    [activeTimeFilter],
+  );
+
   const {
     data: entries,
     alerts,
@@ -190,6 +263,8 @@ export default function HealthMetricScreen() {
     loadMore,
   } = useHealthMetrics({
     metricType: selectedMetricId,
+    startDate: activeTimeRange.startDate,
+    endDate: activeTimeRange.endDate,
     limit: 20,
     paginated: true,
     sortBy: 'recordedAt',
@@ -230,13 +305,17 @@ export default function HealthMetricScreen() {
     try {
       const res = await mobileApi.healthMetricsGetStatistics({
         params: { type: selectedMetricId },
-        query: { limit: 30 },
+        query: {
+          limit: 30,
+          ...(activeTimeRange.startDate ? { startDate: activeTimeRange.startDate } : {}),
+          ...(activeTimeRange.endDate ? { endDate: activeTimeRange.endDate } : {}),
+        },
       });
       setStats(res.data ?? null);
     } catch {
       setStats(null);
     }
-  }, [selectedMetricId]);
+  }, [activeTimeRange.endDate, activeTimeRange.startDate, selectedMetricId]);
 
   useEffect(() => {
     void refreshAlerts().catch(() => undefined);
@@ -257,6 +336,80 @@ export default function HealthMetricScreen() {
     date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const formatDate = (date: Date) =>
     date.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+  const validateCustomTimeRange = (from: Date | null, to: Date | null): string | null => {
+    if (!from || !to) return null;
+    const fromStart = toStartOfLocalDay(from);
+    const toEnd = toEndOfLocalDay(to);
+    if (fromStart.getTime() > toStartOfLocalDay(to).getTime()) {
+      return t('mobile.filter_invalid_date_range');
+    }
+    if (toEnd.getTime() - fromStart.getTime() > MAX_HEALTH_STATS_RANGE_MS) {
+      return t('mobile.health_time_filter_max_366');
+    }
+    return null;
+  };
+
+  const openTimeFilterModal = () => {
+    setDraftTimePreset(activeTimeFilter.preset);
+    setDraftCustomFrom(activeTimeFilter.customFrom ?? addLocalDays(new Date(), -6));
+    setDraftCustomTo(activeTimeFilter.customTo ?? new Date());
+    setTimePickerTarget(null);
+    setTimeFilterError(null);
+    setTimeFilterModalVisible(true);
+  };
+
+  const resetCurrentMetricTimeFilter = () => {
+    setTimeFiltersByMetric((prev) => ({
+      ...prev,
+      [selectedMetricId]: { ...DEFAULT_HEALTH_TIME_FILTER },
+    }));
+  };
+
+  const handleApplyTimeFilter = () => {
+    if (draftTimePreset === 'custom') {
+      const validationError = validateCustomTimeRange(draftCustomFrom, draftCustomTo);
+      if (validationError) {
+        setTimeFilterError(validationError);
+        Toast.show({
+          type: 'error',
+          text1: t('mobile.error', 'Error'),
+          text2: validationError,
+        });
+        return;
+      }
+    }
+    setTimeFiltersByMetric((prev) => ({
+      ...prev,
+      [selectedMetricId]: {
+        preset: draftTimePreset,
+        customFrom: draftTimePreset === 'custom' ? draftCustomFrom : null,
+        customTo: draftTimePreset === 'custom' ? draftCustomTo : null,
+      },
+    }));
+    setTimePickerTarget(null);
+    setTimeFilterError(null);
+    setTimeFilterModalVisible(false);
+  };
+
+  const activeTimeLabel = useMemo(() => {
+    switch (activeTimeFilter.preset) {
+      case 'today':
+        return t('mobile.filter_today');
+      case '7d':
+        return t('mobile.filter_last_7d');
+      case '30d':
+        return t('mobile.filter_last_30d');
+      case '90d':
+        return t('mobile.filter_last_90d');
+      case 'custom':
+        return `${activeTimeFilter.customFrom ? formatDate(activeTimeFilter.customFrom) : '—'} – ${
+          activeTimeFilter.customTo ? formatDate(activeTimeFilter.customTo) : '—'
+        }`;
+      default:
+        return t('mobile.filter_all');
+    }
+  }, [activeTimeFilter, locale, t]);
 
   const openAddModal = () => {
     setEditId(null);
@@ -482,7 +635,7 @@ export default function HealthMetricScreen() {
         </TouchableOpacity>
       )}
 
-      <View style={tw('mb-4')}>
+      <View style={tw('mb-3')}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tw('px-6 gap-2.5')}>
           {METRIC_CONFIGS.map((metric) => {
             const isSelected = selectedMetricId === metric.id;
@@ -512,6 +665,60 @@ export default function HealthMetricScreen() {
             );
           })}
         </ScrollView>
+      </View>
+
+      {/* Per-metric Time Filter Bar */}
+      <View style={tw('px-6 mb-3 flex-row items-center justify-between gap-2')}>
+        <TouchableOpacity
+          onPress={openTimeFilterModal}
+          style={tw(
+            `flex-row items-center gap-2 px-3.5 py-2 rounded-2xl border flex-1 ${
+              activeTimeFilter.preset !== 'all'
+                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/30'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+            }`,
+          )}
+        >
+          <Calendar
+            color={
+              activeTimeFilter.preset !== 'all'
+                ? twInstance.color('text-emerald-600 dark:text-emerald-400')
+                : '#64748b'
+            }
+            size={15}
+          />
+          <Text
+            numberOfLines={1}
+            style={tw(
+              `flex-1 text-xs font-semibold ${
+                activeTimeFilter.preset !== 'all'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200'
+              }`,
+            )}
+          >
+            {t('mobile.health_time_filter_prefix')}: {activeTimeLabel}
+          </Text>
+          <SlidersHorizontal
+            color={
+              activeTimeFilter.preset !== 'all'
+                ? twInstance.color('text-emerald-600 dark:text-emerald-400')
+                : '#64748b'
+            }
+            size={14}
+          />
+        </TouchableOpacity>
+
+        {activeTimeFilter.preset !== 'all' ? (
+          <TouchableOpacity
+            onPress={resetCurrentMetricTimeFilter}
+            style={tw(
+              'p-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 items-center justify-center',
+            )}
+          >
+            <X color="#64748b" size={16} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <ScrollView
@@ -594,17 +801,31 @@ export default function HealthMetricScreen() {
         ) : entries.length === 0 ? (
           <View style={tw('items-center justify-center py-12 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 px-6')}>
             <Text style={tw('text-slate-500 dark:text-slate-400 font-medium text-center')}>
-              {t('mobile.no_records_found', 'No records found')}
+              {activeTimeFilter.preset !== 'all'
+                ? t('mobile.health_time_filter_empty')
+                : t('mobile.no_records_found', 'No records found')}
             </Text>
-            <TouchableOpacity
-              onPress={openAddModal}
-              style={tw('mt-4 px-5 py-2.5 rounded-xl bg-emerald-500 flex-row items-center')}
-            >
-              <Plus color="#ffffff" size={16} style={tw('mr-1.5')} />
-              <Text style={tw('text-white font-bold text-xs')}>
-                {t('mobile.add_record', 'Add Record')}
-              </Text>
-            </TouchableOpacity>
+            <View style={tw('flex-row flex-wrap justify-center gap-2.5 mt-4')}>
+              {activeTimeFilter.preset !== 'all' ? (
+                <TouchableOpacity
+                  onPress={resetCurrentMetricTimeFilter}
+                  style={tw('px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex-row items-center')}
+                >
+                  <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-xs')}>
+                    {t('mobile.health_time_filter_clear')}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                onPress={openAddModal}
+                style={tw('px-5 py-2.5 rounded-xl bg-emerald-500 flex-row items-center')}
+              >
+                <Plus color="#ffffff" size={16} style={tw('mr-1.5')} />
+                <Text style={tw('text-white font-bold text-xs')}>
+                  {t('mobile.add_record', 'Add Record')}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : (
           entries.map((entry) => {
@@ -899,6 +1120,181 @@ export default function HealthMetricScreen() {
             </View>
           </View>
           <AppModalToast visible={alertVisible} />
+        </View>
+      </Modal>
+
+      {/* Per-metric Time Filter Modal */}
+      <Modal
+        visible={timeFilterModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTimeFilterModalVisible(false)}
+      >
+        <View style={tw('flex-1 justify-end bg-black/60')}>
+          <View
+            style={tw(
+              'bg-white dark:bg-slate-900 rounded-t-3xl p-6 max-h-[82%] border-t border-slate-200 dark:border-slate-800',
+            )}
+          >
+            <View style={tw('flex-row justify-between items-center mb-4')}>
+              <View style={tw('flex-1 mr-3')}>
+                <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')}>
+                  {t('mobile.health_time_filter_title')}
+                </Text>
+                <Text style={tw('text-xs text-slate-500 dark:text-slate-400 mt-0.5')}>
+                  {t(selectedConfig.titleKey, selectedConfig.fallbackTitle)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setTimeFilterModalVisible(false)}
+                style={tw('p-2 bg-slate-100 dark:bg-slate-800 rounded-full')}
+              >
+                <X color="#64748b" size={18} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('gap-4 pb-2')}>
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_date_range_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      { key: 'today', label: t('mobile.filter_today') },
+                      { key: '7d', label: t('mobile.filter_last_7d') },
+                      { key: '30d', label: t('mobile.filter_last_30d') },
+                      { key: '90d', label: t('mobile.filter_last_90d') },
+                      { key: 'custom', label: t('mobile.filter_custom_range') },
+                    ] as const
+                  ).map((preset) => {
+                    const selected = draftTimePreset === preset.key;
+                    return (
+                      <TouchableOpacity
+                        key={preset.key}
+                        onPress={() => {
+                          setDraftTimePreset(preset.key);
+                          setTimeFilterError(null);
+                        }}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-emerald-500 border-emerald-500'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-white' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {preset.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {draftTimePreset === 'custom' && (
+                  <View style={tw('gap-2.5 mt-3')}>
+                    <View style={tw('flex-row gap-3')}>
+                      <TouchableOpacity
+                        onPress={() => setTimePickerTarget('from')}
+                        style={tw(
+                          'flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5',
+                        )}
+                      >
+                        <Text style={tw('text-[10px] font-semibold text-slate-400 uppercase')}>
+                          {t('mobile.filter_from_date')}
+                        </Text>
+                        <Text style={tw('text-xs font-bold text-slate-900 dark:text-white mt-0.5')}>
+                          {draftCustomFrom ? formatDate(draftCustomFrom) : '—'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => setTimePickerTarget('to')}
+                        style={tw(
+                          'flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5',
+                        )}
+                      >
+                        <Text style={tw('text-[10px] font-semibold text-slate-400 uppercase')}>
+                          {t('mobile.filter_to_date')}
+                        </Text>
+                        <Text style={tw('text-xs font-bold text-slate-900 dark:text-white mt-0.5')}>
+                          {draftCustomTo ? formatDate(draftCustomTo) : '—'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={tw('text-[11px] text-slate-400 dark:text-slate-500')}>
+                      {t('mobile.health_time_filter_max_hint')}
+                    </Text>
+                  </View>
+                )}
+
+                {timeFilterError ? (
+                  <Text style={tw('text-xs font-medium text-rose-500 mt-2')}>
+                    {timeFilterError}
+                  </Text>
+                ) : null}
+
+                {timePickerTarget && (
+                  <DateTimePicker
+                    value={
+                      (timePickerTarget === 'from' ? draftCustomFrom : draftCustomTo) ?? new Date()
+                    }
+                    mode="date"
+                    maximumDate={new Date()}
+                    onChange={(_event, selectedDate) => {
+                      const target = timePickerTarget;
+                      setTimePickerTarget(null);
+                      if (!selectedDate) return;
+                      const nextFrom = target === 'from' ? selectedDate : draftCustomFrom;
+                      const nextTo = target === 'to' ? selectedDate : draftCustomTo;
+                      if (target === 'from') {
+                        setDraftCustomFrom(selectedDate);
+                      } else {
+                        setDraftCustomTo(selectedDate);
+                      }
+                      const nextError = validateCustomTimeRange(nextFrom, nextTo);
+                      setTimeFilterError(nextError);
+                    }}
+                  />
+                )}
+              </View>
+            </ScrollView>
+
+            <View style={tw('flex-row gap-3 pt-4 mt-2 border-t border-slate-100 dark:border-slate-800')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setDraftTimePreset('all');
+                  setTimeFilterError(null);
+                  setTimePickerTarget(null);
+                  resetCurrentMetricTimeFilter();
+                  setTimeFilterModalVisible(false);
+                }}
+                style={tw(
+                  'flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center',
+                )}
+              >
+                <Text style={tw('text-sm font-bold text-slate-700 dark:text-slate-200')}>
+                  {t('mobile.filter_reset')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleApplyTimeFilter}
+                style={tw('flex-1 py-3.5 rounded-xl bg-emerald-500 items-center justify-center')}
+              >
+                <Text style={tw('text-sm font-bold text-white')}>
+                  {t('mobile.filter_apply')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          <AppModalToast visible={timeFilterModalVisible} />
         </View>
       </Modal>
     </SafeAreaView>

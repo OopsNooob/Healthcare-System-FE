@@ -1,13 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { Badge } from "@repo/ui/components/ui/badge";
+import { showToast } from "@repo/ui/components/ui/toasts";
 import {
   X,
   CreditCard,
   Sparkles,
   Stethoscope,
-  ShieldCheck,
   Clock,
   Copy,
+  Edit3,
   CheckCircle2,
   XCircle,
 } from "lucide-react";
@@ -17,16 +18,21 @@ interface PlanDetailModalProps {
   plan: PlanVersionRecord | null;
   onClose: () => void;
   onClone?: (plan: PlanVersionRecord) => void;
+  onEditDraft?: (plan: PlanVersionRecord) => void;
 }
 
-export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps) {
+export function PlanDetailModal({
+  plan,
+  onClose,
+  onClone,
+  onEditDraft,
+}: PlanDetailModalProps) {
   const { t } = useTranslation();
   const locale = t("common.dateLocale", "vi-VN");
 
   if (!plan) return null;
 
   const benefits = plan.benefits ?? {};
-  const refundPolicy = plan.refundPolicy ?? {};
 
   const weeklyAiSummary = Boolean(benefits.weeklyAiSummary);
   const doctorReview = Boolean(benefits.doctorReview);
@@ -38,22 +44,6 @@ export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps
     ? benefits.highlights.map((item) => String(item)).filter(Boolean)
     : [];
 
-  const refundTypeRaw =
-    typeof refundPolicy.refundType === "string" ? refundPolicy.refundType : "";
-  const refundTypeLabel =
-    refundTypeRaw === "full_only"
-      ? t("premiumManagement.detailModal.refundFullOnly", "Full Refund Only")
-      : refundTypeRaw === "none"
-        ? t("premiumManagement.detailModal.refundNone", "No Refund")
-        : refundTypeRaw || "—";
-
-  const refundDays =
-    typeof refundPolicy.eligibleWithinDays === "number"
-      ? refundPolicy.eligibleWithinDays
-      : null;
-  const policyVersion =
-    typeof refundPolicy.version === "string" ? refundPolicy.version : null;
-
   const formatDateTime = (iso?: string) => {
     if (!iso) return null;
     const d = new Date(iso);
@@ -61,8 +51,8 @@ export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps
     return d.toLocaleString(locale);
   };
 
-  const publishedAtText = formatDateTime(plan.publishedAt);
-  const retiredAtText = formatDateTime(plan.retiredAt);
+  const effectiveFromText = formatDateTime(plan.effectiveFrom);
+  const effectiveUntilText = formatDateTime(plan.effectiveUntil);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-fade-in">
@@ -96,8 +86,8 @@ export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {t(
-                "premiumManagement.detailModal.subtitle",
-                "Configuration, resource quotas, and refund policy for this plan version"
+                "premiumManagement.detailModal.subtitleNoRefund",
+                "Configuration, resource quotas, and effective lifecycle for this plan version"
               )}
             </p>
           </div>
@@ -207,7 +197,7 @@ export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps
             </div>
           </div>
 
-          {/* Benefits & Refund Policy */}
+          {/* Benefits & Version Lifecycle */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-white dark:bg-slate-900">
               <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
@@ -280,70 +270,72 @@ export function PlanDetailModal({ plan, onClose, onClone }: PlanDetailModalProps
 
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 bg-white dark:bg-slate-900">
               <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                <ShieldCheck size={14} className="text-indigo-500" />
-                {t("premiumManagement.detailModal.refundSection", "Refund Policy")}
+                <Clock size={14} className="text-indigo-500" />
+                {t("premiumManagement.detailModal.lifecycleSection", "Version Lifecycle")}
+              </div>
+              <div className="flex justify-between items-center gap-2 text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {t("premiumManagement.detailModal.planId", "Plan ID")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(plan.id);
+                    showToast.success(t("premiumManagement.toasts.copied"));
+                  }}
+                  className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 hover:text-brand"
+                >
+                  <span className="truncate max-w-[170px]">{plan.id}</span>
+                  <Copy size={11} />
+                </button>
               </div>
               <div className="flex justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500 dark:text-slate-400">
-                  {t("premiumManagement.detailModal.refundType", "Refund Type")}
+                  {t("premiumManagement.catalog.status", "Status")}
                 </span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {refundTypeLabel}
+                  {plan.status === "published"
+                    ? t("premiumManagement.catalog.published", "Published")
+                    : plan.status === "draft"
+                      ? t("premiumManagement.catalog.draft", "Draft")
+                      : t("premiumManagement.catalog.retired", "Retired")}
                 </span>
               </div>
-              {refundDays !== null && (
-                <div className="flex justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t("premiumManagement.detailModal.refundWindow", "Refund Window")}
-                  </span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {t("premiumManagement.detailModal.daysValue", "{{count}} days", {
-                      count: refundDays,
-                    })}
-                  </span>
-                </div>
-              )}
-              {policyVersion && (
-                <div className="flex justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t("premiumManagement.detailModal.policyVersion", "Policy Version")}
-                  </span>
-                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                    {policyVersion}
-                  </span>
-                </div>
-              )}
-
-              {(publishedAtText || retiredAtText) && (
-                <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
-                    <Clock size={13} />
-                    {t("premiumManagement.detailModal.lifecycleSection", "Version Lifecycle")}
-                  </div>
-                  {publishedAtText && (
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {t("premiumManagement.detailModal.publishedAt", "Published At")}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-300">{publishedAtText}</span>
-                    </div>
-                  )}
-                  {retiredAtText && (
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {t("premiumManagement.detailModal.retiredAt", "Retired At")}
-                      </span>
-                      <span className="text-slate-700 dark:text-slate-300">{retiredAtText}</span>
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="flex justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {t("premiumManagement.detailModal.effectiveFrom", "Effective From")}
+                </span>
+                <span className="font-mono text-slate-700 dark:text-slate-300">
+                  {effectiveFromText || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {t("premiumManagement.detailModal.effectiveUntil", "Effective Until")}
+                </span>
+                <span className="font-mono text-slate-700 dark:text-slate-300">
+                  {effectiveUntilText || "—"}
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
+          {plan.status === "draft" && onEditDraft && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEditDraft(plan);
+              }}
+              className="px-4 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center gap-1.5"
+            >
+              <Edit3 size={13} />
+              {t("premiumManagement.actions.editDraft", "Edit Draft")}
+            </button>
+          )}
           {onClone && (
             <button
               type="button"

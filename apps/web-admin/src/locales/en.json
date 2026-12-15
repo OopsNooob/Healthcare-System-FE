@@ -31,7 +31,7 @@
       "otpPlaceholder": "Enter your OTP",
       "otpRequired": "Please enter the OTP.",
       "otpInvalid": "OTP must be 4-8 digits.",
-      "otpSent": "OTP has been sent to your email",
+      "otpSent": "If the account is eligible for password reset, an OTP has been sent to your email.",
       "otpVerified": "OTP verified. Please set your new password.",
       "verifyFailed": "Failed to verify OTP",
       "verifyOtpButton": "Verify OTP",
@@ -68,7 +68,7 @@
       "userManagement": "User Management",
       "docVerification": "Doc Verification",
       "aiKnowledgeBase": "AI Knowledge Base",
-      "premium": "Subscription Plans",
+      "premium": "Plans & Payments",
       "appointments": "Appointments",
       "violationReports": "Violation Reports",
       "careProgram": "Care Program",
@@ -701,8 +701,13 @@
       "yearsCount": "{{count}} years"
     },
     "premiumManagement": {
-      "title": "Subscription Plans",
-      "subtitle": "Configure plan versions, quotas, and publish subscription tiers for patients",
+      "title": "Plans & Payments",
+      "subtitle": "Monitor VNPAY payment orders, reconcile subscription grants, and manage plan versions",
+      "subtitleReal": "Track confirmed VNPAY payment receipts, inspect payment orders, and manage subscription plans",
+      "forbidden": {
+        "title": "Super Admin Access Required",
+        "desc": "Only a Super Administrator (super_admin) can view billing transactions, orders, and plan configurations."
+      },
       "stats": {
         "totalRevenue": "Total Revenue",
         "successfulTransactions": "Successful Transactions",
@@ -710,9 +715,14 @@
         "draftPlans": "Pending Draft Versions",
         "inspectedOrders": "Inspected Payment Orders",
         "publishedPlans": "Published Plan Tiers",
-        "retiredPlans": "Retired Plan Versions"
+        "retiredPlans": "Retired Plan Versions",
+        "totalMatchingPlans": "Matching Plan Versions",
+        "publishedPlansPage": "Published (Current Page)",
+        "draftPlansPage": "Drafts (Current Page)"
       },
       "tabs": {
+        "receipts": "Confirmed Receipts",
+        "orders": "Payment Orders",
         "transactions": "VNPAY Transactions",
         "config": "Package Configuration",
         "refunds": "Refund Requests",
@@ -759,6 +769,7 @@
         "reconcileTooltip": "Reconcile payment order",
         "clone": "Clone",
         "cloneDraft": "Clone Draft",
+        "editDraft": "Edit Draft",
         "publish": "Publish",
         "publishVersion": "Publish Version",
         "retire": "Retire",
@@ -788,6 +799,10 @@
       "detailModal": {
         "title": "Premium Plan Details",
         "subtitle": "Configuration, resource quotas, and refund policy for this plan version",
+        "subtitleNoRefund": "Configuration, resource quotas, and effective lifecycle for this plan version",
+        "planId": "Plan ID",
+        "effectiveFrom": "Effective From",
+        "effectiveUntil": "Effective Until",
         "description": "Description",
         "noDescription": "No description provided for this plan.",
         "pricingSection": "Pricing & Billing Cycle",
@@ -870,7 +885,10 @@
         "save": "Save Changes",
         "aiRequests": "AI Requests",
         "cloneTitle": "Create Next Draft Plan Version",
+        "editDraftTitle": "Edit Draft Plan ({{code}} v{{version}})",
+        "editDraftDesc": "Update pricing, duration, and quotas for this unpublished draft version.",
         "createDraftBtn": "Create Draft Version",
+        "saveDraftBtn": "Save Draft Changes",
         "description": "Description",
         "durationDays": "Duration in days",
         "periodCycle": "Per Subscription Cycle",
@@ -923,6 +941,7 @@
         "planRetired": "Subscription plan retired successfully",
         "planPublished": "Subscription plan published successfully",
         "draftCreated": "Draft version created successfully",
+        "draftUpdated": "Draft plan updated successfully",
         "orderReconciled": "Order {{orderId}} reconciled successfully: Payment verified & subscription activated.",
         "draftCreatedForPlan": "Created new draft version for {{code}} ({{version}})",
         "versionPublished": "Published {{code}} {{version}}",
@@ -935,6 +954,8 @@
       "catalog": {
         "title": "Subscription Plan Versions Catalog",
         "subtitle": "Each plan code has at most 1 published version. Clone a draft to modify quotas before publishing.",
+        "filterCodePlaceholder": "Filter by plan code (e.g. PLUS)...",
+        "filterCodeHint": "Enter at least 2 uppercase characters (A-Z, 0-9, _) to filter by code.",
         "code": "Code",
         "version": "Version",
         "priceVnd": "Price (VND)",
@@ -959,6 +980,7 @@
       },
       "errors": {
         "createDraftFailed": "Failed to create plan draft.",
+        "updateDraftFailed": "Failed to update draft plan.",
         "deployFailed": "Failed to deploy default plans.",
         "evidenceNotFound": "Payment order evidence not found.",
         "loadPlansFailed": "Failed to load subscription plans.",
@@ -979,23 +1001,30 @@
         "transactionSection": "Gateway & IPN"
       },
       "payments": {
+        "mockBanner": "Sample Data (Pending Backend API)",
+        "grantMissingBadge": "Grant Missing",
         "bannerBadge": "Cash Flow Ledger",
         "manualRefundNotice": "Automated VNPAY refund flow is not yet available. Process the refund via your bank/VNPAY Merchant portal and record the manual refund status here to track cash outflow.",
         "liveEvidenceToggle": "Query Live API Evidence",
         "liveEvidenceHide": "Hide Live Evidence",
         "kpi": {
-          "inflowTitle": "Total Cash Inflow (Paid)",
+          "inflowTitle": "Total Paid Revenue",
           "inflowSub": "{{count}} successful paid orders",
           "outflowTitle": "Total Cash Outflow (Refunds)",
           "outflowSub": "{{refunded}} refunded • {{pending}} pending refund",
           "netFlowTitle": "Net Cash Flow",
           "netFlowSub": "Total inflow minus confirmed refunds",
-          "pendingTitle": "Pending / Needs Review",
-          "pendingSub": "{{pending}} awaiting payment • {{failed}} failed/cancelled"
+          "pendingTitle": "Awaiting Payment",
+          "pendingSub": "{{pending}} awaiting confirmation • {{failed}} failed/cancelled",
+          "missingGrantTitle": "Needs Grant Reconcile",
+          "missingGrantSub": "Paid orders missing subscription activation",
+          "failedTitle": "Failed / Expired / Cancelled",
+          "failedSub": "Out of {{total}} payment orders"
         },
         "filters": {
           "all": "All ({{count}})",
-          "inflow": "Cash In • Paid ({{count}})",
+          "inflow": "Paid ({{count}})",
+          "missingGrant": "Needs Reconcile ({{count}})",
           "outflow": "Cash Out • Refunds ({{count}})",
           "pending": "Pending ({{count}})",
           "failed": "Failed / Cancelled ({{count}})",
@@ -1003,12 +1032,13 @@
         },
         "searchPlaceholder": "Search by order code, patient name, email, or VNPAY ref...",
         "flow": {
-          "inflow": "Cash In (+)",
+          "inflow": "Paid (+)",
           "outflow": "Cash Out (-)",
           "pending": "Awaiting",
           "none": "No Flow"
         },
         "status": {
+          "created": "Created",
           "paid": "Paid",
           "pending": "Pending",
           "processing": "Processing",
@@ -1047,8 +1077,8 @@
           "refreshing": "Refreshing payment data..."
         },
         "modal": {
-          "title": "Payment & Cash Flow Details",
-          "subtitle": "Inspect VNPAY IPN verification, entitlement status, and record manual refunds",
+          "title": "Payment & Reconciliation Details",
+          "subtitle": "Inspect VNPAY IPN verification, outbox status, and reconcile missing subscription grants",
           "cashFlowLabel": "Cash Flow Classification",
           "orderCode": "Order Code",
           "copyOrderCode": "Copy code",
@@ -1072,8 +1102,8 @@
           "refundReasonLabel": "Manual Refund Reason / Bank Reference Note",
           "refundReasonPlaceholder": "E.g. Manual bank transfer refund #RF20261120 upon patient request...",
           "currentRefundNote": "Recorded Refund Note",
-          "reconcileSection": "Reconcile Unfinished Order",
-          "reconcileHint": "This order is pending or failed. Admin can manually reconcile and mark it as paid if bank settlement succeeded.",
+          "reconcileSection": "Reconcile Missing Subscription Grant",
+          "reconcileHint": "This order is confirmed as paid by VNPAY but the subscription was not activated due to outbox delay/failure. Click Reconcile to grant the subscription now.",
           "liveEvidenceSection": "Live Backend Evidence Lookup (API Evidence)",
           "liveEvidenceHint": "Enter a 24-char MongoDB Payment Order ID to call GET /api/v1/billing/payments/orders/:id/evidence directly.",
           "orderIdInputPlaceholder": "Enter Payment Order ID (24-char ObjectId)...",
@@ -1090,13 +1120,124 @@
         },
         "toasts": {
           "copied": "Order code copied to clipboard!",
-          "reconciled": "Order {{orderId}} reconciled successfully (Cash Inflow recorded).",
+          "reconciled": "Reconciled subscription grant for order {{orderId}}.",
+          "reconcileFailed": "Failed to reconcile payment order.",
+          "loadPaymentsFailed": "Failed to load payment orders.",
           "markedRefundPending": "Marked order {{orderId}} as Refund Pending.",
           "confirmedManualRefund": "Confirmed manual refund for order {{orderId}} (Cash Outflow recorded).",
           "refreshed": "Payment ledger and plan catalog refreshed.",
           "evidenceLoaded": "Live server evidence loaded for order {{orderId}}.",
           "refundReasonDefault": "Manual refund confirmed by administrator after bank verification."
         }
+      },
+      "filters": {
+        "invalidOrderCode": "Order code may only contain letters, digits, '-' or '_'.",
+        "digitsOnly": "Digits only (1–15 digits).",
+        "alphanumericOnly": "Letters and digits only (1–20 chars).",
+        "mongoIdRequired": "Enter a full 24-char hex MongoDB User ID to filter.",
+        "invalidDateRange": "Start date must be before or equal to end date."
+      },
+      "receipts": {
+        "kpi": {
+          "totalAmountTitle": "Total Confirmed Receipts (Filtered)",
+          "totalAmountNote": "Gross VND captured from confirmed IPN receipts matching active filters (excludes captures under review); bank payout belongs to settlement reports.",
+          "countTitle": "Confirmed Receipt Count",
+          "countNote": "Counts verified successful VNPAY IPN payment captures only.",
+          "dateScopeTitle": "VNPAY Payment Date Filter",
+          "dateScopeAll": "All Time",
+          "invalidDateScope": "Invalid date range",
+          "missingDateHint": "Clear the date filter to include records missing a VNPAY payment timestamp."
+        },
+        "presets": {
+          "all": "All Time",
+          "today": "Today",
+          "7d": "Last 7 Days",
+          "30d": "Last 30 Days"
+        },
+        "filters": {
+          "paidFrom": "VNPAY Paid From",
+          "paidTo": "VNPAY Paid To",
+          "orderCode": "Order Code",
+          "providerTxNo": "VNPAY Txn No",
+          "bankCode": "Bank Code"
+        },
+        "table": {
+          "orderCode": "Order Code",
+          "providerTxNo": "VNPAY Txn No",
+          "plan": "Plan",
+          "bankCode": "Bank",
+          "amount": "Amount",
+          "providerPaidAt": "VNPAY Paid At"
+        },
+        "missingProviderDate": "Missing VNPAY payment date",
+        "providerTxNo": "VNPAY Txn No",
+        "amount": "Captured Amount",
+        "providerPaidAt": "VNPAY Paid At",
+        "viewOrder": "View Order",
+        "emptyTitle": "No confirmed receipts match the filters",
+        "emptyHint": "Try widening or clearing the date filter to see receipts including records without a VNPAY payment date.",
+        "loadFailed": "Failed to load confirmed payment receipts."
+      },
+      "orders": {
+        "kpi": {
+          "totalOrders": "Total Payment Orders",
+          "totalOrdersSub": "Matching the current order filters",
+          "filterGrantMissing": "Quick Filter: Pending Grant",
+          "filterGrantMissingSub": "Inspect paid orders awaiting automated subscription grant",
+          "filterReview": "Quick Filter: Needs Review",
+          "filterReviewSub": "Inspect orders with additional or conflicting captures for ops review"
+        },
+        "filters": {
+          "allReconciliation": "All Processing States",
+          "orderStatus": "Order Status",
+          "allStatuses": "All Statuses",
+          "orderCode": "Order Code",
+          "userId": "Patient User ID",
+          "userIdPlaceholder": "24-char hex ObjectId...",
+          "patient": "Patient",
+          "patientPlaceholder": "Search by patient name or email...",
+          "patientMinChars": "Enter at least 2 characters to search patients",
+          "patientSearching": "Searching patients...",
+          "patientNoMatch": "No matching patients found",
+          "patientUseRawId": "Filter directly by ID: {{id}}",
+          "patientClear": "Clear patient filter",
+          "createdFrom": "Created From",
+          "createdTo": "Created To"
+        },
+        "table": {
+          "orderCode": "Order Code",
+          "userId": "User ID",
+          "patient": "Patient",
+          "reconciliation": "Processing State",
+          "latestCapture": "Latest Capture"
+        },
+        "createdAt": "Created At",
+        "expiresAt": "Expires At",
+        "cancelledAt": "Cancelled At",
+        "viewDetail": "Details",
+        "modalTitle": "Payment Order Details",
+        "modalSubtitle": "Inspect VNPAY order lifecycle, reconciliation state, and scheduled renewal",
+        "loadDetailFailed": "Failed to load payment order details.",
+        "reconciliationLabel": "Payment & Entitlement Processing State",
+        "nextPlanStartsAt": "Scheduled Plan Starts At",
+        "historicalRefundReadOnly": "This is a historical refund status (read-only). Runtime refunds are retired in admin billing.",
+        "userIdLabel": "Patient User ID",
+        "patientLabel": "Patient",
+        "unknownPatient": "Account not found",
+        "timelineSection": "Order Timestamps",
+        "latestCaptureSection": "Latest Successful Capture",
+        "scheduledShort": "Plan starts",
+        "viewReceiptsBtn": "View Payment Receipts"
+      },
+      "reconciliation": {
+        "verified": "Verified",
+        "unconfirmed": "Payment Unconfirmed",
+        "grant_missing": "Paid, Entitlement Pending",
+        "review_required": "Review Required",
+        "guidanceVerified": "VNPAY IPN confirmed the payment and entitlement processing succeeded. Patients see their active tier via their account subscription screen.",
+        "guidanceUnconfirmed": "No confirmed IPN capture has been recorded yet. Click Refresh to check again; if the customer reports a debit, escalate the order code to operations to verify the VNPAY Merchant Portal and IPN status.",
+        "guidanceGrantMissing": "Payment was captured, and the subscription grant is awaiting automated recovery via the background worker, periodic job, or ops CLI.",
+        "guidanceReviewRequired": "This order has extra captures or conflicts requiring operations review. Captures under review are excluded from the Confirmed Receipts total."
       }
     },
     "appointmentManagement": {
@@ -2741,6 +2882,9 @@
       "USER_NOT_FOUND": "User not found.",
       "DOCTOR_NOT_FOUND": "Doctor not found.",
       "DOCTOR_PROFILE_NOT_FOUND": "Doctor profile not found.",
+      "DOCTOR_PROFILE_CONCURRENT_CHANGE": "Your profile was updated elsewhere. Reloading latest data before saving.",
+      "DOCTOR_INVALID_RETAINED_DOC": "One or more retained verification documents are no longer valid on your profile. Please reload and try again.",
+      "DOCTOR_CONFLICTING_RETAINED_DOCS": "Verification document list is inconsistent. Please reload and try again.",
       "USER_NOT_DOCTOR": "This user account is not a doctor.",
       "PATIENT_NOT_FOUND": "Patient profile not found.",
       "PATIENT_PROFILE_ALREADY_EXISTS": "Patient profile already exists for this user.",
@@ -2776,6 +2920,11 @@
       "PAYMENT_PLAN_CHANGE_SCHEDULED": "A plan change is already scheduled for your next cycle.",
       "PAYMENT_VNPAY_UNAVAILABLE": "VNPAY online payment is temporarily unavailable.",
       "PAYMENT_ORDER_CREATE_FAILED": "Unable to create payment order. Please try again.",
+      "BILLING_ORDER_ALREADY_OPEN": "You already have an unpaid payment order in progress. Please inspect or cancel it before creating a new order.",
+      "BILLING_IDEMPOTENCY_CONFLICT": "This checkout request conflicted with another plan or session. Please try again.",
+      "BILLING_PLAN_NOT_DRAFT": "This plan version is no longer a draft or does not exist.",
+      "BILLING_NO_DRAFT_FIELDS": "No draft changes were supplied to update.",
+      "BILLING_PLAN_NOT_FOUND": "Subscription plan not found.",
       "INVALID_STATS_DATE_RANGE": "Invalid statistics date range.",
       "FROM_AFTER_TO_INVALID": "Start date must be before or equal to end date.",
       "INVALID_CLOUDINARY_URL": "URL must be a valid Cloudinary asset URL.",

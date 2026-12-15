@@ -209,13 +209,6 @@ export function Overview() {
     day: "numeric",
   });
 
-  const healthBadgeClass = (state: "ok" | "degraded" | "down") =>
-    state === "ok"
-      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800"
-      : state === "degraded"
-        ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800"
-        : "bg-red-50 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800";
-
   return (
     <div className="w-full p-6">
       <div className="rounded-3xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
@@ -235,20 +228,6 @@ export function Overview() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${healthBadgeClass(summary.systemHealth.live)}`}
-            >
-              <Activity size={13} />
-              {t("overview.healthLive")}:{" "}
-              {t(`overview.healthState.${summary.systemHealth.live}`)}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${healthBadgeClass(summary.systemHealth.ready)}`}
-            >
-              <Activity size={13} />
-              {t("overview.healthReady")}:{" "}
-              {t(`overview.healthState.${summary.systemHealth.ready}`)}
-            </span>
             <button
               type="button"
               disabled={isLoading}

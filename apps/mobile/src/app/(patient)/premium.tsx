@@ -38,7 +38,7 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { extractApiErrorMessage } from '@/utils/apiError';
+import { extractApiErrorInfo, extractApiErrorMessage } from '@/utils/apiError';
 import {
   findCurrentPlan,
   formatBillingMoney as formatMoney,
@@ -140,6 +140,7 @@ export default function PremiumScreen() {
   const billingSeqRef = useRef(0);
   const ordersLoadMoreLockRef = useRef(false);
   const subsLoadMoreLockRef = useRef(false);
+  const checkoutIdempotencyRef = useRef<{ planId: string; key: string } | null>(null);
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
@@ -352,6 +353,7 @@ export default function PremiumScreen() {
 
         if (status === 'paid') {
           stopPolling();
+          checkoutIdempotencyRef.current = null;
           Toast.show({
             type: 'success',
             text1: t('mobile.success', 'Thành công'),
@@ -364,6 +366,7 @@ export default function PremiumScreen() {
           void loadBillingData({ silent: true });
         } else if (status === 'cancelled' || status === 'expired' || status === 'failed') {
           stopPolling();
+          checkoutIdempotencyRef.current = null;
           Toast.show({
             type: 'info',
             text1: t('mobile.order_ended', 'Đơn hàng đã kết thúc'),
@@ -395,26 +398,18 @@ export default function PremiumScreen() {
     handledReturnUrlRef.current = incomingUrl;
 
     void (async () => {
-      try {
-        const ret = await mobileApi.paymentsReturnFromVnpay();
-        if (ret?.message) {
-          Toast.show({
-            type: 'info',
-            text1: t('mobile.payment_verification_pending_title', 'Đang xác minh giao dịch'),
-            text2: t(
-              'mobile.payment_verification_pending_desc',
-              'Hệ thống đang kiểm tra xác nhận từ VNPAY.'
-            ),
-          });
-        }
-      } catch {
-        // Ignored: status refresh remains authoritative
-      } finally {
-        if (currentOrder?.id) {
-          await pollOrderOnce(currentOrder.id);
-        }
-        await loadBillingData({ silent: true });
+      Toast.show({
+        type: 'info',
+        text1: t('mobile.payment_verification_pending_title', 'Đang xác minh giao dịch'),
+        text2: t(
+          'mobile.payment_verification_pending_desc',
+          'Hệ thống đang kiểm tra xác nhận từ VNPAY.'
+        ),
+      });
+      if (currentOrder?.id) {
+        await pollOrderOnce(currentOrder.id);
       }
+      await loadBillingData({ silent: true });
     })();
   }, [incomingUrl, currentOrder?.id, loadBillingData, pollOrderOnce, t]);
 
@@ -459,11 +454,22 @@ export default function PremiumScreen() {
       return;
     }
 
+    if (
+      !checkoutIdempotencyRef.current ||
+      checkoutIdempotencyRef.current.planId !== selectedPlan.id
+    ) {
+      checkoutIdempotencyRef.current = {
+        planId: selectedPlan.id,
+        key: generateIdempotencyKey(),
+      };
+    }
+    const idempotencyKey = checkoutIdempotencyRef.current.key;
+
     setIsProcessingOrder(true);
     try {
       const res = await mobileApi.paymentsCreate({
         body: { planId: selectedPlan.id },
-        headers: { 'idempotency-key': generateIdempotencyKey() },
+        headers: { 'idempotency-key': idempotencyKey },
       });
 
       const orderObj = (res?.order ?? res) as unknown as {
@@ -473,7 +479,7 @@ export default function PremiumScreen() {
         amount?: number;
         currency?: string;
         status?: OrderStatus;
-        orderSnapshot?: { name?: string };
+        plan?: { name?: string };
       } | null;
 
       let orderId = getOrderId(orderObj);
@@ -498,7 +504,7 @@ export default function PremiumScreen() {
       const activeModal: ActivePaymentModalState = {
         id: orderId,
         orderCode: orderCode || orderId,
-        planName: orderObj?.orderSnapshot?.name || selectedPlan.name,
+        planName: orderObj?.plan?.name || selectedPlan.name,
         amount: orderObj?.amount ?? selectedPlan.price,
         currency: orderObj?.currency || selectedPlan.currency || 'VND',
         status: orderObj?.status || 'created',
@@ -518,6 +524,29 @@ export default function PremiumScreen() {
       }
     } catch (err) {
       setConfirmModalVisible(false);
+      const errInfo = extractApiErrorInfo(err);
+      if (errInfo.code === 'BILLING_ORDER_ALREADY_OPEN') {
+        const openOrderId =
+          typeof errInfo.details?.orderId === 'string' ? errInfo.details.orderId : '';
+        Toast.show({
+          type: 'info',
+          text1: t('mobile.open_order_exists_title', 'Đang có đơn chưa thanh toán'),
+          text2: t(
+            'mobile.open_order_exists_desc',
+            'Mở chi tiết đơn hiện có để tiếp tục thanh toán hoặc hủy trước khi tạo đơn mới.'
+          ),
+        });
+        void loadBillingData({ silent: true });
+        if (openOrderId) {
+          setHistoryTab('orders');
+          setOrderHistoryModalVisible(true);
+          void handleOpenOrderDetail(openOrderId);
+        }
+        return;
+      }
+      if (errInfo.code === 'BILLING_IDEMPOTENCY_CONFLICT') {
+        checkoutIdempotencyRef.current = null;
+      }
       Toast.show({
         type: 'error',
         text1: t('mobile.error', 'Lỗi'),
@@ -638,6 +667,7 @@ export default function PremiumScreen() {
       const updated = await mobileApi.paymentsCancel({
         params: { id: idToCancel },
       });
+      checkoutIdempotencyRef.current = null;
       if (currentOrder?.id === idToCancel) {
         stopPolling();
         setOrderModalVisible(false);
@@ -1757,6 +1787,25 @@ export default function PremiumScreen() {
                           {t('mobile.cancelled_at', 'Huỷ lúc')}:{' '}
                           {formatDateTime(selectedOrderDetail.cancelledAt)}
                         </Text>
+                      ) : null}
+                      {(selectedOrderDetail.status === 'created' ||
+                        selectedOrderDetail.status === 'pending') &&
+                      getOrderId(selectedOrderDetail) ? (
+                        <TouchableOpacity
+                          onPress={() => void handleCancelOrder(getOrderId(selectedOrderDetail))}
+                          disabled={cancellingOrderId === getOrderId(selectedOrderDetail)}
+                          style={tw(
+                            `mt-3 self-start bg-red-100 dark:bg-red-900/30 px-3.5 py-2 rounded-xl ${
+                              cancellingOrderId === getOrderId(selectedOrderDetail) ? 'opacity-60' : ''
+                            }`
+                          )}
+                        >
+                          <Text style={tw('text-xs font-bold text-red-700 dark:text-red-400')}>
+                            {cancellingOrderId === getOrderId(selectedOrderDetail)
+                              ? t('mobile.processing', 'Đang xử lý...')
+                              : t('mobile.cancel_unpaid_order', 'Hủy đơn')}
+                          </Text>
+                        </TouchableOpacity>
                       ) : null}
                     </View>
                   ) : null}

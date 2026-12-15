@@ -3,24 +3,30 @@ import { useTranslation } from "react-i18next";
 import { X, Sparkles } from "lucide-react";
 import { showToast } from "@repo/ui/components/ui/toasts";
 import type {
-  CreatePlanDraftInput,
+  BillingPlanDraft,
   PlanVersionRecord,
+  UpdateBillingPlanDraft,
 } from "../services/premium-management.service";
 
 interface EditPlanModalProps {
   isOpen: boolean;
+  mode?: "create" | "clone" | "editDraft";
   onClose: () => void;
   initialPlan: PlanVersionRecord | null;
-  onSave: (draftInput: CreatePlanDraftInput) => Promise<void>;
+  onSave: (draftInput: BillingPlanDraft) => Promise<void>;
+  onUpdateDraft?: (id: string, input: UpdateBillingPlanDraft) => Promise<void>;
 }
 
 export function EditPlanModal({
   isOpen,
+  mode = "create",
   onClose,
   initialPlan,
   onSave,
+  onUpdateDraft,
 }: EditPlanModalProps) {
   const { t } = useTranslation();
+  const isEditingDraft = mode === "editDraft" && Boolean(initialPlan);
   const [code, setCode] = useState(initialPlan?.code || "CARE");
   const [name, setName] = useState(initialPlan?.name || "");
   const [description, setDescription] = useState(initialPlan?.description || "");
@@ -48,9 +54,6 @@ export function EditPlanModal({
     ? (initialPlan?.benefits?.highlights as unknown[]).map((f) => String(f))
     : [];
   const [featuresText, setFeaturesText] = useState(initialFeatures.join("\n"));
-  const [refundWindowDays, setRefundWindowDays] = useState(
-    String((initialPlan?.refundPolicy?.eligibleWithinDays as number) ?? 7)
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
@@ -58,7 +61,7 @@ export function EditPlanModal({
   const handleSubmit = async () => {
     if (isSubmitting) return;
     const normalizedCode = code.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9_]{1,31}$/.test(normalizedCode)) {
+    if (!isEditingDraft && !/^[A-Z][A-Z0-9_]{1,31}$/.test(normalizedCode)) {
       showToast.warning(
         t(
           "premiumManagement.toasts.invalidCode",
@@ -105,17 +108,12 @@ export function EditPlanModal({
         .split("\n")
         .map((s) => s.trim())
         .filter(Boolean);
-      const parsedRefundDays = parseInt(refundWindowDays, 10);
-      const eligibleWithinDays = Number.isFinite(parsedRefundDays)
-        ? Math.max(0, parsedRefundDays)
-        : 7;
 
-      await onSave({
-        code: normalizedCode,
+      const sharedPayload = {
         name: name.trim(),
         description: description.trim() || undefined,
         price: Math.round(parsedPrice),
-        currency: "VND",
+        currency: "VND" as const,
         durationDays: Math.max(1, Math.min(366, Math.round(parsedDays))),
         aiRequestLimit: Math.max(0, parseInt(aiRequestLimit, 10) || 0),
         aiTokenLimit: Math.max(0, parseInt(aiTokenLimit, 10) || 0),
@@ -124,11 +122,16 @@ export function EditPlanModal({
         activeCareProgramLimit: Math.max(0, Math.min(100, parseInt(careProgramLimit, 10) || 0)),
         familyLinkLimit: parsedFamilyLimit,
         benefits: { ...(initialPlan?.benefits ?? {}), highlights },
-        refundPolicy: {
-          ...(initialPlan?.refundPolicy ?? {}),
-          eligibleWithinDays,
-        },
-      });
+      };
+
+      if (isEditingDraft && initialPlan && onUpdateDraft) {
+        await onUpdateDraft(initialPlan.id, sharedPayload);
+      } else {
+        await onSave({
+          code: normalizedCode,
+          ...sharedPayload,
+        });
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -141,15 +144,25 @@ export function EditPlanModal({
           <div>
             <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Sparkles className="text-brand" size={20} />
-              {initialPlan
-                ? t("premiumManagement.editPlanModal.cloneTitle", "Create Next Draft Plan Version")
-                : t("premiumManagement.editPlanModal.title", "Create Draft Plan Configuration")}
+              {isEditingDraft
+                ? t("premiumManagement.editPlanModal.editDraftTitle", "Edit Draft Plan ({{code}} v{{version}})", {
+                    code: initialPlan?.code,
+                    version: initialPlan?.version,
+                  })
+                : initialPlan
+                  ? t("premiumManagement.editPlanModal.cloneTitle", "Create Next Draft Plan Version")
+                  : t("premiumManagement.editPlanModal.title", "Create Draft Plan Configuration")}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {t(
-                "premiumManagement.editPlanModal.desc",
-                "Configure pricing, cycle duration, and resource quotas for a new plan draft."
-              )}
+              {isEditingDraft
+                ? t(
+                    "premiumManagement.editPlanModal.editDraftDesc",
+                    "Update pricing, duration, and quotas for this unpublished draft version."
+                  )
+                : t(
+                    "premiumManagement.editPlanModal.desc",
+                    "Configure pricing, cycle duration, and resource quotas for a new plan draft."
+                  )}
             </p>
           </div>
           <button
@@ -171,9 +184,10 @@ export function EditPlanModal({
               <input
                 type="text"
                 value={code}
+                disabled={isEditingDraft}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 placeholder="CARE"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-slate-900 dark:text-slate-100 font-mono uppercase outline-none focus:border-brand"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-slate-900 dark:text-slate-100 font-mono uppercase outline-none focus:border-brand disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
             <div className="flex h-full flex-col justify-between gap-1.5 md:col-span-2">
@@ -309,18 +323,6 @@ export function EditPlanModal({
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-brand"
               />
             </div>
-            <div className="flex h-full flex-col justify-between gap-1.5">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 leading-snug">
-                {t("premiumManagement.editPlanModal.refundDays", "Refund Window (days)")}
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={refundWindowDays}
-                onChange={(e) => setRefundWindowDays(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-brand"
-              />
-            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -363,7 +365,9 @@ export function EditPlanModal({
             onClick={handleSubmit}
             className="px-5 py-2 rounded-xl bg-brand text-slate-900 font-bold hover:bg-brand/90 transition-colors shadow-sm disabled:opacity-50"
           >
-            {t("premiumManagement.editPlanModal.createDraftBtn", "Create Draft Version")}
+            {isEditingDraft
+              ? t("premiumManagement.editPlanModal.saveDraftBtn", "Save Draft Changes")
+              : t("premiumManagement.editPlanModal.createDraftBtn", "Create Draft Version")}
           </button>
         </div>
       </div>

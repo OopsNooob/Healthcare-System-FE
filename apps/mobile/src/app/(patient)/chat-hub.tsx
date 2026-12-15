@@ -1,15 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Image,
+  Modal,
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Bot, ChevronRight, MessageSquareOff, Sparkles, Stethoscope } from 'lucide-react-native';
+import {
+  Bot,
+  ChevronRight,
+  MessageSquareOff,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Stethoscope,
+  X,
+} from 'lucide-react-native';
 import { tw } from '@/tw';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
@@ -37,7 +48,13 @@ interface DoctorChatThread {
   sortTs: number;
   online: boolean;
   statusLabel: string;
+  mode: 'on_demand' | 'scheduled';
+  statusKey: 'waiting' | 'in_consultation' | 'pending' | 'completed' | 'other';
 }
+
+type ChatStatusFilter = 'all' | 'active' | 'waiting' | 'in_consultation' | 'pending' | 'completed';
+type ChatOnlineFilter = 'all' | 'online';
+type ChatModeFilter = 'all' | 'scheduled' | 'on_demand';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -48,7 +65,7 @@ function getInitials(name: string): string {
 
 export default function PatientChatHub() {
   const { t } = useTranslation();
-  useThemeContext();
+  const { isDark } = useThemeContext();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const router = useRouter();
@@ -58,8 +75,16 @@ export default function PatientChatHub() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [threads, setThreads] = useState<DoctorChatThread[]>([]);
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ChatStatusFilter>('all');
+  const [onlineFilter, setOnlineFilter] = useState<ChatOnlineFilter>('all');
+  const [modeFilter, setModeFilter] = useState<ChatModeFilter>('all');
+  const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<ChatStatusFilter>('all');
+  const [draftOnline, setDraftOnline] = useState<ChatOnlineFilter>('all');
+  const [draftMode, setDraftMode] = useState<ChatModeFilter>('all');
 
   const reqSeqRef = useRef(0);
   const loadMoreLockRef = useRef(false);
@@ -88,7 +113,12 @@ export default function PatientChatHub() {
       try {
         const [consultRes, chatsRes] = await Promise.all([
           mobileApi.consultationsFindAll({
-            query: { page: targetPage, limit: 20, sortOrder: -1 },
+            query: {
+              page: targetPage,
+              limit: 20,
+              sortOrder: -1,
+              ...(modeFilter !== 'all' ? { mode: modeFilter } : {}),
+            },
           }),
           !append
             ? mobileApi.chatFindAll({ query: { page: 1, limit: 100, sortOrder: -1 } }).catch(() => null)
@@ -186,11 +216,23 @@ export default function PatientChatHub() {
 
             const ses = String(c.sessionStatus ?? '');
             const req = String(c.requestStatus ?? '');
+            const mode: 'on_demand' | 'scheduled' =
+              c.mode === 'on_demand' ? 'on_demand' : 'scheduled';
             let statusLabel = '';
-            if (ses === 'waiting') statusLabel = t('mobile.status_waiting', 'Waiting');
-            else if (ses === 'in_consultation') statusLabel = t('mobile.status_in_consultation', 'Active');
-            else if (ses === 'completed') statusLabel = t('mobile.status_completed', 'Completed');
-            else if (req === 'pending') statusLabel = t('mobile.status_pending', 'Pending');
+            let statusKey: DoctorChatThread['statusKey'] = 'other';
+            if (ses === 'waiting') {
+              statusLabel = t('mobile.status_waiting', 'Waiting');
+              statusKey = 'waiting';
+            } else if (ses === 'in_consultation') {
+              statusLabel = t('mobile.status_in_consultation', 'Active');
+              statusKey = 'in_consultation';
+            } else if (ses === 'completed') {
+              statusLabel = t('mobile.status_completed', 'Completed');
+              statusKey = 'completed';
+            } else if (req === 'pending') {
+              statusLabel = t('mobile.status_pending', 'Pending');
+              statusKey = 'pending';
+            }
 
             return {
               consultationId: cId,
@@ -207,6 +249,8 @@ export default function PatientChatHub() {
               sortTs: Number.isFinite(sortTs) ? sortTs : 0,
               online: onlineSet.has(docId),
               statusLabel,
+              mode,
+              statusKey,
             };
           });
 
@@ -235,7 +279,6 @@ export default function PatientChatHub() {
           setPage(pagedConsult.page);
           setHasMore(pagedConsult.hasNextPage);
         }
-        setTotalCount(pagedConsult.total);
       } catch (err) {
         if (reqSeq !== reqSeqRef.current) return;
         if (!append && !preserveLoadedPages) {
@@ -252,7 +295,7 @@ export default function PatientChatHub() {
         }
       }
     },
-    [dateLocale, t],
+    [dateLocale, modeFilter, t],
   );
 
   useEffect(() => {
@@ -319,7 +362,97 @@ export default function PatientChatHub() {
     </View>
   );
 
-  const renderEmptyState = () => (
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (onlineFilter !== 'all' ? 1 : 0) +
+    (modeFilter !== 'all' ? 1 : 0);
+  const hasAnyFilter = Boolean(searchQuery.trim()) || activeFilterCount > 0;
+
+  const filteredThreads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return threads.filter((chat) => {
+      if (modeFilter !== 'all' && chat.mode !== modeFilter) return false;
+      if (onlineFilter === 'online' && !chat.online) return false;
+      if (statusFilter === 'active') {
+        if (chat.statusKey !== 'waiting' && chat.statusKey !== 'in_consultation') return false;
+      } else if (statusFilter !== 'all' && chat.statusKey !== statusFilter) {
+        return false;
+      }
+      if (q) {
+        const haystack = `${chat.name} ${chat.specialty} ${chat.lastMsg}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [modeFilter, onlineFilter, searchQuery, statusFilter, threads]);
+
+  const handleOpenFilterModal = () => {
+    setDraftStatus(statusFilter);
+    setDraftOnline(onlineFilter);
+    setDraftMode(modeFilter);
+    setFilterModalVisible(true);
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setOnlineFilter('all');
+    setModeFilter('all');
+  };
+
+  const handleApplyFilters = () => {
+    setStatusFilter(draftStatus);
+    setOnlineFilter(draftOnline);
+    setModeFilter(draftMode);
+    setFilterModalVisible(false);
+  };
+
+  const renderEmptyState = () => {
+    if (hasAnyFilter) {
+      return (
+        <View
+          style={tw(
+            'items-center justify-center py-12 px-6 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800',
+          )}
+        >
+          <View
+            style={tw(
+              'w-16 h-16 bg-slate-50 dark:bg-slate-950 rounded-full items-center justify-center mb-4',
+            )}
+          >
+            <Search color="#94a3b8" size={26} />
+          </View>
+          <Text style={tw('text-lg font-bold text-slate-900 dark:text-white mb-1 text-center')}>
+            {t('mobile.chat_hub_filter_empty_title')}
+          </Text>
+          <Text style={tw('text-slate-500 dark:text-slate-400 text-center text-sm mb-6')}>
+            {t('mobile.chat_hub_filter_empty_desc')}
+          </Text>
+          <View style={tw('flex-row gap-3')}>
+            <TouchableOpacity
+              onPress={handleResetFilters}
+              style={tw('bg-brand px-6 py-3 rounded-xl')}
+            >
+              <Text style={tw('text-slate-900 font-bold text-sm')}>
+                {t('mobile.filter_clear')}
+              </Text>
+            </TouchableOpacity>
+            {hasMore ? (
+              <TouchableOpacity
+                onPress={handleLoadMore}
+                style={tw('bg-slate-100 dark:bg-slate-800 px-5 py-3 rounded-xl')}
+              >
+                <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-sm')}>
+                  {t('mobile.load_more', 'Load more')}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+
+    return (
     <View
       style={tw(
         'items-center justify-center py-12 px-6 bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800',
@@ -350,7 +483,8 @@ export default function PatientChatHub() {
         </Text>
       </TouchableOpacity>
     </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950')}>
@@ -432,11 +566,69 @@ export default function PatientChatHub() {
         <View style={tw('px-6')}>
           <Text
             style={tw(
-              'text-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-4',
+              'text-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3',
             )}
           >
             {t('mobile.doctor_messages', 'Doctor Messages')}
           </Text>
+
+          {/* Search & Filter Row */}
+          <View style={tw('flex-row items-center gap-2.5 mb-4')}>
+            <View
+              style={tw(
+                'flex-1 flex-row items-center bg-white dark:bg-slate-900 rounded-2xl px-3.5 py-2.5 border border-slate-200 dark:border-slate-800',
+              )}
+            >
+              <Search color="#94a3b8" size={16} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={t('mobile.chat_hub_search_placeholder')}
+                placeholderTextColor={isDark ? '#94a3b8' : '#64748b'}
+                style={tw('flex-1 ml-2 text-sm text-slate-900 dark:text-white py-0')}
+              />
+              {searchQuery ? (
+                <TouchableOpacity onPress={() => setSearchQuery('')} style={tw('p-0.5')}>
+                  <X color="#94a3b8" size={16} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              onPress={handleOpenFilterModal}
+              style={tw(
+                `flex-row items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border ${
+                  activeFilterCount > 0
+                    ? 'bg-brand/15 border-brand dark:bg-brand/20'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                }`,
+              )}
+            >
+              <SlidersHorizontal
+                color={activeFilterCount > 0 ? (isDark ? '#a3e635' : '#4d7c0f') : '#64748b'}
+                size={16}
+              />
+              <Text
+                style={tw(
+                  `text-xs font-bold ${
+                    activeFilterCount > 0
+                      ? 'text-lime-800 dark:text-lime-300'
+                      : 'text-slate-700 dark:text-slate-200'
+                  }`,
+                )}
+              >
+                {t('mobile.filter_btn')}
+              </Text>
+              {activeFilterCount > 0 ? (
+                <View style={tw('min-w-[18px] h-[18px] px-1 rounded-full bg-brand items-center justify-center')}>
+                  <Text style={tw('text-[10px] font-extrabold text-slate-900')}>
+                    {activeFilterCount}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          </View>
+
           <View style={tw('gap-3')}>
             {loading ? (
               renderSkeleton()
@@ -456,8 +648,8 @@ export default function PatientChatHub() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            ) : threads.length > 0 ? (
-              threads.map((chat) => (
+            ) : filteredThreads.length > 0 ? (
+              filteredThreads.map((chat) => (
                 <TouchableOpacity
                   key={chat.consultationId}
                   onPress={() =>
@@ -531,8 +723,8 @@ export default function PatientChatHub() {
 
             {!loading && !errorMsg && (
               <ListPaginationFooter
-                shownCount={threads.length}
-                totalCount={totalCount}
+                shownCount={filteredThreads.length}
+                totalCount={!hasMore ? filteredThreads.length : undefined}
                 hasMore={hasMore}
                 loadingMore={loadingMore}
                 onLoadMore={handleLoadMore}
@@ -541,6 +733,188 @@ export default function PatientChatHub() {
           </View>
         </View>
       </ScrollView>
+
+      {/* Doctor Chat Filter Modal */}
+      <Modal
+        visible={filterModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterModalVisible(false)}
+      >
+        <View style={tw('flex-1 justify-end bg-black/60')}>
+          <View
+            style={tw(
+              'bg-white dark:bg-slate-900 rounded-t-3xl p-6 max-h-[82%] border-t border-slate-200 dark:border-slate-800',
+            )}
+          >
+            <View style={tw('flex-row justify-between items-center mb-4')}>
+              <Text style={tw('text-lg font-bold text-slate-900 dark:text-white')}>
+                {t('mobile.chat_hub_filter_title')}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setFilterModalVisible(false)}
+                style={tw('p-2 bg-slate-100 dark:bg-slate-800 rounded-full')}
+              >
+                <X color="#64748b" size={18} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('gap-5 pb-2')}>
+              {/* Session Status */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_status_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      { key: 'active', label: t('mobile.chat_hub_filter_active') },
+                      { key: 'waiting', label: t('mobile.status_waiting', 'Waiting') },
+                      { key: 'in_consultation', label: t('mobile.status_in_consultation', 'In Consultation') },
+                      { key: 'pending', label: t('mobile.status_pending_request', 'Pending') },
+                      { key: 'completed', label: t('mobile.status_completed', 'Completed') },
+                    ] as const
+                  ).map((item) => {
+                    const selected = draftStatus === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => setDraftStatus(item.key)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Doctor Online Presence */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.chat_hub_filter_presence_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      { key: 'online', label: t('mobile.chat_hub_filter_online_only') },
+                    ] as const
+                  ).map((item) => {
+                    const selected = draftOnline === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => setDraftOnline(item.key)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Consultation Mode */}
+              <View>
+                <Text style={tw('text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-2.5')}>
+                  {t('mobile.filter_mode_label')}
+                </Text>
+                <View style={tw('flex-row flex-wrap gap-2')}>
+                  {(
+                    [
+                      { key: 'all', label: t('mobile.filter_all') },
+                      { key: 'scheduled', label: t('mobile.mode_scheduled', 'Scheduled') },
+                      { key: 'on_demand', label: t('mobile.mode_on_demand', 'On-demand') },
+                    ] as const
+                  ).map((item) => {
+                    const selected = draftMode === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => setDraftMode(item.key)}
+                        style={tw(
+                          `px-3.5 py-2 rounded-xl border ${
+                            selected
+                              ? 'bg-brand border-brand'
+                              : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                          }`,
+                        )}
+                      >
+                        <Text
+                          style={tw(
+                            `text-xs font-bold ${
+                              selected ? 'text-slate-900' : 'text-slate-700 dark:text-slate-200'
+                            }`,
+                          )}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={tw('flex-row gap-3 pt-4 mt-2 border-t border-slate-100 dark:border-slate-800')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setDraftStatus('all');
+                  setDraftOnline('all');
+                  setDraftMode('all');
+                  handleResetFilters();
+                  setFilterModalVisible(false);
+                }}
+                style={tw(
+                  'flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 items-center justify-center',
+                )}
+              >
+                <Text style={tw('text-sm font-bold text-slate-700 dark:text-slate-200')}>
+                  {t('mobile.filter_reset')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleApplyFilters}
+                style={tw('flex-1 py-3.5 rounded-xl bg-brand items-center justify-center')}
+              >
+                <Text style={tw('text-sm font-bold text-slate-900')}>
+                  {t('mobile.filter_apply')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
