@@ -20,13 +20,14 @@ type DailyTotalMetricType = Extract<
   EvaluatorMetricType,
   "water_intake" | "kcal_intake"
 >;
-type Gender = "male" | "female";
+export type Gender = "male" | "female";
 type GenderScope = Gender | "all";
 type AgeRange = "all" | "child" | "adult";
 type MetricKey = "value" | "systolic" | "diastolic";
 type ConditionOp = "lt" | "lte" | "gt" | "gte" | "between";
 type RuleLogic = "all" | "any";
-type AlertSeverity = "none" | "warning" | "critical";
+export type AlertSeverity = "none" | "warning" | "critical";
+export type MetricAlertLevel = "none" | "warning" | "high" | "urgent";
 
 type ThresholdCondition = {
   key: MetricKey;
@@ -60,9 +61,40 @@ export type MetricReading = {
   status: TableStatus;
 };
 
-type EvaluateOptions = {
+export type EvaluateOptions = {
   gender?: Gender;
   birthDay?: Date | string;
+};
+
+export type HealthMetricAlertEvaluation = {
+  metricType: MetricsTypes;
+  severity: AlertSeverity;
+  alertLevel: MetricAlertLevel;
+  status: string;
+  shouldTriggerAlert: boolean;
+  isUrgent: boolean;
+};
+
+export type HealthMetricAlertInput = {
+  primaryValue?: number;
+  secondaryValue?: number;
+  values?: Record<string, unknown>;
+  unit?: string;
+  recordedAt?: string;
+  isDailyTotal?: boolean;
+};
+
+export type HealthMetricAlertLike = {
+  type?: MetricsTypes;
+  metricType?: MetricsTypes;
+  unit?: string;
+  meta?: {
+    metricType?: MetricsTypes;
+    unit?: string;
+  };
+  values?: Record<string, unknown>;
+  recordedAt?: string;
+  validationStatus?: string;
 };
 
 type UseMetricStatusParams = {
@@ -82,8 +114,17 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           severity: "critical",
           logic: "any",
           conditions: [
-            { key: "systolic", op: "gt", min: 180 },
-            { key: "diastolic", op: "gt", min: 120 },
+            { key: "systolic", op: "gte", min: 180 },
+            { key: "diastolic", op: "gte", min: 120 },
+          ],
+        },
+        {
+          status: "Severe Hypotension",
+          severity: "critical",
+          logic: "any",
+          conditions: [
+            { key: "systolic", op: "lt", max: 70 },
+            { key: "diastolic", op: "lt", max: 40 },
           ],
         },
         {
@@ -96,12 +137,30 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           ],
         },
         {
+          status: "Hypotension (High Risk)",
+          severity: "critical",
+          logic: "any",
+          conditions: [
+            { key: "systolic", op: "lt", max: 80 },
+            { key: "diastolic", op: "lt", max: 50 },
+          ],
+        },
+        {
           status: "Hypertension Stage 1",
           severity: "warning",
           logic: "any",
           conditions: [
-            { key: "systolic", op: "between", min: 130, max: 139 },
-            { key: "diastolic", op: "between", min: 80, max: 89 },
+            { key: "systolic", op: "gte", min: 130 },
+            { key: "diastolic", op: "gte", min: 80 },
+          ],
+        },
+        {
+          status: "Hypotension (Low)",
+          severity: "warning",
+          logic: "any",
+          conditions: [
+            { key: "systolic", op: "lt", max: 90 },
+            { key: "diastolic", op: "lt", max: 60 },
           ],
         },
         {
@@ -109,7 +168,8 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           severity: "warning",
           logic: "all",
           conditions: [
-            { key: "systolic", op: "between", min: 120, max: 129 },
+            { key: "systolic", op: "gte", min: 120 },
+            { key: "systolic", op: "lt", max: 130 },
             { key: "diastolic", op: "lt", max: 80 },
           ],
         },
@@ -118,7 +178,9 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           severity: "none",
           logic: "all",
           conditions: [
+            { key: "systolic", op: "gte", min: 90 },
             { key: "systolic", op: "lt", max: 120 },
+            { key: "diastolic", op: "gte", min: 60 },
             { key: "diastolic", op: "lt", max: 80 },
           ],
         },
@@ -134,7 +196,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Bradycardia (Low)",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 59 }],
+          conditions: [{ key: "value", op: "lt", max: 60 }],
         },
         {
           status: "Normal",
@@ -146,7 +208,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Tachycardia (High)",
           severity: "critical",
           logic: "all",
-          conditions: [{ key: "value", op: "gte", min: 101 }],
+          conditions: [{ key: "value", op: "gt", min: 100 }],
         },
       ],
     },
@@ -172,13 +234,16 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Hypoglycemia",
           severity: "critical",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 69 }],
+          conditions: [{ key: "value", op: "lt", max: 70 }],
         },
         {
           status: "Prediabetes",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "between", min: 100, max: 125 }],
+          conditions: [
+            { key: "value", op: "gte", min: 100 },
+            { key: "value", op: "lt", max: 126 },
+          ],
         },
         {
           status: "Diabetes",
@@ -198,13 +263,16 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Severe Hypoxemia (Critical)",
           severity: "critical",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 89 }],
+          conditions: [{ key: "value", op: "lt", max: 90 }],
         },
         {
           status: "Mild Hypoxemia",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "between", min: 90, max: 94 }],
+          conditions: [
+            { key: "value", op: "gte", min: 90 },
+            { key: "value", op: "lt", max: 95 },
+          ],
         },
       ],
     },
@@ -218,13 +286,16 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Hypothermia",
           severity: "critical",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 34.9 }],
+          conditions: [{ key: "value", op: "lt", max: 35.0 }],
         },
         {
           status: "Elevated",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "between", min: 37.6, max: 37.9 }],
+          conditions: [
+            { key: "value", op: "gt", min: 37.5 },
+            { key: "value", op: "lt", max: 38.0 },
+          ],
         },
         {
           status: "Fever",
@@ -244,13 +315,13 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Bradypnea (Low)",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 11 }],
+          conditions: [{ key: "value", op: "lt", max: 12 }],
         },
         {
           status: "Tachypnea (High)",
           severity: "critical",
           logic: "all",
-          conditions: [{ key: "value", op: "gte", min: 21 }],
+          conditions: [{ key: "value", op: "gt", min: 20 }],
         },
       ],
     },
@@ -264,13 +335,16 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Underweight",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 18.4 }],
+          conditions: [{ key: "value", op: "lt", max: 18.5 }],
         },
         {
           status: "Overweight",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "between", min: 25.0, max: 29.9 }],
+          conditions: [
+            { key: "value", op: "gte", min: 25.0 },
+            { key: "value", op: "lt", max: 30.0 },
+          ],
         },
         {
           status: "Obesity",
@@ -290,7 +364,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Below Recommended",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 3.6 }],
+          conditions: [{ key: "value", op: "lt", max: 3.7 }],
         },
         {
           status: "Recommended Range",
@@ -302,7 +376,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Above Recommended",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "gte", min: 5.6 }],
+          conditions: [{ key: "value", op: "gt", min: 5.5 }],
         },
       ],
     },
@@ -314,7 +388,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Below Recommended",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "lte", max: 2.6 }],
+          conditions: [{ key: "value", op: "lt", max: 2.7 }],
         },
         {
           status: "Recommended Range",
@@ -326,7 +400,7 @@ const HEALTH_METRIC_THRESHOLDS: HealthThresholds = {
           status: "Above Recommended",
           severity: "warning",
           logic: "all",
-          conditions: [{ key: "value", op: "gte", min: 4.6 }],
+          conditions: [{ key: "value", op: "gt", min: 4.5 }],
         },
       ],
     },
@@ -670,4 +744,353 @@ export function useMetricStatus({
     () => deriveMetricStatuses({ metricType, entries, options: { birthDay, gender } }),
     [entries, metricType, birthDay, gender],
   );
+}
+
+export function normalizeEvaluationGender(
+  gender?: string | null,
+): Gender | undefined {
+  const normalized = typeof gender === "string" ? gender.trim().toLowerCase() : "";
+  if (normalized === "male" || normalized === "female") {
+    return normalized;
+  }
+  return undefined;
+}
+
+function extractNumericField(
+  values: Record<string, unknown> | undefined,
+  key: string,
+): number | undefined {
+  if (!values) return undefined;
+  const raw = values[key];
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw;
+  }
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as { value?: unknown }).value === "number" &&
+    Number.isFinite((raw as { value: number }).value)
+  ) {
+    return (raw as { value: number }).value;
+  }
+  return undefined;
+}
+
+function resolveWaterIntakeMax(gender?: Gender): number {
+  return gender === "female" ? 4.5 : 5.5;
+}
+
+function normalizeWaterValue(value: number, unit?: string): number {
+  const normalizedUnit = (unit ?? "").trim().toLowerCase();
+  if (
+    normalizedUnit === "ml" ||
+    normalizedUnit === "milliliter" ||
+    normalizedUnit === "milliliters"
+  ) {
+    return value / 1000;
+  }
+  return value;
+}
+
+function isUrgentMetricReading(
+  metricType: MetricsTypes,
+  input: MetricEvaluationInput,
+): boolean {
+  switch (metricType) {
+    case "blood_pressure":
+      return (
+        (input.systolic !== undefined &&
+          (input.systolic >= 180 || input.systolic < 70)) ||
+        (input.diastolic !== undefined &&
+          (input.diastolic >= 120 || input.diastolic < 40))
+      );
+    case "blood_glucose":
+      return (
+        input.value !== undefined && (input.value < 70 || input.value >= 250)
+      );
+    case "oxygen_saturation":
+      return input.value !== undefined && input.value < 90;
+    case "body_temperature":
+      return (
+        input.value !== undefined && (input.value < 35.0 || input.value >= 39.5)
+      );
+    case "heart_rate":
+      return (
+        input.value !== undefined && (input.value <= 40 || input.value >= 150)
+      );
+    case "respiratory_rate":
+      return (
+        input.value !== undefined && (input.value <= 8 || input.value >= 30)
+      );
+    default:
+      return false;
+  }
+}
+
+function resolveAlertLevel(
+  severity: AlertSeverity,
+  isUrgent: boolean,
+): MetricAlertLevel {
+  if (severity === "none") return "none";
+  if (isUrgent) return "urgent";
+  if (severity === "critical") return "high";
+  return "warning";
+}
+
+export function evaluateHealthMetricAlert(
+  metricType: MetricsTypes,
+  input: HealthMetricAlertInput,
+  options?: EvaluateOptions,
+): HealthMetricAlertEvaluation {
+  const normalResult: HealthMetricAlertEvaluation = {
+    metricType,
+    severity: "none",
+    alertLevel: "none",
+    status: "Normal",
+    shouldTriggerAlert: false,
+    isUrgent: false,
+  };
+
+  if (!isEvaluatorMetricType(metricType)) {
+    return normalResult;
+  }
+
+  let evalInput: MetricEvaluationInput;
+  if (metricType === "blood_pressure") {
+    const systolic =
+      typeof input.primaryValue === "number" && Number.isFinite(input.primaryValue)
+        ? input.primaryValue
+        : extractNumericField(input.values, "systolic");
+    const diastolic =
+      typeof input.secondaryValue === "number" &&
+      Number.isFinite(input.secondaryValue)
+        ? input.secondaryValue
+        : extractNumericField(input.values, "diastolic");
+
+    if (
+      !Number.isFinite(systolic) ||
+      !Number.isFinite(diastolic) ||
+      (systolic as number) <= 0 ||
+      (diastolic as number) <= 0
+    ) {
+      return normalResult;
+    }
+
+    evalInput = {
+      systolic: systolic as number,
+      diastolic: diastolic as number,
+    };
+  } else {
+    const rawValue =
+      typeof input.primaryValue === "number" && Number.isFinite(input.primaryValue)
+        ? input.primaryValue
+        : (extractNumericField(input.values, "value") ??
+          extractNumericField(input.values, "amount"));
+
+    if (!Number.isFinite(rawValue) || (rawValue as number) <= 0) {
+      return normalResult;
+    }
+
+    const numericValue = rawValue as number;
+    evalInput = {
+      value:
+        metricType === "water_intake"
+          ? normalizeWaterValue(numericValue, input.unit)
+          : numericValue,
+    };
+  }
+
+  const gender: Gender = options?.gender ?? "male";
+  const ageRange: AgeRange = options?.birthDay
+    ? convertBirthdayToAgeRange(options.birthDay)
+    : "adult";
+  const profile =
+    selectProfile(metricType, gender, ageRange) ??
+    selectProfile(metricType, gender, "adult");
+
+  if (!profile) {
+    return normalResult;
+  }
+
+  const matchedRule = profile.rules.find((rule) => matchRule(evalInput, rule));
+  const isOverWaterMax =
+    metricType === "water_intake" &&
+    (evalInput.value ?? 0) > resolveWaterIntakeMax(gender);
+
+  if (matchedRule) {
+    const isLow = LOW_STATUS_KEYWORDS.some((keyword) =>
+      matchedRule.status.toLowerCase().includes(keyword),
+    );
+
+    if (isDailyTotalMetricType(metricType) && isLow) {
+      if (!input.isDailyTotal) {
+        return normalResult;
+      }
+
+      if (metricType === "water_intake" && input.recordedAt && !isOverWaterMax) {
+        const dateKey = toDateKeyFromRecordedAt(input.recordedAt);
+        if (!hasReachedWaterCutoff(dateKey, new Date())) {
+          return normalResult;
+        }
+      }
+    }
+
+    if (matchedRule.severity !== "none") {
+      const isUrgent = isUrgentMetricReading(metricType, evalInput);
+      return {
+        metricType,
+        severity: matchedRule.severity,
+        alertLevel: resolveAlertLevel(matchedRule.severity, isUrgent),
+        status: matchedRule.status,
+        shouldTriggerAlert: true,
+        isUrgent,
+      };
+    }
+
+    if (!isOverWaterMax) {
+      return normalResult;
+    }
+  }
+
+  if (isOverWaterMax) {
+    return {
+      metricType,
+      severity: "warning",
+      alertLevel: "warning",
+      status: "Above Recommended",
+      shouldTriggerAlert: true,
+      isUrgent: false,
+    };
+  }
+
+  return normalResult;
+}
+
+export function isHealthMetricAlert(
+  metric: HealthMetricAlertLike,
+  options?: EvaluateOptions,
+): boolean {
+  const validationStatus =
+    typeof metric.validationStatus === "string"
+      ? metric.validationStatus.trim().toLowerCase()
+      : "";
+  if (validationStatus && validationStatus !== "valid") {
+    return false;
+  }
+
+  const metricType = metric.metricType ?? metric.type ?? metric.meta?.metricType;
+  if (!metricType) {
+    return false;
+  }
+
+  const unit = metric.unit ?? metric.meta?.unit;
+  return evaluateHealthMetricAlert(
+    metricType,
+    {
+      values: metric.values,
+      unit,
+      recordedAt: metric.recordedAt,
+    },
+    options,
+  ).shouldTriggerAlert;
+}
+
+export type HealthMetricInputBounds = {
+  min: number;
+  max: number;
+  secondaryMin?: number;
+  secondaryMax?: number;
+};
+
+export type HealthMetricValidationReason =
+  | "invalid_number"
+  | "systolic_out_of_range"
+  | "diastolic_out_of_range"
+  | "systolic_not_greater_than_diastolic"
+  | "out_of_range";
+
+export type HealthMetricValidationResult = {
+  valid: boolean;
+  reason?: HealthMetricValidationReason;
+  min?: number;
+  max?: number;
+};
+
+export const HEALTH_METRIC_INPUT_BOUNDS: Record<
+  MetricsTypes,
+  HealthMetricInputBounds
+> = {
+  blood_pressure: { min: 40, max: 300, secondaryMin: 20, secondaryMax: 200 },
+  heart_rate: { min: 20, max: 250 },
+  blood_glucose: { min: 20, max: 600 },
+  oxygen_saturation: { min: 50, max: 100 },
+  body_temperature: { min: 30, max: 45 },
+  respiratory_rate: { min: 4, max: 60 },
+  bmi: { min: 10, max: 80 },
+  weight: { min: 2, max: 300 },
+  height: { min: 30, max: 250 },
+  water_intake: { min: 0.05, max: 15 },
+  kcal_intake: { min: 10, max: 10000 },
+};
+
+export function validateHealthMetricInput(
+  metricType: MetricsTypes,
+  input: {
+    primaryValue: number;
+    secondaryValue?: number;
+    unit?: string;
+  },
+): HealthMetricValidationResult {
+  const { primaryValue, secondaryValue, unit } = input;
+  if (!Number.isFinite(primaryValue) || primaryValue <= 0) {
+    return { valid: false, reason: "invalid_number" };
+  }
+
+  const bounds = HEALTH_METRIC_INPUT_BOUNDS[metricType];
+  if (metricType === "blood_pressure") {
+    if (
+      typeof secondaryValue !== "number" ||
+      !Number.isFinite(secondaryValue) ||
+      secondaryValue <= 0
+    ) {
+      return { valid: false, reason: "invalid_number" };
+    }
+    if (primaryValue < bounds.min || primaryValue > bounds.max) {
+      return {
+        valid: false,
+        reason: "systolic_out_of_range",
+        min: bounds.min,
+        max: bounds.max,
+      };
+    }
+    const secMin = bounds.secondaryMin ?? 20;
+    const secMax = bounds.secondaryMax ?? 200;
+    if (secondaryValue < secMin || secondaryValue > secMax) {
+      return {
+        valid: false,
+        reason: "diastolic_out_of_range",
+        min: secMin,
+        max: secMax,
+      };
+    }
+    if (primaryValue <= secondaryValue) {
+      return { valid: false, reason: "systolic_not_greater_than_diastolic" };
+    }
+    return { valid: true };
+  }
+
+  const normalizedUnit = (unit ?? "").trim().toLowerCase();
+  const isWaterMl =
+    metricType === "water_intake" &&
+    (normalizedUnit === "ml" ||
+      normalizedUnit === "milliliter" ||
+      normalizedUnit === "milliliters");
+  const min = isWaterMl ? bounds.min * 1000 : bounds.min;
+  const max = isWaterMl ? bounds.max * 1000 : bounds.max;
+
+  if (primaryValue < min || primaryValue > max) {
+    return { valid: false, reason: "out_of_range", min, max };
+  }
+
+  return { valid: true };
 }

@@ -25,6 +25,7 @@ import Toast from 'react-native-toast-message';
 import {
   mobileApi,
   normalizeCursorList,
+  normalizePaginatedList,
 } from '@repo/shared-hooks';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
@@ -51,6 +52,23 @@ interface NormalizedCareAlert {
   reasonCodes: string[];
   detectedAt: string;
   revision: number;
+  linkedConsultationId?: string | null;
+  linkedConsultationStatus?: string | null;
+}
+
+const ENDED_CONSULTATION_STATUSES = new Set([
+  'cancelled',
+  'declined',
+  'expired',
+  'no_show',
+]);
+
+function resolveLinkedConsultationStatus(row: Record<string, unknown>): string {
+  const reqStatus = String(row.requestStatus ?? '').trim();
+  if (ENDED_CONSULTATION_STATUSES.has(reqStatus)) {
+    return reqStatus;
+  }
+  return String(row.sessionStatus ?? (reqStatus || 'waiting')).trim();
 }
 
 interface AlertDetailPayload {
@@ -116,6 +134,7 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
   const loadingRef = useRef(false);
   const loadingMoreRef = useRef(false);
   const patientNameCacheRef = useRef<Record<string, string>>({});
+  const linkedConsultMapRef = useRef<Record<string, { id: string; status: string }>>({});
 
   const resolvePatientNames = useCallback(
     async (rawItems: Array<Record<string, unknown>>): Promise<Record<string, string>> => {
@@ -151,11 +170,14 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
 
   const mapRawAlert = (
     item: Record<string, unknown>,
-    nameMap: Record<string, string>
+    nameMap: Record<string, string>,
+    linkedMap: Record<string, { id: string; status: string }>
   ): NormalizedCareAlert => {
     const pId = String(item.patientId ?? '');
+    const alertId = String(item.id ?? item._id ?? '');
+    const linked = linkedMap[alertId];
     return {
-      id: String(item.id ?? item._id ?? ''),
+      id: alertId,
       patientCareProgramId: String(item.patientCareProgramId ?? ''),
       patientId: pId,
       patientName:
@@ -166,6 +188,8 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
       reasonCodes: Array.isArray(item.reasonCodes) ? item.reasonCodes.map(String) : [],
       detectedAt: String(item.detectedAt ?? item.createdAt ?? ''),
       revision: Number(item.revision ?? 1),
+      linkedConsultationId: linked?.id ?? null,
+      linkedConsultationStatus: linked?.status ?? null,
     };
   };
 
@@ -194,16 +218,47 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
       }
 
       try {
-        const res = await mobileApi.careAlertInbox({
-          query: {
-            limit: 20,
-            ...(cursor ? { cursor } : {}),
-            ...(statusFilter !== 'active' ? { status: statusFilter } : {}),
-            ...(patientId ? { patientId } : {}),
-            ...(enrollmentId ? { patientCareProgramId: enrollmentId } : {}),
-          },
-        });
+        const [res, consultsRes] = await Promise.all([
+          mobileApi.careAlertInbox({
+            query: {
+              limit: 20,
+              ...(cursor ? { cursor } : {}),
+              ...(statusFilter !== 'active' ? { status: statusFilter } : {}),
+              ...(patientId ? { patientId } : {}),
+              ...(enrollmentId ? { patientCareProgramId: enrollmentId } : {}),
+            },
+          }),
+          !append
+            ? mobileApi
+                .consultationsFindAll({
+                  query: {
+                    page: 1,
+                    limit: 100,
+                    ...(patientId ? { patientId } : {}),
+                    sortBy: 'createdAt',
+                    sortOrder: -1,
+                  },
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (seq !== reqSeqRef.current) return;
+
+        if (!append && consultsRes) {
+          const nextLinkedMap: Record<string, { id: string; status: string }> = {};
+          const consultRows = normalizePaginatedList<Record<string, unknown>>(consultsRes).items;
+          for (const c of consultRows) {
+            const careAlertId = String(c.careAlertId ?? '').trim();
+            const consultId = String(c.id ?? c._id ?? '').trim();
+            if (careAlertId && consultId && !nextLinkedMap[careAlertId]) {
+              nextLinkedMap[careAlertId] = {
+                id: consultId,
+                status: resolveLinkedConsultationStatus(c),
+              };
+            }
+          }
+          linkedConsultMapRef.current = nextLinkedMap;
+        }
 
         const cursorPage = normalizeCursorList<Record<string, unknown>>(res);
         const rawItems = cursorPage.items;
@@ -211,7 +266,7 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
         if (seq !== reqSeqRef.current) return;
 
         const mapped = rawItems
-          .map((item) => mapRawAlert(item, nameMap))
+          .map((item) => mapRawAlert(item, nameMap, linkedConsultMapRef.current))
           .filter((item) => {
             if (patientId && item.patientId && item.patientId !== patientId) return false;
             if (enrollmentId && item.patientCareProgramId && item.patientCareProgramId !== enrollmentId) {
@@ -380,17 +435,47 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
         setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
         Toast.show({ type: 'success', text1: t('mobile.alert_dismissed') });
       } else {
-        await mobileApi.careAlertCreateConsultation({
+        const res = await mobileApi.careAlertCreateConsultation({
           params: { id: alert.id },
           body: {
             followUpNote: trimmed || t('mobile.alert_followup_consultation_note'),
             nextAction: 'follow_up_consultation',
           },
         });
-        Toast.show({
-          type: 'success',
-          text1: t('mobile.consultation_created_from_alert'),
-        });
+        const raw = res as unknown as {
+          id?: string;
+          _id?: string;
+          created?: boolean;
+          data?: { id?: string; _id?: string; created?: boolean };
+        };
+        const consultId = String(raw?.data?.id ?? raw?.data?._id ?? raw?.id ?? raw?._id ?? 'linked');
+        const created = raw?.data?.created ?? raw?.created;
+        const nextStatus =
+          created === false ? (alert.linkedConsultationStatus ?? 'completed') : 'waiting';
+        linkedConsultMapRef.current[alert.id] = { id: consultId, status: nextStatus };
+        setAlerts((prev) =>
+          prev.map((a) =>
+            a.id === alert.id
+              ? {
+                  ...a,
+                  linkedConsultationId: consultId,
+                  linkedConsultationStatus: nextStatus,
+                }
+              : a
+          )
+        );
+        if (created === false) {
+          Toast.show({
+            type: 'info',
+            text1: t('mobile.alert_consultation_already_exists'),
+            text2: t('mobile.alert_consultation_already_exists_desc'),
+          });
+        } else {
+          Toast.show({
+            type: 'success',
+            text1: t('mobile.consultation_created_from_alert'),
+          });
+        }
       }
       setActionMode(null);
       setActionReason('');
@@ -619,6 +704,43 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
                           </Text>
                         )}
                       </View>
+
+                      {alert.linkedConsultationId && (
+                        <View
+                          style={tw(
+                            `flex-row items-center px-2.5 py-1 rounded-lg self-start mb-2 ${
+                              ENDED_CONSULTATION_STATUSES.has(alert.linkedConsultationStatus ?? '')
+                                ? 'bg-slate-100 dark:bg-slate-800'
+                                : 'bg-emerald-50 dark:bg-emerald-950/40'
+                            }`
+                          )}
+                        >
+                          <CheckCircle2
+                            size={12}
+                            color={
+                              ENDED_CONSULTATION_STATUSES.has(alert.linkedConsultationStatus ?? '')
+                                ? '#64748b'
+                                : '#10b981'
+                            }
+                            style={tw('mr-1')}
+                          />
+                          <Text
+                            style={tw(
+                              `text-xs font-bold ${
+                                ENDED_CONSULTATION_STATUSES.has(alert.linkedConsultationStatus ?? '')
+                                  ? 'text-slate-600 dark:text-slate-300'
+                                  : 'text-emerald-700 dark:text-emerald-300'
+                              }`
+                            )}
+                          >
+                            {alert.linkedConsultationStatus === 'completed'
+                              ? t('mobile.alert_consultation_completed')
+                              : ENDED_CONSULTATION_STATUSES.has(alert.linkedConsultationStatus ?? '')
+                                ? t('mobile.alert_consultation_ended')
+                                : t('mobile.consultation_created')}
+                          </Text>
+                        </View>
+                      )}
                     </TouchableOpacity>
 
                     {/* Expanded evaluation evidence */}
@@ -726,21 +848,23 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
                       </View>
 
                       <View style={tw('flex-row flex-wrap gap-1.5')}>
-                        <TouchableOpacity
-                          disabled={busyId !== null}
-                          onPress={() => {
-                            setActionMode({ alertId: alert.id, type: 'consult' });
-                            setActionReason('');
-                          }}
-                          style={tw(
-                            'bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 px-2.5 py-1.5 rounded-lg flex-row items-center'
-                          )}
-                        >
-                          <CalendarPlus color="#2563eb" size={13} style={tw('mr-1')} />
-                          <Text style={tw('text-xs font-semibold text-blue-700 dark:text-blue-300')}>
-                            {t('mobile.create_consult')}
-                          </Text>
-                        </TouchableOpacity>
+                        {!alert.linkedConsultationId && (
+                          <TouchableOpacity
+                            disabled={busyId !== null}
+                            onPress={() => {
+                              setActionMode({ alertId: alert.id, type: 'consult' });
+                              setActionReason('');
+                            }}
+                            style={tw(
+                              'bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 px-2.5 py-1.5 rounded-lg flex-row items-center'
+                            )}
+                          >
+                            <CalendarPlus color="#2563eb" size={13} style={tw('mr-1')} />
+                            <Text style={tw('text-xs font-semibold text-blue-700 dark:text-blue-300')}>
+                              {t('mobile.create_consult')}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
 
                         <TouchableOpacity
                           disabled={busyId !== null}

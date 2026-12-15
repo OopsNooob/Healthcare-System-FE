@@ -114,7 +114,6 @@ export default function PatientHomeScreen() {
   const pendingMetricSyncRef = useRef(false);
   const hasMountedRef = useRef(false);
   const [upcomingConsult, setUpcomingConsult] = useState<UpcomingConsultationItem | null>(null);
-  const [healthAlertsCount, setHealthAlertsCount] = useState<number>(0);
 
   const [activeTask, setActiveTask] = useState<TaskRow | null>(null);
   const [checkInModalVisible, setCheckInModalVisible] = useState(false);
@@ -133,7 +132,6 @@ export default function PatientHomeScreen() {
         subsResult,
         enrollListResult,
         upcomingResult,
-        metricAlertsResult,
       ] = await Promise.allSettled([
         mobileApi.usersGetMe(),
         mobileApi.notificationsCountUnread(),
@@ -143,7 +141,6 @@ export default function PatientHomeScreen() {
           query: { limit: 10, sortBy: 'updatedAt', sortOrder: -1 },
         }),
         mobileApi.consultationsUpcoming(),
-        mobileApi.healthMetricsGetAlerts(),
       ]);
 
       if (
@@ -200,11 +197,6 @@ export default function PatientHomeScreen() {
                   : null,
           hasSubscription: Boolean(activeSub),
         });
-      }
-
-      if (metricAlertsResult.status === 'fulfilled') {
-        const alertsData = (metricAlertsResult.value as FeTypes.HealthMetricsGetAlertsResponse)?.data;
-        setHealthAlertsCount(Array.isArray(alertsData) ? alertsData.length : 0);
       }
 
       if (upcomingResult.status === 'fulfilled') {
@@ -1130,7 +1122,7 @@ export default function PatientHomeScreen() {
                   <TouchableOpacity
                     onPress={() => router.push('/(patient)/my-doctors')}
                     activeOpacity={0.85}
-                    style={tw('bg-emerald-500 dark:bg-emerald-600 py-2.5 px-4 rounded-xl self-start flex-row items-center')}
+                    style={tw('bg-emerald-500 dark:bg-emerald-600 py-2.5 px-4 rounded-xl self-center justify-center flex-row items-center')}
                   >
                     <Calendar color="#ffffff" size={14} style={tw('mr-1.5')} />
                     <Text numberOfLines={1} style={tw('text-xs font-bold text-white shrink-0')}>
@@ -1157,12 +1149,7 @@ export default function PatientHomeScreen() {
                     {t('mobile.record_vitals', 'Record Vitals')}
                   </Text>
                   <Text style={tw('text-xs text-slate-500 dark:text-slate-400 mt-0.5')}>
-                    {healthAlertsCount > 0
-                      ? t('mobile.metric_alerts_count', {
-                          count: healthAlertsCount,
-                          defaultValue: `${healthAlertsCount} alerts`,
-                        })
-                      : t('mobile.track_bp_glucose', 'Blood pressure & glucose')}
+                    {t('mobile.track_bp_glucose', 'Daily vitals tracking')}
                   </Text>
                 </TouchableOpacity>
 

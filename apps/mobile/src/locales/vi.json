@@ -1787,7 +1787,7 @@
   "mobile.quick_actions": "Thao tác nhanh",
   "mobile.record_vitals": "Ghi chỉ số",
   "mobile.metric_alerts_count": "{{count}} cảnh báo",
-  "mobile.track_bp_glucose": "Huyết áp & đường huyết",
+  "mobile.track_bp_glucose": "Theo dõi sinh hiệu hằng ngày",
   "mobile.ask_medical_questions": "Hỗ trợ sức khỏe 24/7",
   "mobile.video_and_slots": "Video & đặt lịch hẹn",
   "mobile.trends_and_exports": "Xu hướng & tóm tắt AI",
@@ -3161,5 +3161,17 @@
   "mobile.health_time_filter_max_hint": "Khoảng thời gian tùy chọn tối đa 366 ngày theo quy định thống kê.",
   "mobile.health_time_filter_max_366": "Khoảng thời gian thống kê tối đa là 366 ngày.",
   "mobile.health_time_filter_empty": "Không có bản ghi nào trong khoảng thời gian đã chọn.",
-  "mobile.health_time_filter_clear": "Xóa bộ lọc thời gian"
+  "mobile.health_time_filter_clear": "Xóa bộ lọc thời gian",
+  "mobile.alert_high_risk": "Nguy Cơ Cao!",
+  "mobile.alert_high_risk_desc": "Chỉ số vượt ngưỡng an toàn và cần được theo dõi sát. Vui lòng nghỉ ngơi, đo lại sau vài phút và liên hệ bác sĩ sớm nếu chỉ số vẫn bất thường hoặc có triệu chứng đi kèm.",
+  "mobile.alert_vital_high_msg": "Chỉ số {{value}} {{unit}} ở mức nguy cơ cao, cần sớm tham vấn bác sĩ.",
+  "mobile.alert_consultation_already_exists": "Cảnh báo này đã có phiên tư vấn",
+  "mobile.alert_consultation_already_exists_desc": "Mỗi cảnh báo chỉ liên kết tối đa 1 phiên tư vấn. Vui lòng xem trong mục Tư vấn hoặc bấm Giải quyết để đóng cảnh báo.",
+  "mobile.alert_consultation_completed": "Phiên khám đã hoàn thành",
+  "mobile.alert_consultation_ended": "Phiên khám đã kết thúc",
+  "mobile.view_consultation": "Xem phiên khám",
+  "mobile.metric_bp_systolic_gt_diastolic": "Huyết áp tâm thu phải lớn hơn huyết áp tâm trương.",
+  "mobile.metric_bp_systolic_range": "Huyết áp tâm thu hợp lệ nằm trong khoảng {{min}}–{{max}} {{unit}}.",
+  "mobile.metric_bp_diastolic_range": "Huyết áp tâm trương hợp lệ nằm trong khoảng {{min}}–{{max}} {{unit}}.",
+  "mobile.metric_value_out_of_range": "Giá trị {{metric}} hợp lệ nằm trong khoảng {{min}}–{{max}} {{unit}}."
 }

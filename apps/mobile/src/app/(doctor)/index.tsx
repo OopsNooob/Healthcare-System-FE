@@ -57,6 +57,22 @@ interface PriorityAlertItem {
   reasonCodes: string[];
   revision: number;
   linkedConsultationId?: string | null;
+  linkedConsultationStatus?: string | null;
+}
+
+const ENDED_CONSULTATION_STATUSES = new Set([
+  'cancelled',
+  'declined',
+  'expired',
+  'no_show',
+]);
+
+function resolveLinkedConsultationStatus(row: Record<string, unknown>): string {
+  const reqStatus = String(row.requestStatus ?? '').trim();
+  if (ENDED_CONSULTATION_STATUSES.has(reqStatus)) {
+    return reqStatus;
+  }
+  return String(row.sessionStatus ?? (reqStatus || 'waiting')).trim();
 }
 
 interface DoctorQueueEntry {
@@ -125,7 +141,7 @@ export default function DoctorHomeScreen() {
     const reqSeq = ++reqSeqRef.current;
     setErrorMsg(null);
     try {
-      const [meRes, unreadRes, enrollRes, upcomingRes, queueRes, alertsRes, pendingRes] =
+      const [meRes, unreadRes, enrollRes, upcomingRes, queueRes, alertsRes, pendingRes, allConsultsRes] =
         await Promise.all([
           mobileApi.usersGetMe(),
           mobileApi.notificationsCountUnread(),
@@ -140,6 +156,9 @@ export default function DoctorHomeScreen() {
           }),
           mobileApi
             .consultationsFindAll({ query: { requestStatus: 'pending', page: 1, limit: 1 } })
+            .catch(() => null),
+          mobileApi
+            .consultationsFindAll({ query: { page: 1, limit: 100, sortBy: 'createdAt', sortOrder: -1 } })
             .catch(() => null),
         ]);
 
@@ -239,13 +258,30 @@ export default function DoctorHomeScreen() {
 
       if (reqSeq !== reqSeqRef.current) return;
 
+      const linkedConsultMap = new Map<string, { id: string; status: string }>();
+      if (allConsultsRes) {
+        const consultRows = normalizePaginatedList<Record<string, unknown>>(allConsultsRes).items;
+        for (const c of consultRows) {
+          const careAlertId = String(c.careAlertId ?? '').trim();
+          const consultId = String(c.id ?? c._id ?? '').trim();
+          if (careAlertId && consultId && !linkedConsultMap.has(careAlertId)) {
+            linkedConsultMap.set(careAlertId, {
+              id: consultId,
+              status: resolveLinkedConsultationStatus(c),
+            });
+          }
+        }
+      }
+
       setAlertsHasNextPage(Boolean(alertsCursor.hasNextPage));
       setAlerts(
         rawAlerts
           .map((item) => {
             const pId = String(item.patientId ?? '');
+            const alertId = String(item.id ?? item._id ?? '');
+            const linked = linkedConsultMap.get(alertId);
             return {
-              id: String(item.id ?? item._id ?? ''),
+              id: alertId,
               patientId: pId,
               name: nameMap[pId] || t('mobile.patient'),
               detectedAt: String(item.detectedAt ?? item.createdAt ?? ''),
@@ -259,7 +295,8 @@ export default function DoctorHomeScreen() {
                   : ('attention' as const),
               reasonCodes: Array.isArray(item.reasonCodes) ? item.reasonCodes.map(String) : [],
               revision: Number(item.revision ?? 1),
-              linkedConsultationId: null,
+              linkedConsultationId: linked?.id ?? null,
+              linkedConsultationStatus: linked?.status ?? null,
             };
           })
           .filter((a) => Boolean(a.id))
@@ -418,6 +455,14 @@ export default function DoctorHomeScreen() {
 
   const handleCreateConsultationFromAlert = async (alertItem: PriorityAlertItem) => {
     if (busyActionId) return;
+    if (alertItem.linkedConsultationId) {
+      Toast.show({
+        type: 'info',
+        text1: t('mobile.alert_consultation_already_exists'),
+        text2: t('mobile.alert_consultation_already_exists_desc'),
+      });
+      return;
+    }
     setBusyActionId(`consult-${alertItem.id}`);
     try {
       const res = await mobileApi.careAlertCreateConsultation({
@@ -427,20 +472,40 @@ export default function DoctorHomeScreen() {
           nextAction: 'follow_up_consultation',
         },
       });
-      const raw = res as unknown as { id?: string; _id?: string; data?: { id?: string } };
-      const consultId = String(raw?.data?.id ?? raw?.id ?? raw?._id ?? 'linked');
+      const raw = res as unknown as {
+        id?: string;
+        _id?: string;
+        created?: boolean;
+        data?: { id?: string; _id?: string; created?: boolean };
+      };
+      const consultId = String(raw?.data?.id ?? raw?.data?._id ?? raw?.id ?? raw?._id ?? 'linked');
+      const created = raw?.data?.created ?? raw?.created;
       setAlerts((prev) =>
         prev.map((item) =>
           item.id === alertItem.id
-            ? { ...item, linkedConsultationId: consultId }
+            ? {
+                ...item,
+                linkedConsultationId: consultId,
+                linkedConsultationStatus:
+                  created === false ? (item.linkedConsultationStatus ?? 'completed') : 'waiting',
+              }
             : item
         )
       );
-      Toast.show({
-        type: 'success',
-        text1: t('mobile.consultation_created_from_alert'),
-        text2: alertItem.name,
-      });
+      if (created === false) {
+        Toast.show({
+          type: 'info',
+          text1: t('mobile.alert_consultation_already_exists'),
+          text2: t('mobile.alert_consultation_already_exists_desc'),
+        });
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: t('mobile.consultation_created_from_alert'),
+          text2: alertItem.name,
+        });
+      }
+      void loadDashboard();
     } catch (err) {
       Toast.show({
         type: 'error',
@@ -1009,12 +1074,36 @@ export default function DoctorHomeScreen() {
                       {item.linkedConsultationId && (
                         <View
                           style={tw(
-                            'flex-row items-center bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg self-start mb-3'
+                            `flex-row items-center px-2.5 py-1 rounded-lg self-start mb-3 ${
+                              ENDED_CONSULTATION_STATUSES.has(item.linkedConsultationStatus ?? '')
+                                ? 'bg-slate-100 dark:bg-slate-800'
+                                : 'bg-emerald-50 dark:bg-emerald-950/40'
+                            }`
                           )}
                         >
-                          <CheckCircle size={12} color="#10b981" style={tw('mr-1')} />
-                          <Text style={tw('text-xs font-bold text-emerald-600 dark:text-emerald-400')}>
-                            {t('mobile.consultation_created')}
+                          <CheckCircle
+                            size={12}
+                            color={
+                              ENDED_CONSULTATION_STATUSES.has(item.linkedConsultationStatus ?? '')
+                                ? '#64748b'
+                                : '#10b981'
+                            }
+                            style={tw('mr-1')}
+                          />
+                          <Text
+                            style={tw(
+                              `text-xs font-bold ${
+                                ENDED_CONSULTATION_STATUSES.has(item.linkedConsultationStatus ?? '')
+                                  ? 'text-slate-600 dark:text-slate-300'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`
+                            )}
+                          >
+                            {item.linkedConsultationStatus === 'completed'
+                              ? t('mobile.alert_consultation_completed')
+                              : ENDED_CONSULTATION_STATUSES.has(item.linkedConsultationStatus ?? '')
+                                ? t('mobile.alert_consultation_ended')
+                                : t('mobile.consultation_created')}
                           </Text>
                         </View>
                       )}
@@ -1036,20 +1125,39 @@ export default function DoctorHomeScreen() {
                             </Text>
                           </TouchableOpacity>
                         )}
-                        <TouchableOpacity
-                          disabled={busyActionId !== null}
-                          onPress={() => void handleCreateConsultationFromAlert(item)}
-                          style={tw(
-                            `flex-1 bg-emerald-50 dark:bg-emerald-900/30 py-2.5 rounded-xl flex-row justify-center items-center border border-emerald-200 dark:border-emerald-800 ${
-                              busyActionId === `consult-${item.id}` ? 'opacity-60' : ''
-                            }`
-                          )}
-                        >
-                          <Stethoscope color="#10b981" size={15} style={tw('mr-1.5')} />
-                          <Text style={tw('text-emerald-700 dark:text-emerald-300 font-bold text-xs')}>
-                            {t('mobile.create_consult_from_alert')}
-                          </Text>
-                        </TouchableOpacity>
+                        {item.linkedConsultationId ? (
+                          <TouchableOpacity
+                            disabled={busyActionId !== null}
+                            onPress={() => router.push('/(doctor)/consultations')}
+                            style={tw(
+                              'flex-1 bg-slate-100 dark:bg-slate-800 py-2.5 rounded-xl flex-row justify-center items-center border border-slate-200 dark:border-slate-700'
+                            )}
+                          >
+                            <Stethoscope
+                              color={twInstance.color('text-slate-600 dark:text-slate-300')}
+                              size={15}
+                              style={tw('mr-1.5')}
+                            />
+                            <Text style={tw('text-slate-700 dark:text-slate-200 font-bold text-xs')}>
+                              {t('mobile.view_consultation')}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <TouchableOpacity
+                            disabled={busyActionId !== null}
+                            onPress={() => void handleCreateConsultationFromAlert(item)}
+                            style={tw(
+                              `flex-1 bg-emerald-50 dark:bg-emerald-900/30 py-2.5 rounded-xl flex-row justify-center items-center border border-emerald-200 dark:border-emerald-800 ${
+                                busyActionId === `consult-${item.id}` ? 'opacity-60' : ''
+                              }`
+                            )}
+                          >
+                            <Stethoscope color="#10b981" size={15} style={tw('mr-1.5')} />
+                            <Text style={tw('text-emerald-700 dark:text-emerald-300 font-bold text-xs')}>
+                              {t('mobile.create_consult_from_alert')}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
 
                       <View style={tw('flex-row gap-2.5')}>

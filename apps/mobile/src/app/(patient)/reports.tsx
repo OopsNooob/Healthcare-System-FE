@@ -681,11 +681,21 @@ export default function ReportsScreen() {
                 >
                   {selectedChartPoints.map((pt, idx) => {
                     const barColor =
-                      pt.evaluation.severity === 'critical'
+                      pt.evaluation.alertLevel === 'urgent'
                         ? '#ef4444'
-                        : pt.evaluation.severity === 'warning'
-                          ? '#f59e0b'
-                          : selectedConfig.accentColor;
+                        : pt.evaluation.alertLevel === 'high'
+                          ? '#f97316'
+                          : pt.evaluation.alertLevel === 'warning'
+                            ? '#f59e0b'
+                            : selectedConfig.accentColor;
+                    const valueColorClass =
+                      pt.evaluation.alertLevel === 'urgent'
+                        ? 'text-red-600 dark:text-red-400'
+                        : pt.evaluation.alertLevel === 'high'
+                          ? 'text-orange-600 dark:text-orange-400'
+                          : pt.evaluation.alertLevel === 'warning'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-slate-700 dark:text-slate-300';
 
                     if (selectedConfig.isDual && pt.metric.secondaryValue !== null) {
                       const sysHeight = Math.max(
@@ -700,15 +710,7 @@ export default function ReportsScreen() {
                         <View key={pt.metric.id || idx} style={tw('items-center w-14')}>
                           <Text
                             numberOfLines={1}
-                            style={tw(
-                              `text-[10px] font-bold mb-1 ${
-                                pt.evaluation.severity === 'critical'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : pt.evaluation.severity === 'warning'
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-slate-700 dark:text-slate-300'
-                              }`
-                            )}
+                            style={tw(`text-[10px] font-bold mb-1 ${valueColorClass}`)}
                           >
                             {pt.valueText}
                           </Text>
@@ -747,15 +749,7 @@ export default function ReportsScreen() {
                       <View key={pt.metric.id || idx} style={tw('items-center w-14')}>
                         <Text
                           numberOfLines={1}
-                          style={tw(
-                            `text-[10px] font-bold mb-1 ${
-                              pt.evaluation.severity === 'critical'
-                                ? 'text-red-600 dark:text-red-400'
-                                : pt.evaluation.severity === 'warning'
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-slate-700 dark:text-slate-300'
-                            }`
-                          )}
+                          style={tw(`text-[10px] font-bold mb-1 ${valueColorClass}`)}
                         >
                           {pt.valueText}
                         </Text>
