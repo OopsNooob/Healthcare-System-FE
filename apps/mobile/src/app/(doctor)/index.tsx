@@ -45,6 +45,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { AppModalToast } from '@/components/ui/AppToast';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { extractUserProfileData } from '@/utils/userProfile';
+import { formatCareReasonCode } from '@/utils/careAlertLabels';
 import { CareAlertsModal } from '@/components/modals/CareAlertsModal';
 
 interface PriorityAlertItem {
@@ -87,15 +88,8 @@ interface DoctorQueueEntry {
   isLate: boolean;
 }
 
-function formatCodeLabel(code: string): string {
-  return code
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
 export default function DoctorHomeScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   useThemeContext();
   const router = useRouter();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
@@ -1060,7 +1054,7 @@ export default function DoctorHomeScreen() {
                               )}
                             >
                               <Text style={tw('text-xs font-medium text-slate-700 dark:text-slate-200')}>
-                                {formatCodeLabel(code)}
+                                {formatCareReasonCode(code, t, i18n)}
                               </Text>
                             </View>
                           ))

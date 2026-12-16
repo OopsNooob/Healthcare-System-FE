@@ -23,6 +23,7 @@ import {
 import { tw, twInstance } from '@/tw';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import { formatCareReasonCode } from '@/utils/careAlertLabels';
 
 interface ModifyThresholdsModalProps {
   visible: boolean;
@@ -37,7 +38,7 @@ export const ModifyThresholdsModal: React.FC<ModifyThresholdsModalProps> = ({
   programId,
   patientName,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [loading, setLoading] = useState(false);
@@ -225,7 +226,7 @@ export const ModifyThresholdsModal: React.FC<ModifyThresholdsModalProps> = ({
                         style={tw('bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-lg')}
                       >
                         <Text style={tw('text-[11px] font-semibold text-slate-700 dark:text-slate-200')}>
-                          {code.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                          {formatCareReasonCode(code, t, i18n)}
                         </Text>
                       </View>
                     ))}

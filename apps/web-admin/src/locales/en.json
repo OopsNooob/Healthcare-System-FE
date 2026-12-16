@@ -703,7 +703,7 @@
     "premiumManagement": {
       "title": "Plans & Payments",
       "subtitle": "Monitor VNPAY payment orders, reconcile subscription grants, and manage plan versions",
-      "subtitleReal": "Track confirmed VNPAY payment receipts, inspect payment orders, and manage subscription plans",
+      "subtitleReal": "Track incoming payments and outgoing refunds, inspect or process order refunds, and manage plan versions",
       "forbidden": {
         "title": "Super Admin Access Required",
         "desc": "Only a Super Administrator (super_admin) can view billing transactions, orders, and plan configurations."
@@ -721,7 +721,7 @@
         "draftPlansPage": "Drafts (Current Page)"
       },
       "tabs": {
-        "receipts": "Confirmed Receipts",
+        "receipts": "Transaction History",
         "orders": "Payment Orders",
         "transactions": "VNPAY Transactions",
         "config": "Package Configuration",
@@ -954,7 +954,7 @@
       "catalog": {
         "title": "Subscription Plan Versions Catalog",
         "subtitle": "Each plan code has at most 1 published version. Clone a draft to modify quotas before publishing.",
-        "filterCodePlaceholder": "Filter by plan code (e.g. PLUS)...",
+        "filterCodePlaceholder": "Filter by plan code (e.g. PLUS)",
         "filterCodeHint": "Enter at least 2 uppercase characters (A-Z, 0-9, _) to filter by code.",
         "code": "Code",
         "version": "Version",
@@ -1141,12 +1141,23 @@
         "kpi": {
           "totalAmountTitle": "Total Confirmed Receipts (Filtered)",
           "totalAmountNote": "Gross VND captured from confirmed IPN receipts matching active filters (excludes captures under review); bank payout belongs to settlement reports.",
-          "countTitle": "Confirmed Receipt Count",
-          "countNote": "Counts verified successful VNPAY IPN payment captures only.",
-          "dateScopeTitle": "VNPAY Payment Date Filter",
+          "incomingTitle": "Total Incoming (Paid)",
+          "incomingNote": "Gross VND from confirmed payment captures matching current filters.",
+          "outgoingTitle": "Total Outgoing (Refunded)",
+          "outgoingNote": "Total VND from completed refunds matching current filters.",
+          "netTitle": "Net Amount",
+          "netNote": "Total incoming minus total outgoing across the full filtered set.",
+          "countTitle": "Matching Transactions",
+          "countNote": "Counts both confirmed incoming payments and completed outgoing refunds.",
+          "dateScopeTitle": "Transaction Date Filter",
           "dateScopeAll": "All Time",
           "invalidDateScope": "Invalid date range",
-          "missingDateHint": "Clear the date filter to include records missing a VNPAY payment timestamp."
+          "missingDateHint": "Clear the date filter to include payment receipts missing a VNPAY timestamp."
+        },
+        "types": {
+          "all": "All",
+          "payment": "Incoming",
+          "refund": "Outgoing"
         },
         "presets": {
           "all": "All Time",
@@ -1157,26 +1168,31 @@
         "filters": {
           "paidFrom": "VNPAY Paid From",
           "paidTo": "VNPAY Paid To",
+          "type": "Transaction Type",
+          "transactionFrom": "Transaction From",
+          "transactionTo": "Transaction To",
           "orderCode": "Order Code",
           "providerTxNo": "VNPAY Txn No",
           "bankCode": "Bank Code"
         },
         "table": {
           "orderCode": "Order Code",
-          "providerTxNo": "VNPAY Txn No",
+          "type": "Type",
+          "providerTxNo": "Provider Txn No",
           "plan": "Plan",
-          "bankCode": "Bank",
+          "bankCode": "Channel / Bank",
           "amount": "Amount",
-          "providerPaidAt": "VNPAY Paid At"
+          "providerPaidAt": "VNPAY Paid At",
+          "transactionAt": "Transaction At"
         },
         "missingProviderDate": "Missing VNPAY payment date",
         "providerTxNo": "VNPAY Txn No",
         "amount": "Captured Amount",
         "providerPaidAt": "VNPAY Paid At",
         "viewOrder": "View Order",
-        "emptyTitle": "No confirmed receipts match the filters",
-        "emptyHint": "Try widening or clearing the date filter to see receipts including records without a VNPAY payment date.",
-        "loadFailed": "Failed to load confirmed payment receipts."
+        "emptyTitle": "No transactions match the filters",
+        "emptyHint": "Try widening or clearing the date or type filters to view matching transactions.",
+        "loadFailed": "Failed to load transaction history."
       },
       "orders": {
         "kpi": {
@@ -1185,12 +1201,16 @@
           "filterGrantMissing": "Quick Filter: Pending Grant",
           "filterGrantMissingSub": "Inspect paid orders awaiting automated subscription grant",
           "filterReview": "Quick Filter: Needs Review",
-          "filterReviewSub": "Inspect orders with additional or conflicting captures for ops review"
+          "filterReviewSub": "Inspect orders with additional or conflicting captures for ops review",
+          "filterRefundRequested": "Quick Filter: Refund Requested",
+          "filterRefundRequestedSub": "Inspect orders with pending refund requests awaiting Super Admin decision"
         },
         "filters": {
           "allReconciliation": "All Processing States",
           "orderStatus": "Order Status",
           "allStatuses": "All Statuses",
+          "refundStatus": "Refund Status",
+          "allRefundStatuses": "All Refund States",
           "orderCode": "Order Code",
           "userId": "Patient User ID",
           "userIdPlaceholder": "24-char hex ObjectId...",
@@ -1238,6 +1258,57 @@
         "guidanceUnconfirmed": "No confirmed IPN capture has been recorded yet. Click Refresh to check again; if the customer reports a debit, escalate the order code to operations to verify the VNPAY Merchant Portal and IPN status.",
         "guidanceGrantMissing": "Payment was captured, and the subscription grant is awaiting automated recovery via the background worker, periodic job, or ops CLI.",
         "guidanceReviewRequired": "This order has extra captures or conflicts requiring operations review. Captures under review are excluded from the Confirmed Receipts total."
+      },
+      "refunds": {
+        "sectionTitle": "Refund Request & Processing",
+        "mockProviderBadge": "Mock refund",
+        "amountLabel": "Refund amount",
+        "grantStateLabel": "Subscription grant state",
+        "grantState": {
+          "held": "Entitlement temporarily held",
+          "refunded": "Refunded & entitlement revoked"
+        },
+        "requestedAt": "Requested At",
+        "decidedAt": "Decided At",
+        "completedAt": "Completed At",
+        "attempt": "Processing Attempt",
+        "policyVersion": "Policy Version",
+        "patientReason": "Patient Reason",
+        "rejectionReason": "Rejection Reason",
+        "failureReason": "Failure / Timeout Reason",
+        "originalPaymentTitle": "Original Payment Capture",
+        "processingHint": "This refund is queued for asynchronous worker processing via Outbox. Click Refresh after a few seconds to view the outcome.",
+        "reviewReasonsTitle": "Pre-Approval Review / Blocking Reasons",
+        "reviewReasons": {
+          "provider_date_missing": "Original payment capture is missing the VNPAY payment timestamp.",
+          "provider_date_invalid": "VNPAY payment timestamp on the original capture is invalid.",
+          "window_expired": "The 7-day (168-hour) refund window from payment confirmation has expired.",
+          "policy_missing": "No active refund policy version is available for this plan.",
+          "payment_unconfirmed": "No verified payment capture could be confirmed for this order.",
+          "payment_evidence_conflict": "Conflicting payment evidence detected; operations review required.",
+          "usage_unattributed": "This plan includes shared benefits or quotas without grant-scoped usage tracking, blocking mock refund approval.",
+          "usage_exists": "AI usage or consultation visits/reservations have already been recorded against this subscription grant."
+        },
+        "status": {
+          "requested": "Refund Requested",
+          "approved": "Approved (Queued)",
+          "processing": "Processing Refund",
+          "succeeded": "Refund Succeeded",
+          "failed": "Refund Failed",
+          "rejected": "Refund Rejected",
+          "manual_review": "Manual Review Required"
+        },
+        "approveBtn": "Approve Refund",
+        "reapproveBtn": "Retry Approval",
+        "rejectBtn": "Reject Request",
+        "confirmRejectBtn": "Confirm Rejection",
+        "cancelRejectBtn": "Cancel",
+        "rejectReasonLabel": "Rejection Reason",
+        "rejectReasonPlaceholder": "Enter rejection reason (1–500 characters)...",
+        "rejectReasonRequired": "Please enter a valid rejection reason between 1 and 500 characters.",
+        "approveSuccess": "Refund approved. Asynchronous mock refund processing has been queued.",
+        "rejectSuccess": "Refund request rejected.",
+        "actionFailed": "Unable to process refund action."
       }
     },
     "appointmentManagement": {

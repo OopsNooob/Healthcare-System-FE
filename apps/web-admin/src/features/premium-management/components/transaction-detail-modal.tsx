@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@repo/ui/components/ui/badge";
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
 import { showToast } from "@repo/ui/components/ui/toasts";
@@ -10,6 +10,7 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Loader2,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -19,16 +20,31 @@ import {
   XCircle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { extractApiErrorContext } from "@/lib/api";
 import {
+  generateIdempotencyKey,
   getCachedBillingUser,
   isForbiddenBillingError,
   premiumManagementService,
-  type AdminBillingOrderHeader,
+  type AdminBillingOrderDetail,
   type AdminBillingOrderListItem,
+  type AdminRefundDetail,
   type BillingReconciliationStatus,
   type BillingUserSummary,
   type PaymentOrderStatus,
+  type RefundStatus,
 } from "../services/premium-management.service";
+
+const KNOWN_REVIEW_REASONS = new Set([
+  "provider_date_missing",
+  "provider_date_invalid",
+  "window_expired",
+  "policy_missing",
+  "payment_unconfirmed",
+  "payment_evidence_conflict",
+  "usage_unattributed",
+  "usage_exists",
+]);
 
 interface TransactionDetailModalProps {
   isOpen: boolean;
@@ -37,6 +53,7 @@ interface TransactionDetailModalProps {
   initialPatient?: BillingUserSummary | null;
   onClose: () => void;
   onViewReceiptsByOrderCode?: (orderCode: string) => void;
+  onOrderUpdated?: () => void;
 }
 
 export function TransactionDetailModal({
@@ -46,13 +63,14 @@ export function TransactionDetailModal({
   initialPatient,
   onClose,
   onViewReceiptsByOrderCode,
+  onOrderUpdated,
 }: TransactionDetailModalProps) {
   const { t } = useTranslation();
   const locale = t("common.dateLocale", "vi-VN");
 
-  const [detailOrder, setDetailOrder] = useState<AdminBillingOrderHeader | null>(
-    initialOrder ?? null,
-  );
+  const [detailOrder, setDetailOrder] = useState<
+    AdminBillingOrderDetail["order"] | null
+  >(null);
   const [patientInfo, setPatientInfo] = useState<
     BillingUserSummary | null | undefined
   >(() =>
@@ -66,6 +84,13 @@ export function TransactionDetailModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isForbidden, setIsForbidden] = useState(false);
+  const [refundSubmitting, setRefundSubmitting] = useState<
+    "approve" | "reject" | null
+  >(null);
+  const [isRejectFormOpen, setIsRejectFormOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const approveKeyRef = useRef<{ targetKey: string; key: string } | null>(null);
+  const rejectKeyRef = useRef<{ targetKey: string; key: string } | null>(null);
 
   const fetchOrderDetail = useCallback(
     async (targetId: string) => {
@@ -98,9 +123,13 @@ export function TransactionDetailModal({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       if (!cancelled) {
-        setDetailOrder(initialOrder ?? null);
+        setDetailOrder(null);
         setErrorMessage(null);
         setIsForbidden(false);
+        setIsRejectFormOpen(false);
+        setRejectReason("");
+        approveKeyRef.current = null;
+        rejectKeyRef.current = null;
         void fetchOrderDetail(orderId);
       }
     }, 0);
@@ -108,10 +137,16 @@ export function TransactionDetailModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, orderId, initialOrder, fetchOrderDetail]);
+  }, [isOpen, orderId, fetchOrderDetail]);
 
   const order = detailOrder ?? initialOrder ?? null;
   const activeOrderUserId = order?.userId;
+  const refundDetail: AdminRefundDetail | undefined = detailOrder?.refund;
+  const refundSummary =
+    refundDetail ??
+    (initialOrder && order && initialOrder.id === order.id
+      ? initialOrder.refund
+      : undefined);
 
   useEffect(() => {
     if (!isOpen || !activeOrderUserId) return;
@@ -198,6 +233,147 @@ export function TransactionDetailModal({
       showToast.success(t("premiumManagement.payments.toasts.copied"));
     } catch {
       showToast.info(value);
+    }
+  };
+
+  const handleApproveRefund = async (
+    targetOrderId: string,
+    refund: AdminRefundDetail,
+  ) => {
+    if (refundSubmitting) return;
+    const targetKey = `${refund.id}:${refund.attempt ?? 0}:${refund.status}`;
+    if (!approveKeyRef.current || approveKeyRef.current.targetKey !== targetKey) {
+      approveKeyRef.current = {
+        targetKey,
+        key: generateIdempotencyKey(),
+      };
+    }
+    const idempotencyKey = approveKeyRef.current.key;
+    setRefundSubmitting("approve");
+    try {
+      await premiumManagementService.approveOrderRefund(
+        targetOrderId,
+        idempotencyKey,
+      );
+      approveKeyRef.current = null;
+      showToast.success(t("premiumManagement.refunds.approveSuccess"));
+      await fetchOrderDetail(targetOrderId);
+      onOrderUpdated?.();
+    } catch (err) {
+      const ctx = extractApiErrorContext(err);
+      if (ctx.status === 409 || ctx.status === 403 || ctx.status === 404) {
+        approveKeyRef.current = null;
+      }
+      showToast.error(
+        err instanceof Error
+          ? err.message
+          : t("premiumManagement.refunds.actionFailed"),
+      );
+      if (ctx.status === 409) {
+        await fetchOrderDetail(targetOrderId);
+        onOrderUpdated?.();
+      }
+    } finally {
+      setRefundSubmitting(null);
+    }
+  };
+
+  const handleRejectRefund = async (
+    targetOrderId: string,
+    refund: AdminRefundDetail,
+  ) => {
+    if (refundSubmitting) return;
+    const trimmed = rejectReason.trim();
+    if (!trimmed || trimmed.length > 500) {
+      showToast.error(t("premiumManagement.refunds.rejectReasonRequired"));
+      return;
+    }
+    const targetKey = `${refund.id}:${trimmed}`;
+    if (!rejectKeyRef.current || rejectKeyRef.current.targetKey !== targetKey) {
+      rejectKeyRef.current = {
+        targetKey,
+        key: generateIdempotencyKey(),
+      };
+    }
+    const idempotencyKey = rejectKeyRef.current.key;
+    setRefundSubmitting("reject");
+    try {
+      await premiumManagementService.rejectOrderRefund(
+        targetOrderId,
+        trimmed,
+        idempotencyKey,
+      );
+      rejectKeyRef.current = null;
+      setIsRejectFormOpen(false);
+      setRejectReason("");
+      showToast.success(t("premiumManagement.refunds.rejectSuccess"));
+      await fetchOrderDetail(targetOrderId);
+      onOrderUpdated?.();
+    } catch (err) {
+      const ctx = extractApiErrorContext(err);
+      if (ctx.status === 409 || ctx.status === 403 || ctx.status === 404) {
+        rejectKeyRef.current = null;
+      }
+      showToast.error(
+        err instanceof Error
+          ? err.message
+          : t("premiumManagement.refunds.actionFailed"),
+      );
+      if (ctx.status === 409) {
+        setIsRejectFormOpen(false);
+        await fetchOrderDetail(targetOrderId);
+        onOrderUpdated?.();
+      }
+    } finally {
+      setRefundSubmitting(null);
+    }
+  };
+
+  const renderRefundStatusBadge = (status: RefundStatus) => {
+    switch (status) {
+      case "requested":
+        return (
+          <Badge className="bg-amber-500 text-white gap-1 whitespace-nowrap">
+            <Clock size={12} />
+            {t("premiumManagement.refunds.status.requested")}
+          </Badge>
+        );
+      case "approved":
+      case "processing":
+        return (
+          <Badge className="bg-sky-600 text-white gap-1 whitespace-nowrap">
+            <Clock size={12} />
+            {t(`premiumManagement.refunds.status.${status}`)}
+          </Badge>
+        );
+      case "succeeded":
+        return (
+          <Badge className="bg-emerald-600 text-white gap-1 whitespace-nowrap">
+            <CheckCircle2 size={12} />
+            {t("premiumManagement.refunds.status.succeeded")}
+          </Badge>
+        );
+      case "failed":
+        return (
+          <Badge variant="destructive" className="gap-1 whitespace-nowrap">
+            <XCircle size={12} />
+            {t("premiumManagement.refunds.status.failed")}
+          </Badge>
+        );
+      case "rejected":
+        return (
+          <Badge variant="secondary" className="gap-1 whitespace-nowrap">
+            <XCircle size={12} />
+            {t("premiumManagement.refunds.status.rejected")}
+          </Badge>
+        );
+      case "manual_review":
+        return (
+          <Badge className="bg-purple-600 text-white gap-1 whitespace-nowrap">
+            <AlertTriangle size={12} />
+            {t("premiumManagement.refunds.status.manual_review")}
+          </Badge>
+        );
     }
   };
 
@@ -431,9 +607,319 @@ export function TransactionDetailModal({
               {renderReconciliationPanel(order.reconciliationStatus)}
 
               {/* Historical refund status note */}
-              {(order.status === "refund_pending" || order.status === "refunded") && (
+              {(order.status === "refund_pending" || order.status === "refunded") &&
+                !refundSummary && (
                 <div className="rounded-xl border border-purple-200 dark:border-purple-900/40 bg-purple-50/60 dark:bg-purple-950/20 px-3.5 py-2.5 text-xs text-purple-800 dark:text-purple-200">
                   {t("premiumManagement.orders.historicalRefundReadOnly")}
+                </div>
+              )}
+
+              {/* PAY-01 Mock Refund Inspection & Decision Panel */}
+              {refundSummary && (
+                <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RotateCcw
+                        size={15}
+                        className="text-indigo-600 dark:text-indigo-400"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        {t("premiumManagement.refunds.sectionTitle")}
+                      </span>
+                      {refundSummary.provider === "mock" && (
+                        <span className="inline-flex items-center rounded-full bg-purple-100 dark:bg-purple-950/60 px-2.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                          {t("premiumManagement.refunds.mockProviderBadge")}
+                        </span>
+                      )}
+                    </div>
+                    {renderRefundStatusBadge(refundSummary.status)}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-slate-700 dark:text-slate-300">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {t("premiumManagement.refunds.amountLabel")}:{" "}
+                      </span>
+                      <span className="font-bold text-rose-600 dark:text-rose-400">
+                        -{refundSummary.amount.toLocaleString(locale)}{" "}
+                        {refundSummary.currency}
+                      </span>
+                    </div>
+                    {refundDetail?.grantState && (
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t("premiumManagement.refunds.grantStateLabel")}:{" "}
+                        </span>
+                        <span className="font-semibold">
+                          {t(
+                            `premiumManagement.refunds.grantState.${refundDetail.grantState}`,
+                          )}
+                        </span>
+                      </div>
+                    )}
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {t("premiumManagement.refunds.requestedAt")}:{" "}
+                      </span>
+                      <span className="font-mono">
+                        {formatDateTime(refundSummary.requestedAt)}
+                      </span>
+                    </div>
+                    {refundDetail?.decidedAt && (
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t("premiumManagement.refunds.decidedAt")}:{" "}
+                        </span>
+                        <span className="font-mono">
+                          {formatDateTime(refundDetail.decidedAt)}
+                        </span>
+                      </div>
+                    )}
+                    {refundSummary.completedAt && (
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t("premiumManagement.refunds.completedAt")}:{" "}
+                        </span>
+                        <span className="font-mono">
+                          {formatDateTime(refundSummary.completedAt)}
+                        </span>
+                      </div>
+                    )}
+                    {typeof refundDetail?.attempt === "number" && (
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t("premiumManagement.refunds.attempt")}:{" "}
+                        </span>
+                        <span className="font-mono font-semibold">
+                          #{refundDetail.attempt}
+                        </span>
+                      </div>
+                    )}
+                    {refundDetail?.policyVersion && (
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t("premiumManagement.refunds.policyVersion")}:{" "}
+                        </span>
+                        <span className="font-mono">
+                          {refundDetail.policyVersion}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {refundDetail?.reason && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-1">
+                      <p className="font-semibold text-slate-500 dark:text-slate-400">
+                        {t("premiumManagement.refunds.patientReason")}
+                      </p>
+                      <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                        {refundDetail.reason}
+                      </p>
+                    </div>
+                  )}
+
+                  {refundSummary.rejectionReason && (
+                    <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-900 p-3 space-y-1">
+                      <p className="font-semibold text-slate-600 dark:text-slate-300">
+                        {t("premiumManagement.refunds.rejectionReason")}
+                      </p>
+                      <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                        {refundSummary.rejectionReason}
+                      </p>
+                    </div>
+                  )}
+
+                  {refundSummary.failureReason && (
+                    <div className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 p-3 space-y-1">
+                      <p className="font-semibold text-rose-700 dark:text-rose-300">
+                        {t("premiumManagement.refunds.failureReason")}
+                      </p>
+                      <p className="text-rose-800 dark:text-rose-200 font-mono">
+                        {refundSummary.failureReason}
+                      </p>
+                    </div>
+                  )}
+
+                  {(refundSummary.status === "approved" ||
+                    refundSummary.status === "processing") && (
+                    <div className="rounded-xl border border-sky-200 dark:border-sky-900/50 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-sky-800 dark:text-sky-200">
+                      {t("premiumManagement.refunds.processingHint")}
+                    </div>
+                  )}
+
+                  {refundDetail?.originalPayment && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-1.5">
+                      <p className="font-semibold text-slate-700 dark:text-slate-200">
+                        {t("premiumManagement.refunds.originalPaymentTitle")}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-slate-600 dark:text-slate-300">
+                        <div>
+                          <span className="text-slate-400">
+                            {t("premiumManagement.receipts.providerTxNo")}:{" "}
+                          </span>
+                          <span className="font-mono font-semibold">
+                            {refundDetail.originalPayment.providerTransactionNo ||
+                              "—"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">
+                            {t("premiumManagement.receipts.amount")}:{" "}
+                          </span>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {refundDetail.originalPayment.amount.toLocaleString(
+                              locale,
+                            )}{" "}
+                            VND
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400">
+                            {t("premiumManagement.receipts.providerPaidAt")}:{" "}
+                          </span>
+                          <span className="font-mono">
+                            {refundDetail.originalPayment.providerPaidAt
+                              ? formatDateTime(
+                                  refundDetail.originalPayment.providerPaidAt,
+                                )
+                              : t(
+                                  "premiumManagement.receipts.missingProviderDate",
+                                )}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {refundDetail && refundDetail.reviewReasons.length > 0 && (
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3 space-y-1.5">
+                      <p className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <AlertTriangle size={13} />
+                        <span>
+                          {t("premiumManagement.refunds.reviewReasonsTitle")}
+                        </span>
+                      </p>
+                      <ul className="list-disc pl-4 space-y-1 text-amber-900 dark:text-amber-200">
+                        {refundDetail.reviewReasons.map((code) => (
+                          <li key={code}>
+                            {KNOWN_REVIEW_REASONS.has(code)
+                              ? t(
+                                  `premiumManagement.refunds.reviewReasons.${code}`,
+                                )
+                              : code}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {refundDetail && refundDetail.allowedActions.length > 0 && (
+                    <div className="pt-1 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {refundDetail.allowedActions.includes("approve") && (
+                          <button
+                            type="button"
+                            disabled={Boolean(refundSubmitting) || isLoading}
+                            onClick={() =>
+                              void handleApproveRefund(order.id, refundDetail)
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-white transition-colors"
+                          >
+                            {refundSubmitting === "approve" ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <CheckCircle2 size={13} />
+                            )}
+                            <span>
+                              {refundDetail.status === "failed"
+                                ? t("premiumManagement.refunds.reapproveBtn")
+                                : t("premiumManagement.refunds.approveBtn")}
+                            </span>
+                          </button>
+                        )}
+                        {refundDetail.allowedActions.includes("reject") &&
+                          !isRejectFormOpen && (
+                            <button
+                              type="button"
+                              disabled={Boolean(refundSubmitting) || isLoading}
+                              onClick={() => setIsRejectFormOpen(true)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors"
+                            >
+                              <XCircle size={13} />
+                              <span>
+                                {t("premiumManagement.refunds.rejectBtn")}
+                              </span>
+                            </button>
+                          )}
+                      </div>
+
+                      {refundDetail.allowedActions.includes("reject") &&
+                        isRejectFormOpen && (
+                          <div className="rounded-xl border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                                {t(
+                                  "premiumManagement.refunds.rejectReasonLabel",
+                                )}
+                              </label>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {rejectReason.trim().length}/500
+                              </span>
+                            </div>
+                            <textarea
+                              rows={3}
+                              maxLength={500}
+                              value={rejectReason}
+                              onChange={(e) => setRejectReason(e.target.value)}
+                              placeholder={t(
+                                "premiumManagement.refunds.rejectReasonPlaceholder",
+                              )}
+                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                            />
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={Boolean(refundSubmitting)}
+                                onClick={() => {
+                                  setIsRejectFormOpen(false);
+                                  setRejectReason("");
+                                }}
+                                className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                {t(
+                                  "premiumManagement.refunds.cancelRejectBtn",
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(refundSubmitting) ||
+                                  !rejectReason.trim()
+                                }
+                                onClick={() =>
+                                  void handleRejectRefund(
+                                    order.id,
+                                    refundDetail,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors"
+                              >
+                                {refundSubmitting === "reject" ? (
+                                  <Loader2 size={13} className="animate-spin" />
+                                ) : (
+                                  <XCircle size={13} />
+                                )}
+                                <span>
+                                  {t(
+                                    "premiumManagement.refunds.confirmRejectBtn",
+                                  )}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
               )}
 
