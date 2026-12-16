@@ -703,7 +703,7 @@
     "premiumManagement": {
       "title": "Gói dịch vụ & Thanh toán",
       "subtitle": "Theo dõi đơn thanh toán VNPAY, đối soát cấp bù gói và quản lý phiên bản gói dịch vụ",
-      "subtitleReal": "Theo dõi lịch sử thu tiền VNPAY, tra cứu đơn thanh toán và quản lý phiên bản gói dịch vụ",
+      "subtitleReal": "Theo dõi lịch sử giao dịch (tiền vào / tiền ra), tra cứu & duyệt hoàn tiền đơn hàng và quản lý phiên bản gói dịch vụ",
       "forbidden": {
         "title": "Chỉ dành cho Super Admin",
         "desc": "Chỉ quản trị viên cấp cao (Super Admin) mới có quyền xem thanh toán và cấu hình gói dịch vụ."
@@ -721,7 +721,7 @@
         "draftPlansPage": "Bản nháp (trang hiện tại)"
       },
       "tabs": {
-        "receipts": "Lịch sử thu tiền",
+        "receipts": "Lịch sử giao dịch",
         "orders": "Đơn thanh toán",
         "transactions": "Giao dịch VNPAY",
         "config": "Cấu hình Gói",
@@ -954,7 +954,7 @@
       "catalog": {
         "title": "Danh mục Gói & Phiên bản",
         "subtitle": "Mỗi gói chỉ có tối đa 1 phiên bản đang phát hành. Tạo bản nháp mới để chỉnh sửa hạn mức trước khi phát hành.",
-        "filterCodePlaceholder": "Lọc theo mã gói (VD: PLUS)...",
+        "filterCodePlaceholder": "Lọc theo mã gói (VD: PLUS)",
         "filterCodeHint": "Nhập tối thiểu 2 ký tự chữ hoa (A-Z, 0-9, _) để lọc theo mã gói.",
         "code": "Mã gói",
         "version": "Phiên bản",
@@ -1141,12 +1141,23 @@
         "kpi": {
           "totalAmountTitle": "Tổng tiền đã thu (Theo bộ lọc)",
           "totalAmountNote": "Tổng VND khách đã thanh toán qua các khoản thu đã xác nhận (không tính ca đang kiểm tra); số tiền về ngân hàng xem ở báo cáo quyết toán.",
-          "countTitle": "Số khoản thu đã xác nhận",
-          "countNote": "Chỉ tính các giao dịch VNPAY IPN thành công đã ghi nhận hợp lệ.",
-          "dateScopeTitle": "Khoảng ngày thanh toán VNPAY",
+          "incomingTitle": "Tổng thu (Tiền vào)",
+          "incomingNote": "Tổng tiền thu từ các giao dịch thanh toán hợp lệ khớp bộ lọc.",
+          "outgoingTitle": "Tổng hoàn (Tiền ra)",
+          "outgoingNote": "Tổng tiền đã hoàn thành công cho bệnh nhân khớp bộ lọc.",
+          "netTitle": "Thực thu ròng",
+          "netNote": "Tổng thu trừ đi tổng hoàn trên toàn bộ tập kết quả đã lọc.",
+          "countTitle": "Số giao dịch khớp lọc",
+          "countNote": "Đếm cả dòng thu (payment) và dòng hoàn (refund) thành công.",
+          "dateScopeTitle": "Khoảng ngày giao dịch",
           "dateScopeAll": "Tất cả thời gian",
           "invalidDateScope": "Khoảng ngày không hợp lệ",
-          "missingDateHint": "Bỏ lọc ngày để tra cứu cả những dòng thiếu ngày thanh toán từ VNPAY."
+          "missingDateHint": "Bỏ lọc ngày để tra cứu cả dòng thu thiếu ngày VNPAY."
+        },
+        "types": {
+          "all": "Tất cả",
+          "payment": "Tiền vào",
+          "refund": "Tiền ra"
         },
         "presets": {
           "all": "Tất cả",
@@ -1157,26 +1168,31 @@
         "filters": {
           "paidFrom": "VNPAY từ ngày",
           "paidTo": "VNPAY đến ngày",
+          "type": "Loại giao dịch",
+          "transactionFrom": "Từ ngày giao dịch",
+          "transactionTo": "Đến ngày giao dịch",
           "orderCode": "Mã đơn hàng",
           "providerTxNo": "Mã GD VNPAY",
           "bankCode": "Ngân hàng"
         },
         "table": {
           "orderCode": "Mã đơn",
-          "providerTxNo": "Mã GD VNPAY",
+          "type": "Loại",
+          "providerTxNo": "Mã GD cổng / tham chiếu",
           "plan": "Gói dịch vụ",
-          "bankCode": "Ngân hàng",
-          "amount": "Số tiền thu",
-          "providerPaidAt": "Ngày TT VNPAY"
+          "bankCode": "Kênh / Ngân hàng",
+          "amount": "Số tiền",
+          "providerPaidAt": "Ngày TT VNPAY",
+          "transactionAt": "Thời gian giao dịch"
         },
         "missingProviderDate": "Thiếu ngày thanh toán từ VNPAY",
         "providerTxNo": "Mã GD VNPAY",
         "amount": "Số tiền thu",
         "providerPaidAt": "Ngày TT VNPAY",
         "viewOrder": "Xem đơn",
-        "emptyTitle": "Chưa có khoản thu nào phù hợp bộ lọc",
-        "emptyHint": "Hãy thử mở rộng khoảng ngày hoặc xóa bớt điều kiện lọc. Lưu ý bỏ khoảng ngày để thấy dòng thiếu ngày VNPAY.",
-        "loadFailed": "Không thể tải lịch sử thu tiền."
+        "emptyTitle": "Chưa có giao dịch nào phù hợp bộ lọc",
+        "emptyHint": "Hãy thử mở rộng khoảng ngày, đổi loại giao dịch hoặc xóa bớt điều kiện lọc.",
+        "loadFailed": "Không thể tải lịch sử giao dịch."
       },
       "orders": {
         "kpi": {
@@ -1185,12 +1201,16 @@
           "filterGrantMissing": "Lọc nhanh cần theo dõi",
           "filterGrantMissingSub": "Xem các đơn đã thu tiền nhưng chưa cấp xong quyền lợi gói",
           "filterReview": "Lọc nhanh ca cần kiểm tra",
-          "filterReviewSub": "Xem các đơn có khoản bổ sung hoặc xung đột cần vận hành rà soát"
+          "filterReviewSub": "Xem các đơn có khoản bổ sung hoặc xung đột cần vận hành rà soát",
+          "filterRefundRequested": "Lọc nhanh chờ duyệt hoàn",
+          "filterRefundRequestedSub": "Xem các đơn có yêu cầu hoàn tiền đang chờ Super Admin xét duyệt"
         },
         "filters": {
           "allReconciliation": "Tất cả tình trạng xử lý",
           "orderStatus": "Trạng thái đơn",
           "allStatuses": "Tất cả trạng thái",
+          "refundStatus": "Trạng thái hoàn tiền",
+          "allRefundStatuses": "Tất cả trạng thái hoàn",
           "orderCode": "Mã đơn hàng",
           "userId": "User ID bệnh nhân",
           "userIdPlaceholder": "24 ký tự hex ObjectId...",
@@ -1238,6 +1258,57 @@
         "guidanceUnconfirmed": "Hệ thống chưa nhận được IPN xác nhận thu tiền cho đơn này. Nhấn Làm mới để kiểm tra lại; nếu khách báo đã trừ tiền, chuyển mã đơn cho vận hành kiểm tra VNPAY Merchant Portal và tình trạng callback IPN.",
         "guidanceGrantMissing": "Đơn đã xác nhận thu tiền nhưng quyền lợi gói đang chờ hoàn tất. Worker/job định kỳ hoặc CLI nội bộ sẽ tự động phục hồi dựa trên bằng chứng thu hợp lệ.",
         "guidanceReviewRequired": "Đơn đang có khoản thu bổ sung hoặc ngoại lệ cần bộ phận vận hành kiểm tra đối chiếu. Khoản bổ sung đang kiểm tra không cộng vào tổng tiền đã thu."
+      },
+      "refunds": {
+        "sectionTitle": "Yêu cầu & Xử lý Hoàn tiền",
+        "mockProviderBadge": "Hoàn tiền mô phỏng",
+        "amountLabel": "Số tiền hoàn",
+        "grantStateLabel": "Trạng thái quyền lợi gói",
+        "grantState": {
+          "held": "Đang tạm giữ quyền lợi gói",
+          "refunded": "Đã hoàn tiền & thu hồi quyền lợi"
+        },
+        "requestedAt": "Yêu cầu lúc",
+        "decidedAt": "Quyết định lúc",
+        "completedAt": "Hoàn tất lúc",
+        "attempt": "Lần thử xử lý",
+        "policyVersion": "Phiên bản chính sách",
+        "patientReason": "Lý do bệnh nhân gửi",
+        "rejectionReason": "Lý do từ chối",
+        "failureReason": "Nguyên nhân lỗi / timeout",
+        "originalPaymentTitle": "Khoản thu gốc liên kết",
+        "processingHint": "Yêu cầu hoàn tiền đang được xử lý bất đồng bộ qua hàng đợi Outbox. Nhấn Làm mới sau vài giây để kiểm tra kết quả.",
+        "reviewReasonsTitle": "Lý do rà soát / Chặn duyệt hoàn tiền",
+        "reviewReasons": {
+          "provider_date_missing": "Khoản thu gốc đang thiếu ngày xác nhận thanh toán từ VNPAY.",
+          "provider_date_invalid": "Ngày thanh toán từ VNPAY trên khoản thu gốc không hợp lệ.",
+          "window_expired": "Đã quá hạn 7 ngày (168 giờ) cho phép hoàn tiền kể từ ngày VNPAY xác nhận.",
+          "policy_missing": "Không tìm thấy phiên bản chính sách hoàn tiền hợp lệ cho gói này.",
+          "payment_unconfirmed": "Chưa xác minh được khoản thu thành công cho đơn hàng.",
+          "payment_evidence_conflict": "Bằng chứng thanh toán của đơn có xung đột, cần vận hành kiểm tra.",
+          "usage_unattributed": "Gói có quyền lợi hoặc hạn mức dùng chung chưa theo dõi riêng theo từng lượt cấp nên không thể duyệt hoàn tiền mô phỏng.",
+          "usage_exists": "Quyền lợi gói đã phát sinh lượt sử dụng AI hoặc lịch tư vấn đang giữ chỗ/đã tính."
+        },
+        "status": {
+          "requested": "Chờ duyệt hoàn tiền",
+          "approved": "Đã duyệt (Chờ xử lý)",
+          "processing": "Đang hoàn tiền",
+          "succeeded": "Hoàn tiền thành công",
+          "failed": "Hoàn tiền thất bại",
+          "rejected": "Đã từ chối hoàn tiền",
+          "manual_review": "Cần kiểm tra thủ công"
+        },
+        "approveBtn": "Duyệt hoàn tiền",
+        "reapproveBtn": "Thử duyệt lại",
+        "rejectBtn": "Từ chối yêu cầu",
+        "confirmRejectBtn": "Xác nhận từ chối",
+        "cancelRejectBtn": "Hủy",
+        "rejectReasonLabel": "Lý do từ chối hoàn tiền",
+        "rejectReasonPlaceholder": "Nhập lý do từ chối (1–500 ký tự)...",
+        "rejectReasonRequired": "Vui lòng nhập lý do từ chối từ 1 đến 500 ký tự.",
+        "approveSuccess": "Đã duyệt hoàn tiền. Hệ thống đang xếp lịch xử lý hoàn tiền mô phỏng.",
+        "rejectSuccess": "Đã từ chối yêu cầu hoàn tiền.",
+        "actionFailed": "Không thể xử lý yêu cầu hoàn tiền."
       }
     },
     "appointmentManagement": {

@@ -1248,6 +1248,38 @@ export const API_ERROR_MESSAGES = {
     en: 'Subscription plan not found.',
     vi: 'Không tìm thấy gói dịch vụ.',
   },
+  BILLING_REFUND_DISABLED: {
+    en: 'Mock refunds are not enabled or this target is not configured for VNPAY Sandbox.',
+    vi: 'Tính năng hoàn tiền mô phỏng hiện đang tắt hoặc môi trường chưa cấu hình VNPAY Sandbox.',
+  },
+  BILLING_REFUND_ALREADY_EXISTS: {
+    en: 'A refund request already exists for this payment order.',
+    vi: 'Đơn thanh toán này đã có yêu cầu hoàn tiền trước đó.',
+  },
+  BILLING_REFUND_PAYMENT_UNVERIFIED: {
+    en: 'The payment capture for this order has not been verified.',
+    vi: 'Giao dịch thu tiền của đơn hàng này chưa được xác thực.',
+  },
+  BILLING_REFUND_WINDOW_EXPIRED: {
+    en: 'The 7-day refund window from the payment confirmation date has expired.',
+    vi: 'Đã quá thời hạn 7 ngày cho phép hoàn tiền kể từ lúc xác nhận thanh toán.',
+  },
+  BILLING_REFUND_STATE_CONFLICT: {
+    en: 'The refund or order state has changed. Please reload details and try again.',
+    vi: 'Trạng thái đơn hàng hoặc yêu cầu hoàn tiền đã thay đổi. Vui lòng tải lại chi tiết rồi thử lại.',
+  },
+  BILLING_REFUND_REVIEW_REQUIRED: {
+    en: 'This refund cannot be approved automatically because review conditions are not met.',
+    vi: 'Yêu cầu hoàn tiền chưa đủ điều kiện duyệt tự động và cần kiểm tra lại lý do đối soát.',
+  },
+  BILLING_REFUND_USAGE_UNATTRIBUTED: {
+    en: 'This plan includes shared benefits or quotas without grant-level usage tracking, so mock refund approval is blocked.',
+    vi: 'Gói dịch vụ có quyền lợi đi kèm chưa theo dõi chi tiết theo từng lượt cấp nên không thể duyệt hoàn tiền mô phỏng.',
+  },
+  BILLING_REFUND_USAGE_EXISTS: {
+    en: 'AI turns or consultation bookings/reservations have already been consumed under this subscription grant.',
+    vi: 'Quyền lợi gói đã phát sinh lượt sử dụng AI hoặc lịch tư vấn đang giữ chỗ nên không thể hoàn tiền.',
+  },
   INVALID_STATS_DATE_RANGE: {
     en: 'Invalid statistics date range.',
     vi: 'Khoảng ngày thống kê không hợp lệ.',
@@ -2422,6 +2454,8 @@ const EXACT_MESSAGE_MAP: Record<string, ApiErrorTranslationKey> = {
   'from must be before or equal to to': 'FROM_AFTER_TO_INVALID',
   'from must be before to': 'FROM_AFTER_TO_INVALID',
   'invalid paidfrom/paidto range': 'FROM_AFTER_TO_INVALID',
+  'invalid transactionfrom/transactionto range': 'FROM_AFTER_TO_INVALID',
+  'mock refunds are disabled': 'BILLING_REFUND_DISABLED',
   'payment history total is unavailable': 'BILLING_PROJECTION_UNAVAILABLE',
 
   // Idempotency & DTO constraints

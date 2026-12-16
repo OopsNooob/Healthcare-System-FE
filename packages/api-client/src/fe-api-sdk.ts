@@ -2242,6 +2242,21 @@ export function createFeApiSdk(executor: ApiExecutor) {
         options,
       );
     },
+    /** POST /api/v1/billing/payments/orders/{id}/refunds */
+    paymentsRequestRefund(input: WithFlexibleHeaders<FeTypes.PaymentsRequestRefundRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.PaymentsRequestRefundResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.PaymentsRequestRefundRequest>, FeTypes.PaymentsRequestRefundResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/billing/payments/orders/{id}/refunds',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
     /** GET /api/v1/billing/payments/orders/{id} */
     paymentsGet(input: FeTypes.PaymentsGetRequest, options?: RequestRuntimeOptions): Promise<FeTypes.PaymentsGetResponse> {
       return runEndpoint<FeTypes.PaymentsGetRequest, FeTypes.PaymentsGetResponse>(
@@ -2312,6 +2327,36 @@ export function createFeApiSdk(executor: ApiExecutor) {
           isWrapper: true,
           isMultipart: false,
           requiresIdempotency: false,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/billing/orders/{id}/refund/approve */
+    adminBillingOrdersApproveRefund(input: WithFlexibleHeaders<FeTypes.AdminBillingOrderRefundApproveRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.AdminBillingOrderRefundApproveResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.AdminBillingOrderRefundApproveRequest>, FeTypes.AdminBillingOrderRefundApproveResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/billing/orders/{id}/refund/approve',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
+        },
+        input,
+        options,
+      );
+    },
+    /** POST /api/v1/admin/billing/orders/{id}/refund/reject */
+    adminBillingOrdersRejectRefund(input: WithFlexibleHeaders<FeTypes.AdminBillingOrderRefundRejectRequest>, options?: RequestRuntimeOptions): Promise<FeTypes.AdminBillingOrderRefundRejectResponse> {
+      return runEndpoint<WithFlexibleHeaders<FeTypes.AdminBillingOrderRefundRejectRequest>, FeTypes.AdminBillingOrderRefundRejectResponse>(
+        executor,
+        {
+          method: 'POST',
+          path: '/admin/billing/orders/{id}/refund/reject',
+          isWrapper: true,
+          isMultipart: false,
+          requiresIdempotency: true,
         },
         input,
         options,

@@ -2873,10 +2873,13 @@ export interface AdminPaymentCapture {
 }
 
 export interface AdminPaymentHistoryFilters {
+  type?: "payment" | "refund";
+  /** Mốc đầu bao gồm, ISO 8601 có múi giờ. */
+  transactionFrom?: string;
+  /** Mốc cuối loại trừ, ISO 8601 có múi giờ. */
+  transactionTo?: string;
   page?: number;
   limit?: number;
-  paidFrom?: string;
-  paidTo?: string;
   orderCode?: string;
   providerTransactionNo?: string;
   bankCode?: string;
@@ -2888,7 +2891,10 @@ export interface AdminPaymentHistoryItem extends AdminPaymentCapture {
   plan: PaymentsGetResponse["plan"] | null;
   bankCode: string | null;
   currency: "VND";
-  type: "payment";
+  type: "payment" | "refund";
+  provider: string;
+  transactionAt: string | null;
+  parentTransactionId: string | null;
 }
 
 export interface AdminPaymentHistoryPage {
@@ -2898,6 +2904,9 @@ export interface AdminPaymentHistoryPage {
   total: number;
   totalPages: number;
   totalAmount: number;
+  incomingAmount: number;
+  outgoingAmount: number;
+  netAmount: number;
   currency: "VND";
 }
 
@@ -3116,7 +3125,60 @@ export interface PaymentsGetRequest {
 }
 
 /** GET /api/v1/billing/payments/orders/{id} — response thành công (BILL-05 immutable projection). */
-export type PaymentsGetResponse = PaymentsListResponse["items"][number];
+export type PaymentsGetResponse = PaymentsListResponse["items"][number] & {
+  refund?: RefundSummary;
+  allowedActions?: "request_refund"[];
+};
+
+export type RefundStatus =
+  | "requested"
+  | "approved"
+  | "processing"
+  | "succeeded"
+  | "failed"
+  | "rejected"
+  | "manual_review";
+
+export interface RefundReasonRequest {
+  reason: string;
+}
+
+export interface RefundSummary {
+  id: string;
+  status: RefundStatus;
+  amount: number;
+  currency: "VND";
+  provider: "mock" | null;
+  requestedAt: string;
+  completedAt?: string;
+  failureReason?: string;
+  rejectionReason?: string;
+}
+
+export interface AdminRefundDetail extends RefundSummary {
+  originalPayment?: AdminPaymentCapture;
+  grantState?: "held" | "refunded";
+  reason?: string;
+  attempt?: number;
+  decidedAt?: string;
+  policyVersion?: string;
+  paymentTransactionId: string;
+  reviewReasons: string[];
+  allowedActions: ("approve" | "reject")[];
+}
+
+/** POST /api/v1/billing/payments/orders/{id}/refunds — input. */
+export interface PaymentsRequestRefundRequest {
+  params: { id: string };
+  headers?: {
+    "idempotency-key"?: string;
+    "Idempotency-Key"?: string;
+  };
+  body: RefundReasonRequest;
+}
+
+/** POST /api/v1/billing/payments/orders/{id}/refunds — response. */
+export type PaymentsRequestRefundResponse = RefundSummary;
 
 /** GET /api/v1/billing/payments/vnpay/return — input (Params/Query/Headers/Body theo tên field). */
 export interface PaymentsReturnFromVnpayRequest {
@@ -3145,9 +3207,10 @@ export interface PaymentsIpnResponse {
 export type AdminBillingOrderFilters = PaymentsListRequest["query"] & {
   userId?: string;
   reconciliationStatus?: BillingReconciliationStatus;
+  refundStatus?: RefundStatus;
 };
 
-export type AdminBillingOrderHeader = PaymentsGetResponse & {
+export type AdminBillingOrderHeader = PaymentsListResponse["items"][number] & {
   userId: string;
   reconciliationStatus: BillingReconciliationStatus;
   /** Thời điểm bắt đầu gói đã xếp lịch cho đơn này, dạng ISO 8601. */
@@ -3156,6 +3219,7 @@ export type AdminBillingOrderHeader = PaymentsGetResponse & {
 
 export type AdminBillingOrderListItem = AdminBillingOrderHeader & {
   latestPayment?: AdminPaymentCapture;
+  refund?: RefundSummary;
 };
 
 export type AdminBillingOrderPage = Omit<PaymentsListResponse, "items"> & {
@@ -3163,7 +3227,7 @@ export type AdminBillingOrderPage = Omit<PaymentsListResponse, "items"> & {
 };
 
 export interface AdminBillingOrderDetail {
-  order: AdminBillingOrderHeader;
+  order: AdminBillingOrderHeader & { refund?: AdminRefundDetail };
 }
 
 /** GET /api/v1/admin/billing/orders — input. */
@@ -3181,6 +3245,31 @@ export interface AdminBillingOrdersGetRequest {
 
 /** GET /api/v1/admin/billing/orders/{id} — response. */
 export type AdminBillingOrdersGetResponse = AdminBillingOrderDetail;
+
+/** POST /api/v1/admin/billing/orders/{id}/refund/approve — input. */
+export interface AdminBillingOrderRefundApproveRequest {
+  params: { id: string };
+  headers?: {
+    "idempotency-key"?: string;
+    "Idempotency-Key"?: string;
+  };
+}
+
+/** POST /api/v1/admin/billing/orders/{id}/refund/approve — response. */
+export type AdminBillingOrderRefundApproveResponse = RefundSummary;
+
+/** POST /api/v1/admin/billing/orders/{id}/refund/reject — input. */
+export interface AdminBillingOrderRefundRejectRequest {
+  params: { id: string };
+  headers?: {
+    "idempotency-key"?: string;
+    "Idempotency-Key"?: string;
+  };
+  body: RefundReasonRequest;
+}
+
+/** POST /api/v1/admin/billing/orders/{id}/refund/reject — response. */
+export type AdminBillingOrderRefundRejectResponse = RefundSummary;
 
 /** GET /api/v1/admin/billing/transactions — input. */
 export interface AdminBillingTransactionsListRequest {

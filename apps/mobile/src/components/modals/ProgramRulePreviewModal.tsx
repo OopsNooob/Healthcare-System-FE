@@ -26,6 +26,7 @@ import { tw, twInstance } from '@/tw';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { resolveCareTaskTemplateTitle } from '@/utils/careTaskHelpers';
+import { formatCareReasonCode } from '@/utils/careAlertLabels';
 
 interface ProgramRulePreviewModalProps {
   visible: boolean;
@@ -52,13 +53,6 @@ interface DoctorRuleProjection {
 
 function getId(item: Record<string, unknown> | null | undefined): string {
   return String(item?.id ?? item?._id ?? '');
-}
-
-function formatHumanCode(code: string): string {
-  return code
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export const ProgramRulePreviewModal: React.FC<ProgramRulePreviewModalProps> = ({
@@ -514,10 +508,7 @@ export const ProgramRulePreviewModal: React.FC<ProgramRulePreviewModalProps> = (
                           </Text>
                           <View style={tw('flex-row flex-wrap gap-1.5')}>
                             {testSummary.reasonCodes.map((code) => {
-                              const normalizedCode = code.trim().toLowerCase();
-                              const reasonText = i18n.exists(`mobile.reason_code_${normalizedCode}`)
-                                ? t(`mobile.reason_code_${normalizedCode}`)
-                                : formatHumanCode(code);
+                              const reasonText = formatCareReasonCode(code, t, i18n);
                               return (
                                 <View
                                   key={code}

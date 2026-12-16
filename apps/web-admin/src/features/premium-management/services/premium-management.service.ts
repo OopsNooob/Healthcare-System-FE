@@ -1,5 +1,6 @@
 import {
   extractApiErrorContext,
+  generateIdempotencyKey,
   normalizePaginatedList,
   webAdminApi,
   type AdminBillingOrderDetail,
@@ -14,11 +15,15 @@ import {
   type AdminPlan,
   type AdminPlanFilters,
   type AdminPlanPage,
+  type AdminRefundDetail,
   type BillingPlanDraft,
   type BillingReconciliationStatus,
+  type RefundStatus,
+  type RefundSummary,
   type UpdateBillingPlanDraft,
 } from "@/lib/api";
 
+export { generateIdempotencyKey };
 export type {
   AdminBillingOrderDetail,
   AdminBillingOrderFilters,
@@ -32,8 +37,11 @@ export type {
   AdminPlan,
   AdminPlanFilters,
   AdminPlanPage,
+  AdminRefundDetail,
   BillingPlanDraft,
   BillingReconciliationStatus,
+  RefundStatus,
+  RefundSummary,
   UpdateBillingPlanDraft,
 };
 
@@ -305,13 +313,20 @@ export const premiumManagementService = {
   ): Promise<AdminPaymentHistoryPage> {
     const res = await webAdminApi.adminBillingTransactionsList({ query });
     const items = Array.isArray(res?.items) ? res.items : [];
+    const totalAmount = Number(res?.totalAmount ?? 0);
+    const incomingAmount = Number(res?.incomingAmount ?? totalAmount);
+    const outgoingAmount = Number(res?.outgoingAmount ?? 0);
+    const netAmount = Number(res?.netAmount ?? incomingAmount - outgoingAmount);
     return {
       items,
       page: Number(res?.page ?? query.page ?? 1),
       limit: Number(res?.limit ?? query.limit ?? 10),
       total: Number(res?.total ?? items.length),
       totalPages: Math.max(1, Number(res?.totalPages ?? 1)),
-      totalAmount: Number(res?.totalAmount ?? 0),
+      totalAmount,
+      incomingAmount,
+      outgoingAmount,
+      netAmount,
       currency: "VND",
     };
   },
@@ -332,6 +347,32 @@ export const premiumManagementService = {
 
   async getOrderDetail(id: string): Promise<AdminBillingOrderDetail> {
     return webAdminApi.adminBillingOrdersGet({ params: { id: id.trim() } });
+  },
+
+  async approveOrderRefund(
+    orderId: string,
+    idempotencyKey?: string,
+  ): Promise<RefundSummary> {
+    return webAdminApi.adminBillingOrdersApproveRefund({
+      params: { id: orderId.trim() },
+      headers: {
+        "Idempotency-Key": idempotencyKey || generateIdempotencyKey(),
+      },
+    });
+  },
+
+  async rejectOrderRefund(
+    orderId: string,
+    reason: string,
+    idempotencyKey?: string,
+  ): Promise<RefundSummary> {
+    return webAdminApi.adminBillingOrdersRejectRefund({
+      params: { id: orderId.trim() },
+      headers: {
+        "Idempotency-Key": idempotencyKey || generateIdempotencyKey(),
+      },
+      body: { reason: reason.trim() },
+    });
   },
 
   async resolveBillingUserById(

@@ -32,6 +32,10 @@ import { AppModalToast } from '@/components/ui/AppToast';
 import { ListPaginationFooter } from '@/components/ui/ListPaginationFooter';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { extractApiErrorMessage } from '@/utils/apiError';
+import {
+  formatCareReasonCode,
+  formatEvaluationInputSummary,
+} from '@/utils/careAlertLabels';
 
 interface CareAlertsModalProps {
   visible: boolean;
@@ -84,23 +88,6 @@ interface AlertDetailPayload {
   };
 }
 
-function formatCodeLabel(code: string): string {
-  return code
-    .replace(/[_-]+/g, ' ')
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function summarizeInputData(inputData?: Record<string, unknown>): string {
-  if (!inputData) return '';
-  const parts: string[] = [];
-  for (const [k, v] of Object.entries(inputData)) {
-    if (v === null || v === undefined || typeof v === 'object') continue;
-    parts.push(`${formatCodeLabel(k)}: ${String(v)}`);
-  }
-  return parts.slice(0, 4).join(' • ');
-}
-
 export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
   visible,
   onClose,
@@ -109,7 +96,7 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
   patientName,
   onChanged,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
   const [alerts, setAlerts] = useState<NormalizedCareAlert[]>([]);
@@ -694,7 +681,7 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
                               )}
                             >
                               <Text style={tw('text-xs font-medium text-slate-700 dark:text-slate-200')}>
-                                {formatCodeLabel(code)}
+                                {formatCareReasonCode(code, t, i18n)}
                               </Text>
                             </View>
                           ))
@@ -756,7 +743,8 @@ export const CareAlertsModal: React.FC<CareAlertsModalProps> = ({
                           <View style={tw('flex-row items-start')}>
                             <Info color="#3b82f6" size={14} style={tw('mt-0.5 mr-2 shrink-0')} />
                             <Text style={tw('text-xs text-slate-700 dark:text-slate-300 flex-1')}>
-                              {summarizeInputData(detail.evaluation.inputData) || t('mobile.evaluation_details_recorded')}
+                              {formatEvaluationInputSummary(detail.evaluation.inputData, t, i18n) ||
+                                t('mobile.evaluation_details_recorded')}
                             </Text>
                           </View>
                         ) : (

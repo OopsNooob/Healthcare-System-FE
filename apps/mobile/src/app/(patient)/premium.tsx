@@ -9,6 +9,7 @@ import {
   Modal,
   ActivityIndicator,
   RefreshControl,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
@@ -32,6 +33,7 @@ import {
   Clock,
   Info,
   Calendar,
+  RotateCcw,
 } from 'lucide-react-native';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
@@ -126,6 +128,10 @@ export default function PremiumScreen() {
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderDetailDto | null>(null);
   const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [refundByOrderId, setRefundByOrderId] = useState<Record<string, FeTypes.RefundSummary>>({});
+  const [refundFormVisible, setRefundFormVisible] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [isSubmittingRefund, setIsSubmittingRefund] = useState(false);
 
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
   const [isProcessingOrder, setIsProcessingOrder] = useState(false);
@@ -141,6 +147,7 @@ export default function PremiumScreen() {
   const ordersLoadMoreLockRef = useRef(false);
   const subsLoadMoreLockRef = useRef(false);
   const checkoutIdempotencyRef = useRef<{ planId: string; key: string } | null>(null);
+  const refundIdempotencyRef = useRef<{ targetKey: string; key: string } | null>(null);
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
@@ -433,10 +440,17 @@ export default function PremiumScreen() {
 
   const handleOpenOrderDetail = async (orderId: string) => {
     if (!orderId || loadingOrderDetail) return;
+    if (getOrderId(selectedOrderDetail) !== orderId) {
+      setRefundFormVisible(false);
+      setRefundReason('');
+    }
     setLoadingOrderDetail(true);
     try {
       const detail = await mobileApi.paymentsGet({ params: { id: orderId } });
       setSelectedOrderDetail({ ...detail, id: orderId });
+      if (detail?.refund) {
+        setRefundByOrderId((prev) => ({ ...prev, [orderId]: detail.refund! }));
+      }
     } catch (err) {
       Toast.show({
         type: 'error',
@@ -445,6 +459,85 @@ export default function PremiumScreen() {
       });
     } finally {
       setLoadingOrderDetail(false);
+    }
+  };
+
+  const handleSubmitRefundRequest = async (orderId: string) => {
+    if (!orderId || isSubmittingRefund) return;
+    const trimmed = refundReason.trim();
+    if (!trimmed || trimmed.length > 500) {
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Lỗi'),
+        text2: t(
+          'mobile.refund_reason_required',
+          'Vui lòng nhập lý do hoàn tiền (tối đa 500 ký tự).'
+        ),
+      });
+      return;
+    }
+
+    const targetKey = `${orderId}:${trimmed}`;
+    if (!refundIdempotencyRef.current || refundIdempotencyRef.current.targetKey !== targetKey) {
+      refundIdempotencyRef.current = {
+        targetKey,
+        key: generateIdempotencyKey(),
+      };
+    }
+    const idempotencyKey = refundIdempotencyRef.current.key;
+
+    setIsSubmittingRefund(true);
+    try {
+      const summary = await mobileApi.paymentsRequestRefund({
+        params: { id: orderId },
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: { reason: trimmed },
+      });
+      refundIdempotencyRef.current = null;
+      setRefundFormVisible(false);
+      setRefundReason('');
+      if (summary) {
+        setRefundByOrderId((prev) => ({ ...prev, [orderId]: summary }));
+        setSelectedOrderDetail((prev) =>
+          prev && getOrderId(prev) === orderId
+            ? { ...prev, refund: summary, allowedActions: [] }
+            : prev
+        );
+      }
+      Toast.show({
+        type: 'success',
+        text1: t('mobile.refund_request_success_title', 'Đã gửi yêu cầu hoàn tiền'),
+        text2: t(
+          'mobile.refund_request_success_desc',
+          'Quản trị viên sẽ xem xét yêu cầu hoàn tiền của bạn sớm nhất.'
+        ),
+      });
+      void loadBillingData({ silent: true });
+    } catch (err) {
+      const errInfo = extractApiErrorInfo(err);
+      if (errInfo.status === 409 || errInfo.status === 403 || errInfo.status === 404) {
+        refundIdempotencyRef.current = null;
+      }
+      Toast.show({
+        type: 'error',
+        text1: t('mobile.error', 'Lỗi'),
+        text2: extractApiErrorMessage(err, 'mobile.refund_request_failed'),
+      });
+      if (errInfo.status === 409 || errInfo.status === 403) {
+        setRefundFormVisible(false);
+        try {
+          const fresh = await mobileApi.paymentsGet({ params: { id: orderId } });
+          setSelectedOrderDetail({ ...fresh, id: orderId });
+          if (fresh?.refund) {
+            setRefundByOrderId((prev) => ({ ...prev, [orderId]: fresh.refund! }));
+          }
+        } catch {
+          // ignore follow-up refresh error
+        }
+        void loadBillingData({ silent: true });
+      }
+    } finally {
+      setIsSubmittingRefund(false);
     }
   };
 
@@ -755,6 +848,12 @@ export default function PremiumScreen() {
           text: 'text-red-700 dark:text-red-400',
           label: t('mobile.sub_status_cancelled', 'Đã hủy'),
         };
+      case 'refund_paused':
+        return {
+          bg: 'bg-amber-100 dark:bg-amber-900/30',
+          text: 'text-amber-800 dark:text-amber-300',
+          label: t('mobile.sub_status_refund_paused', 'Đang tạm giữ hoàn tiền'),
+        };
       default:
         return {
           bg: 'bg-indigo-100 dark:bg-indigo-900/40',
@@ -764,9 +863,59 @@ export default function PremiumScreen() {
     }
   };
 
+  const getRefundStatusBadge = (status: FeTypes.RefundStatus) => {
+    switch (status) {
+      case 'requested':
+        return {
+          bg: 'bg-amber-100 dark:bg-amber-900/30',
+          text: 'text-amber-800 dark:text-amber-300',
+          label: t('mobile.refund_status_requested', 'Chờ duyệt'),
+        };
+      case 'approved':
+        return {
+          bg: 'bg-sky-100 dark:bg-sky-900/30',
+          text: 'text-sky-700 dark:text-sky-300',
+          label: t('mobile.refund_status_approved', 'Đã duyệt'),
+        };
+      case 'processing':
+        return {
+          bg: 'bg-sky-100 dark:bg-sky-900/30',
+          text: 'text-sky-700 dark:text-sky-300',
+          label: t('mobile.refund_status_processing', 'Đang hoàn tiền'),
+        };
+      case 'succeeded':
+        return {
+          bg: 'bg-emerald-100 dark:bg-emerald-900/30',
+          text: 'text-emerald-700 dark:text-emerald-400',
+          label: t('mobile.refund_status_succeeded', 'Hoàn tiền thành công'),
+        };
+      case 'failed':
+        return {
+          bg: 'bg-red-100 dark:bg-red-900/30',
+          text: 'text-red-700 dark:text-red-400',
+          label: t('mobile.refund_status_failed', 'Hoàn tiền thất bại'),
+        };
+      case 'rejected':
+        return {
+          bg: 'bg-slate-200 dark:bg-slate-800',
+          text: 'text-slate-700 dark:text-slate-300',
+          label: t('mobile.refund_status_rejected', 'Từ chối'),
+        };
+      case 'manual_review':
+        return {
+          bg: 'bg-purple-100 dark:bg-purple-900/30',
+          text: 'text-purple-700 dark:text-purple-300',
+          label: t('mobile.refund_status_manual_review', 'Cần kiểm tra'),
+        };
+    }
+  };
+
   const activePlanCode = (effectiveSub?.plan?.code || '').toUpperCase();
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) ?? null;
-  const isRefundPending = orders.some((o) => o.status === 'refund_pending');
+  const isRefundPending =
+    orders.some((o) => o.status === 'refund_pending') ||
+    String(effectiveSub?.status ?? '').toLowerCase() === 'refund_paused' ||
+    subscriptions.some((s) => String(s.status).toLowerCase() === 'refund_paused');
   const entitlement = effectiveSub?.entitlement;
   const aiPeriodLabel =
     entitlement?.aiQuotaPeriod === 'day'
@@ -965,11 +1114,19 @@ export default function PremiumScreen() {
                     </Text>
                   ) : null}
                 </View>
-                <View style={tw('bg-emerald-100 dark:bg-emerald-900/30 px-3 py-1.5 rounded-full')}>
-                  <Text style={tw('text-emerald-700 dark:text-emerald-400 font-bold text-xs')}>
-                    {t('mobile.plan_active_badge', 'ĐANG DÙNG')}
-                  </Text>
-                </View>
+                {String(effectiveSub?.status ?? '').toLowerCase() === 'refund_paused' ? (
+                  <View style={tw('bg-amber-100 dark:bg-amber-900/30 px-3 py-1.5 rounded-full')}>
+                    <Text style={tw('text-amber-800 dark:text-amber-300 font-bold text-xs')}>
+                      {t('mobile.sub_status_refund_paused', 'Đang tạm giữ hoàn tiền')}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={tw('bg-emerald-100 dark:bg-emerald-900/30 px-3 py-1.5 rounded-full')}>
+                    <Text style={tw('text-emerald-700 dark:text-emerald-400 font-bold text-xs')}>
+                      {t('mobile.plan_active_badge', 'ĐANG DÙNG')}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {effectiveSub?.renewal ? (
@@ -1743,6 +1900,18 @@ export default function PremiumScreen() {
 
               {historyTab === 'orders' ? (
                 <>
+                  {loadingOrderDetail && !selectedOrderDetail ? (
+                    <View
+                      style={tw(
+                        'bg-slate-50 dark:bg-slate-800/70 p-4 rounded-2xl mb-4 flex-row items-center justify-center'
+                      )}
+                    >
+                      <ActivityIndicator
+                        size="small"
+                        color={twInstance.color('text-indigo-600 dark:text-indigo-400')}
+                      />
+                    </View>
+                  ) : null}
                   {selectedOrderDetail ? (
                     <View
                       style={tw(
@@ -1750,12 +1919,39 @@ export default function PremiumScreen() {
                       )}
                     >
                       <View style={tw('flex-row justify-between items-center mb-2')}>
-                        <Text style={tw('text-sm font-bold text-slate-900 dark:text-white')}>
+                        <Text style={tw('text-sm font-bold text-slate-900 dark:text-white flex-1 mr-2')}>
                           {selectedOrderDetail.orderCode}
                         </Text>
-                        <TouchableOpacity onPress={() => setSelectedOrderDetail(null)}>
-                          <X size={18} color={twInstance.color('text-slate-500')} />
-                        </TouchableOpacity>
+                        <View style={tw('flex-row items-center gap-3')}>
+                          {getOrderId(selectedOrderDetail) ? (
+                            <TouchableOpacity
+                              onPress={() => void handleOpenOrderDetail(getOrderId(selectedOrderDetail))}
+                              disabled={loadingOrderDetail}
+                              accessibilityLabel={t('mobile.refresh_order_detail', 'Làm mới')}
+                            >
+                              {loadingOrderDetail ? (
+                                <ActivityIndicator
+                                  size="small"
+                                  color={twInstance.color('text-indigo-600 dark:text-indigo-400')}
+                                />
+                              ) : (
+                                <RefreshCw
+                                  size={16}
+                                  color={twInstance.color('text-indigo-600 dark:text-indigo-400')}
+                                />
+                              )}
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            onPress={() => {
+                              setSelectedOrderDetail(null);
+                              setRefundFormVisible(false);
+                              setRefundReason('');
+                            }}
+                          >
+                            <X size={18} color={twInstance.color('text-slate-500')} />
+                          </TouchableOpacity>
+                        </View>
                       </View>
                       <Text style={tw('text-xs text-slate-700 dark:text-slate-300')}>
                         {t('mobile.plan_prefix', 'Gói:')}{' '}
@@ -1788,6 +1984,86 @@ export default function PremiumScreen() {
                           {formatDateTime(selectedOrderDetail.cancelledAt)}
                         </Text>
                       ) : null}
+
+                      {selectedOrderDetail.refund ? (() => {
+                        const rf = selectedOrderDetail.refund;
+                        const rfBadge = getRefundStatusBadge(rf.status);
+                        return (
+                          <View
+                            style={tw(
+                              'mt-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-200 dark:border-indigo-900/70'
+                            )}
+                          >
+                            <View style={tw('flex-row flex-wrap items-center justify-between gap-2 mb-1.5')}>
+                              <View style={tw('flex-row flex-wrap items-center gap-1.5')}>
+                                <Text style={tw('text-xs font-bold text-slate-900 dark:text-white')}>
+                                  {t('mobile.refund_section_title', 'Thông tin hoàn tiền')}
+                                </Text>
+                                {rf.provider === 'mock' ? (
+                                  <View style={tw('bg-purple-100 dark:bg-purple-900/40 px-2 py-0.5 rounded-full')}>
+                                    <Text style={tw('text-[10px] font-bold text-purple-700 dark:text-purple-300')}>
+                                      {t('mobile.refund_mock_badge', 'Hoàn tiền mô phỏng')}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                              <View style={tw(`px-2 py-0.5 rounded-full ${rfBadge.bg}`)}>
+                                <Text style={tw(`text-[10px] font-bold ${rfBadge.text}`)}>
+                                  {rfBadge.label}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={tw('text-xs text-slate-700 dark:text-slate-300')}>
+                              {t('mobile.refund_amount_label', 'Số tiền hoàn')}:{' '}
+                              <Text style={tw('font-bold')}>
+                                {formatMoney(
+                                  rf.amount,
+                                  rf.currency,
+                                  t('mobile.free_price', '0đ'),
+                                  dateLocale
+                                )}
+                              </Text>
+                            </Text>
+                            <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-1')}>
+                              {t('mobile.refund_requested_at', 'Yêu cầu lúc')}:{' '}
+                              {formatDateTime(rf.requestedAt)}
+                            </Text>
+                            {rf.completedAt ? (
+                              <Text style={tw('text-[11px] text-slate-500 dark:text-slate-400 mt-0.5')}>
+                                {t('mobile.refund_completed_at', 'Hoàn tất lúc')}:{' '}
+                                {formatDateTime(rf.completedAt)}
+                              </Text>
+                            ) : null}
+                            {rf.status === 'requested' ? (
+                              <Text style={tw('text-[11px] text-amber-700 dark:text-amber-300 mt-1.5')}>
+                                {t(
+                                  'mobile.refund_requested_notice',
+                                  'Yêu cầu đang chờ quản trị viên xét duyệt.'
+                                )}
+                              </Text>
+                            ) : null}
+                            {(rf.status === 'approved' || rf.status === 'processing') ? (
+                              <Text style={tw('text-[11px] text-sky-700 dark:text-sky-300 mt-1.5')}>
+                                {t(
+                                  'mobile.refund_processing_notice',
+                                  'Yêu cầu đã được duyệt. Quyền lợi gói đang tạm giữ trong khi hệ thống xử lý hoàn tiền.'
+                                )}
+                              </Text>
+                            ) : null}
+                            {rf.rejectionReason ? (
+                              <Text style={tw('text-[11px] text-slate-700 dark:text-slate-300 mt-1.5')}>
+                                {t('mobile.refund_rejection_reason', 'Lý do từ chối')}: {rf.rejectionReason}
+                              </Text>
+                            ) : null}
+                            {rf.failureReason ? (
+                              <Text style={tw('text-[11px] text-red-600 dark:text-red-400 mt-1.5')}>
+                                {t('mobile.refund_failure_reason', 'Chi tiết lỗi')}: {rf.failureReason}
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      })() : null}
+
                       {(selectedOrderDetail.status === 'created' ||
                         selectedOrderDetail.status === 'pending') &&
                       getOrderId(selectedOrderDetail) ? (
@@ -1806,6 +2082,97 @@ export default function PremiumScreen() {
                               : t('mobile.cancel_unpaid_order', 'Hủy đơn')}
                           </Text>
                         </TouchableOpacity>
+                      ) : null}
+
+                      {!selectedOrderDetail.refund &&
+                      selectedOrderDetail.allowedActions?.includes('request_refund') &&
+                      getOrderId(selectedOrderDetail) ? (
+                        !refundFormVisible ? (
+                          <TouchableOpacity
+                            onPress={() => setRefundFormVisible(true)}
+                            style={tw(
+                              'mt-3 self-start flex-row items-center bg-amber-100 dark:bg-amber-900/40 px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800'
+                            )}
+                          >
+                            <RotateCcw
+                              size={13}
+                              color={twInstance.color('text-amber-800 dark:text-amber-300')}
+                            />
+                            <Text style={tw('text-xs font-bold text-amber-800 dark:text-amber-300 ml-1.5')}>
+                              {t('mobile.refund_request_btn', 'Yêu cầu hoàn tiền')}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <View
+                            style={tw(
+                              'mt-3 bg-white dark:bg-slate-900 p-3 rounded-xl border border-amber-200 dark:border-amber-800'
+                            )}
+                          >
+                            <Text style={tw('text-[11px] text-slate-600 dark:text-slate-300 leading-4 mb-2')}>
+                              {t(
+                                'mobile.refund_policy_hint',
+                                'Chỉ áp dụng trong vòng 7 ngày kể từ lúc VNPAY xác nhận thanh toán. Trong thời gian chờ duyệt, nếu tiếp tục dùng quyền lợi gói có thể ảnh hưởng điều kiện hoàn tiền.'
+                              )}
+                            </Text>
+                            <View style={tw('flex-row justify-between items-center mb-1')}>
+                              <Text style={tw('text-xs font-bold text-slate-800 dark:text-slate-200')}>
+                                {t('mobile.refund_reason_label', 'Lý do yêu cầu hoàn tiền')}
+                              </Text>
+                              <Text style={tw('text-[10px] text-slate-400')}>
+                                {refundReason.trim().length}/500
+                              </Text>
+                            </View>
+                            <TextInput
+                              value={refundReason}
+                              onChangeText={setRefundReason}
+                              multiline
+                              numberOfLines={3}
+                              maxLength={500}
+                              editable={!isSubmittingRefund}
+                              placeholder={t(
+                                'mobile.refund_reason_placeholder',
+                                'Nhập lý do hoàn tiền (tối đa 500 ký tự)...'
+                              )}
+                              placeholderTextColor={twInstance.color('text-slate-400')}
+                              style={[
+                                tw(
+                                  'bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white'
+                                ),
+                                { minHeight: 72, textAlignVertical: 'top' },
+                              ]}
+                            />
+                            <View style={tw('flex-row justify-end gap-2 mt-2.5')}>
+                              <TouchableOpacity
+                                disabled={isSubmittingRefund}
+                                onPress={() => {
+                                  setRefundFormVisible(false);
+                                  setRefundReason('');
+                                }}
+                                style={tw('px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800')}
+                              >
+                                <Text style={tw('text-xs font-semibold text-slate-600 dark:text-slate-300')}>
+                                  {t('mobile.refund_cancel_btn', 'Đóng')}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                disabled={isSubmittingRefund || !refundReason.trim()}
+                                onPress={() => void handleSubmitRefundRequest(getOrderId(selectedOrderDetail))}
+                                style={tw(
+                                  `px-3.5 py-2 rounded-xl bg-amber-600 flex-row items-center ${
+                                    isSubmittingRefund || !refundReason.trim() ? 'opacity-60' : ''
+                                  }`
+                                )}
+                              >
+                                {isSubmittingRefund ? (
+                                  <ActivityIndicator size="small" color="#ffffff" style={tw('mr-1.5')} />
+                                ) : null}
+                                <Text style={tw('text-xs font-bold text-white')}>
+                                  {t('mobile.refund_submit_btn', 'Gửi yêu cầu hoàn tiền')}
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        )
                       ) : null}
                     </View>
                   ) : null}
@@ -1848,13 +2215,34 @@ export default function PremiumScreen() {
                             </Text>
                           </View>
                           <View style={tw('flex-row items-center justify-between mt-2')}>
-                            <View style={tw(`px-2.5 py-1 rounded-full shrink-0 ${badge.bg}`)}>
-                              <Text
-                                style={tw(`text-[10px] font-bold ${badge.text}`)}
-                                numberOfLines={1}
-                              >
-                                {badge.label}
-                              </Text>
+                            <View style={tw('flex-row flex-wrap items-center gap-1.5 flex-1 mr-2')}>
+                              <View style={tw(`px-2.5 py-1 rounded-full shrink-0 ${badge.bg}`)}>
+                                <Text
+                                  style={tw(`text-[10px] font-bold ${badge.text}`)}
+                                  numberOfLines={1}
+                                >
+                                  {badge.label}
+                                </Text>
+                              </View>
+                              {refundByOrderId[ord.id] ? (() => {
+                                const ordRefundBadge = getRefundStatusBadge(
+                                  refundByOrderId[ord.id].status
+                                );
+                                return (
+                                  <View
+                                    style={tw(
+                                      `px-2.5 py-1 rounded-full shrink-0 ${ordRefundBadge.bg}`
+                                    )}
+                                  >
+                                    <Text
+                                      style={tw(`text-[10px] font-bold ${ordRefundBadge.text}`)}
+                                      numberOfLines={1}
+                                    >
+                                      {ordRefundBadge.label}
+                                    </Text>
+                                  </View>
+                                );
+                              })() : null}
                             </View>
                             {(ord.status === 'created' || ord.status === 'pending') && (
                               <TouchableOpacity

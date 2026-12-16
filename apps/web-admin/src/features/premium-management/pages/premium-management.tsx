@@ -12,7 +12,7 @@ import {
   AlertTriangle,
   Archive,
   ArrowDownLeft,
-  Calendar,
+  ArrowUpRight,
   CheckCircle2,
   Clock,
   Copy,
@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  Wallet,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -52,6 +53,7 @@ import {
   type BillingUserSummary,
   type PaymentOrderStatus,
   type PlanVersionRecord,
+  type RefundStatus,
   type UpdateBillingPlanDraft,
 } from "../services/premium-management.service";
 
@@ -80,11 +82,13 @@ export function PremiumManagement() {
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // ================= TAB 1: CONFIRMED RECEIPTS (transactions) =================
+  // ================= TAB 1: TRANSACTION HISTORY (payments + refunds) =================
   const [receiptsLoading, setReceiptsLoading] = useState(true);
   const [receiptsError, setReceiptsError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<AdminPaymentHistoryItem[]>([]);
-  const [receiptsTotalAmount, setReceiptsTotalAmount] = useState(0);
+  const [receiptsIncomingAmount, setReceiptsIncomingAmount] = useState(0);
+  const [receiptsOutgoingAmount, setReceiptsOutgoingAmount] = useState(0);
+  const [receiptsNetAmount, setReceiptsNetAmount] = useState(0);
   const [receiptsPage, setReceiptsPage] = useState(1);
   const [receiptsPagination, setReceiptsPagination] = useState({
     page: 1,
@@ -92,6 +96,9 @@ export function PremiumManagement() {
     total: 0,
     totalPages: 1,
   });
+  const [receiptTypeFilter, setReceiptTypeFilter] = useState<
+    "all" | "payment" | "refund"
+  >("all");
   const [receiptDatePreset, setReceiptDatePreset] = useState<DatePreset>("all");
   const [receiptPaidFrom, setReceiptPaidFrom] = useState("");
   const [receiptPaidTo, setReceiptPaidTo] = useState("");
@@ -118,6 +125,9 @@ export function PremiumManagement() {
   >("all");
   const [orderStatusFilter, setOrderStatusFilter] = useState<
     "all" | PaymentOrderStatus
+  >("all");
+  const [orderRefundStatusFilter, setOrderRefundStatusFilter] = useState<
+    "all" | RefundStatus
   >("all");
   const [orderCodeFilterInput, setOrderCodeFilterInput] = useState("");
   const [patientSearchInput, setPatientSearchInput] = useState("");
@@ -210,8 +220,9 @@ export function PremiumManagement() {
       const res = await premiumManagementService.listTransactions({
         page: receiptsPage,
         limit: RECEIPTS_PAGE_SIZE,
-        ...(range.from ? { paidFrom: range.from } : {}),
-        ...(range.to ? { paidTo: range.to } : {}),
+        ...(receiptTypeFilter !== "all" ? { type: receiptTypeFilter } : {}),
+        ...(range.from ? { transactionFrom: range.from } : {}),
+        ...(range.to ? { transactionTo: range.to } : {}),
         ...(deferredReceiptOrderCode && ORDER_CODE_REGEX.test(deferredReceiptOrderCode)
           ? { orderCode: deferredReceiptOrderCode }
           : {}),
@@ -224,7 +235,9 @@ export function PremiumManagement() {
           : {}),
       });
       setReceipts(res.items);
-      setReceiptsTotalAmount(res.totalAmount);
+      setReceiptsIncomingAmount(res.incomingAmount);
+      setReceiptsOutgoingAmount(res.outgoingAmount);
+      setReceiptsNetAmount(res.netAmount);
       setReceiptsPagination({
         page: res.page,
         limit: res.limit,
@@ -250,6 +263,7 @@ export function PremiumManagement() {
   }, [
     invalidReceiptDateRange,
     receiptsPage,
+    receiptTypeFilter,
     receiptPaidFrom,
     receiptPaidTo,
     deferredReceiptOrderCode,
@@ -279,6 +293,9 @@ export function PremiumManagement() {
           ? { reconciliationStatus: orderReconcileFilter }
           : {}),
         ...(orderStatusFilter !== "all" ? { status: orderStatusFilter } : {}),
+        ...(orderRefundStatusFilter !== "all"
+          ? { refundStatus: orderRefundStatusFilter }
+          : {}),
         ...(deferredOrderCode && ORDER_CODE_REGEX.test(deferredOrderCode)
           ? { orderCode: deferredOrderCode }
           : {}),
@@ -341,6 +358,7 @@ export function PremiumManagement() {
     orderCreatedTo,
     orderReconcileFilter,
     orderStatusFilter,
+    orderRefundStatusFilter,
     deferredOrderCode,
     activeOrderUserId,
     t,
@@ -648,6 +666,7 @@ export function PremiumManagement() {
   const handleViewReceiptsByOrderCode = (orderCode: string) => {
     setInspectedOrderId(null);
     setInspectedInitialOrder(null);
+    setReceiptTypeFilter("all");
     setReceiptDatePreset("all");
     setReceiptPaidFrom("");
     setReceiptPaidTo("");
@@ -678,6 +697,7 @@ export function PremiumManagement() {
   };
 
   const resetReceiptFilters = () => {
+    setReceiptTypeFilter("all");
     setReceiptDatePreset("all");
     setReceiptPaidFrom("");
     setReceiptPaidTo("");
@@ -764,6 +784,7 @@ export function PremiumManagement() {
   const resetOrderFilters = () => {
     setOrderReconcileFilter("all");
     setOrderStatusFilter("all");
+    setOrderRefundStatusFilter("all");
     setOrderCodeFilterInput("");
     setPatientSearchInput("");
     setSelectedOrderPatient(null);
@@ -782,17 +803,20 @@ export function PremiumManagement() {
     setPlanPage(1);
   };
 
-  const hasActiveReceiptFilters = Boolean(
-    receiptPaidFrom ||
-      receiptPaidTo ||
-      receiptOrderCodeInput.trim() ||
-      receiptProviderTxInput.trim() ||
-      receiptBankCodeInput.trim(),
-  );
+  const hasActiveReceiptFilters =
+    receiptTypeFilter !== "all" ||
+    Boolean(
+      receiptPaidFrom ||
+        receiptPaidTo ||
+        receiptOrderCodeInput.trim() ||
+        receiptProviderTxInput.trim() ||
+        receiptBankCodeInput.trim(),
+    );
 
   const hasActiveOrderFilters =
     orderReconcileFilter !== "all" ||
     orderStatusFilter !== "all" ||
+    orderRefundStatusFilter !== "all" ||
     Boolean(
       orderCodeFilterInput.trim() ||
         patientSearchInput.trim() ||
@@ -863,6 +887,48 @@ export function PremiumManagement() {
         return (
           <Badge variant="destructive" className="text-[11px] whitespace-nowrap">
             {t("premiumManagement.payments.status.failed")}
+          </Badge>
+        );
+    }
+  };
+
+  const renderRefundStatusBadge = (status: RefundStatus) => {
+    switch (status) {
+      case "requested":
+        return (
+          <Badge className="bg-amber-500 text-white text-[10px] whitespace-nowrap">
+            {t("premiumManagement.refunds.status.requested")}
+          </Badge>
+        );
+      case "approved":
+      case "processing":
+        return (
+          <Badge className="bg-sky-600 text-white text-[10px] whitespace-nowrap">
+            {t(`premiumManagement.refunds.status.${status}`)}
+          </Badge>
+        );
+      case "succeeded":
+        return (
+          <Badge className="bg-emerald-600 text-white text-[10px] whitespace-nowrap">
+            {t("premiumManagement.refunds.status.succeeded")}
+          </Badge>
+        );
+      case "failed":
+        return (
+          <Badge variant="destructive" className="text-[10px] whitespace-nowrap">
+            {t("premiumManagement.refunds.status.failed")}
+          </Badge>
+        );
+      case "rejected":
+        return (
+          <Badge variant="secondary" className="text-[10px] whitespace-nowrap">
+            {t("premiumManagement.refunds.status.rejected")}
+          </Badge>
+        );
+      case "manual_review":
+        return (
+          <Badge className="bg-purple-600 text-white text-[10px] whitespace-nowrap">
+            {t("premiumManagement.refunds.status.manual_review")}
           </Badge>
         );
     }
@@ -983,77 +1049,106 @@ export function PremiumManagement() {
 
       {/* Tab-specific KPI Cards */}
       {activeTab === "receipts" ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {receiptsLoading ? (
-            [1, 2, 3].map((idx) => (
+            [1, 2, 3, 4].map((idx) => (
               <div
                 key={`rcpt-kpi-${idx}`}
                 className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 space-y-3"
               >
-                <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-7 w-44" />
-                <Skeleton className="h-3 w-48" />
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-7 w-40" />
+                <Skeleton className="h-3 w-44" />
               </div>
             ))
           ) : (
             <>
-              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-4">
-                <div className="w-11 h-11 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
                   <ArrowDownLeft className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                    {t("premiumManagement.receipts.kpi.totalAmountTitle")}
+                    {t("premiumManagement.receipts.kpi.incomingTitle")}
                   </p>
-                  <h3 className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 truncate">
-                    +{receiptsTotalAmount.toLocaleString(locale)} VND
+                  <h3 className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-1 truncate">
+                    +{receiptsIncomingAmount.toLocaleString(locale)} VND
                   </h3>
                   <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
-                    {t("premiumManagement.receipts.kpi.totalAmountNote")}
+                    {t("premiumManagement.receipts.kpi.incomingNote")}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-4">
-                <div className="w-11 h-11 rounded-full bg-indigo-500/10 dark:bg-indigo-500/20 flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-full bg-rose-500/10 dark:bg-rose-500/20 flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("premiumManagement.receipts.kpi.outgoingTitle")}
+                  </p>
+                  <h3 className="text-lg font-bold text-rose-600 dark:text-rose-400 mt-1 truncate">
+                    {receiptsOutgoingAmount > 0 ? "-" : ""}
+                    {receiptsOutgoingAmount.toLocaleString(locale)} VND
+                  </h3>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
+                    {t("premiumManagement.receipts.kpi.outgoingNote")}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-full bg-indigo-500/10 dark:bg-indigo-500/20 flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("premiumManagement.receipts.kpi.netTitle")}
+                  </p>
+                  <h3
+                    className={`text-lg font-bold mt-1 truncate ${
+                      receiptsNetAmount >= 0
+                        ? "text-slate-900 dark:text-slate-100"
+                        : "text-rose-600 dark:text-rose-400"
+                    }`}
+                  >
+                    {receiptsNetAmount > 0
+                      ? "+"
+                      : receiptsNetAmount < 0
+                        ? "-"
+                        : ""}
+                    {Math.abs(receiptsNetAmount).toLocaleString(locale)} VND
+                  </h3>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
+                    {t("premiumManagement.receipts.kpi.netNote")}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-full bg-sky-500/10 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
                     {t("premiumManagement.receipts.kpi.countTitle")}
                   </p>
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1 truncate">
                     {receiptsPagination.total.toLocaleString(locale)}
                   </h3>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
-                    {t("premiumManagement.receipts.kpi.countNote")}
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 flex items-start gap-4">
-                <div className="w-11 h-11 rounded-full bg-sky-500/10 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
-                  <Calendar className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                    {t("premiumManagement.receipts.kpi.dateScopeTitle")}
-                  </p>
-                  <h3
-                    className={`text-sm font-bold mt-1.5 ${
+                  <p
+                    className={`text-[11px] mt-1 leading-relaxed ${
                       invalidReceiptDateRange
-                        ? "text-rose-600 dark:text-rose-400"
-                        : "text-slate-900 dark:text-slate-100"
+                        ? "font-semibold text-rose-600 dark:text-rose-400"
+                        : "text-gray-400 dark:text-gray-500"
                     }`}
                   >
                     {invalidReceiptDateRange
                       ? t("premiumManagement.receipts.kpi.invalidDateScope")
                       : receiptPaidFrom || receiptPaidTo
                         ? `${receiptPaidFrom || "..."} → ${receiptPaidTo || "..."}`
-                        : t("premiumManagement.receipts.kpi.dateScopeAll")}
-                  </h3>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-relaxed">
-                    {t("premiumManagement.receipts.kpi.missingDateHint")}
+                        : t("premiumManagement.receipts.kpi.missingDateHint")}
                   </p>
                 </div>
               </div>
@@ -1061,9 +1156,9 @@ export function PremiumManagement() {
           )}
         </div>
       ) : activeTab === "orders" ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {ordersLoading ? (
-            [1, 2, 3].map((idx) => (
+            [1, 2, 3, 4].map((idx) => (
               <div
                 key={`ord-kpi-${idx}`}
                 className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-100 dark:border-slate-800 p-5 space-y-3"
@@ -1136,6 +1231,34 @@ export function PremiumManagement() {
                   </p>
                   <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
                     {t("premiumManagement.orders.kpi.filterReviewSub")}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderRefundStatusFilter("requested");
+                  setOrdersPage(1);
+                }}
+                className={`text-left bg-white dark:bg-slate-900 rounded-xl shadow-sm border p-5 flex items-start gap-4 transition-colors ${
+                  orderRefundStatusFilter === "requested"
+                    ? "border-indigo-500 ring-1 ring-indigo-500/40"
+                    : "border-indigo-200/70 dark:border-indigo-900/40 hover:border-indigo-400 dark:hover:border-indigo-700"
+                }`}
+              >
+                <div className="w-11 h-11 rounded-full bg-indigo-500/10 dark:bg-indigo-500/20 flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("premiumManagement.orders.kpi.filterRefundRequested")}
+                  </p>
+                  <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 mt-1.5">
+                    {t("premiumManagement.refunds.status.requested")}
+                  </p>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+                    {t("premiumManagement.orders.kpi.filterRefundRequestedSub")}
                   </p>
                 </div>
               </button>
@@ -1247,26 +1370,54 @@ export function PremiumManagement() {
         </div>
 
         <div className="p-6 space-y-5">
-          {/* ================= TAB 1: CONFIRMED RECEIPTS ================= */}
+          {/* ================= TAB 1: TRANSACTION HISTORY ================= */}
           {activeTab === "receipts" && (
             <>
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(["all", "today", "7d", "30d"] as const).map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => applyReceiptDatePreset(preset)}
-                        className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                          receiptDatePreset === preset
-                            ? "bg-brand text-slate-900 shadow-sm"
-                            : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                        }`}
-                      >
-                        {t(`premiumManagement.receipts.presets.${preset}`)}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(["all", "today", "7d", "30d"] as const).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => applyReceiptDatePreset(preset)}
+                          className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                            receiptDatePreset === preset
+                              ? "bg-brand text-slate-900 shadow-sm"
+                              : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                          }`}
+                        >
+                          {t(`premiumManagement.receipts.presets.${preset}`)}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(["all", "payment", "refund"] as const).map((txType) => (
+                        <button
+                          key={txType}
+                          type="button"
+                          onClick={() => {
+                            setReceiptTypeFilter(txType);
+                            setReceiptsPage(1);
+                          }}
+                          className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                            receiptTypeFilter === txType
+                              ? txType === "refund"
+                                ? "bg-rose-600 text-white shadow-sm"
+                                : txType === "payment"
+                                  ? "bg-emerald-600 text-white shadow-sm"
+                                  : "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-sm"
+                              : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                          }`}
+                        >
+                          {t(`premiumManagement.receipts.types.${txType}`)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   {hasActiveReceiptFilters && (
                     <button
@@ -1283,7 +1434,7 @@ export function PremiumManagement() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t("premiumManagement.receipts.filters.paidFrom")}
+                      {t("premiumManagement.receipts.filters.transactionFrom")}
                     </label>
                     <input
                       type="date"
@@ -1299,7 +1450,7 @@ export function PremiumManagement() {
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      {t("premiumManagement.receipts.filters.paidTo")}
+                      {t("premiumManagement.receipts.filters.transactionTo")}
                     </label>
                     <input
                       type="date"
@@ -1400,11 +1551,14 @@ export function PremiumManagement() {
               ) : (
                 <div className="border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[920px] text-left text-xs border-collapse">
+                    <table className="w-full min-w-[980px] text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase border-b border-slate-200 dark:border-slate-800">
                           <th className="px-4 py-3 font-semibold whitespace-nowrap">
                             {t("premiumManagement.receipts.table.orderCode")}
+                          </th>
+                          <th className="px-4 py-3 font-semibold whitespace-nowrap">
+                            {t("premiumManagement.receipts.table.type")}
                           </th>
                           <th className="px-4 py-3 font-semibold whitespace-nowrap">
                             {t("premiumManagement.receipts.table.providerTxNo")}
@@ -1419,7 +1573,7 @@ export function PremiumManagement() {
                             {t("premiumManagement.receipts.table.amount")}
                           </th>
                           <th className="px-4 py-3 font-semibold whitespace-nowrap">
-                            {t("premiumManagement.receipts.table.providerPaidAt")}
+                            {t("premiumManagement.receipts.table.transactionAt")}
                           </th>
                           <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">
                             {t("premiumManagement.payments.table.actions")}
@@ -1430,16 +1584,16 @@ export function PremiumManagement() {
                         {receiptsLoading ? (
                           Array.from({ length: 5 }).map((_, idx) => (
                             <tr key={`rcpt-skel-${idx}`}>
-                              {Array.from({ length: 7 }).map((__, colIdx) => (
+                              {Array.from({ length: 8 }).map((__, colIdx) => (
                                 <td key={colIdx} className="px-4 py-3.5">
-                                  <Skeleton className="h-4 w-28" />
+                                  <Skeleton className="h-4 w-24" />
                                 </td>
                               ))}
                             </tr>
                           ))
                         ) : receipts.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="px-6 py-12 text-center">
+                            <td colSpan={8} className="px-6 py-12 text-center">
                               <div className="space-y-2">
                                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                                   {t("premiumManagement.receipts.emptyTitle")}
@@ -1463,96 +1617,139 @@ export function PremiumManagement() {
                             </td>
                           </tr>
                         ) : (
-                          receipts.map((item) => (
-                            <tr
-                              key={item.id}
-                              className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30"
-                            >
-                              <td className="px-4 py-3.5 whitespace-nowrap">
-                                {item.orderCode ? (
-                                  <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
-                                    <span>{item.orderCode}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => copyToClipboard(item.orderCode!)}
-                                      className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                                    >
-                                      <Copy size={12} />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="font-mono text-slate-500">
-                                    {item.orderId}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
-                                {item.providerTransactionNo ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <span>{item.providerTransactionNo}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        copyToClipboard(item.providerTransactionNo!)
-                                      }
-                                      className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                                    >
-                                      <Copy size={12} />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  "—"
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap">
-                                {item.plan ? (
-                                  <div>
-                                    <span className="inline-flex items-center rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                                      {item.plan.code} (v{item.plan.version})
-                                    </span>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                      {item.plan.name}
+                          receipts.map((item) => {
+                            const isRefundRow = item.type === "refund";
+                            const txTimestamp = item.transactionAt ?? item.providerPaidAt;
+                            return (
+                              <tr
+                                key={item.id}
+                                className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30"
+                              >
+                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                  {item.orderCode ? (
+                                    <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
+                                      <span>{item.orderCode}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => copyToClipboard(item.orderCode!)}
+                                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                      >
+                                        <Copy size={12} />
+                                      </button>
                                     </div>
-                                  </div>
-                                ) : (
-                                  "—"
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap text-slate-700 dark:text-slate-300">
-                                VNPAY • {item.bankCode || "—"}
-                              </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
-                                +{item.amount.toLocaleString(locale)} {item.currency}
-                              </td>
-                              <td className="px-4 py-3.5 whitespace-nowrap">
-                                {item.providerPaidAt ? (
-                                  <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                                    {formatDateTime(item.providerPaidAt)}
+                                  ) : (
+                                    <span className="font-mono text-slate-500">
+                                      {item.orderId}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                      isRefundRow
+                                        ? "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
+                                        : "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
+                                    }`}
+                                  >
+                                    {isRefundRow ? (
+                                      <ArrowUpRight size={11} />
+                                    ) : (
+                                      <ArrowDownLeft size={11} />
+                                    )}
+                                    <span>
+                                      {t(
+                                        `premiumManagement.receipts.types.${
+                                          isRefundRow ? "refund" : "payment"
+                                        }`,
+                                      )}
+                                    </span>
                                   </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                                    <AlertTriangle size={11} />
-                                    {t("premiumManagement.receipts.missingProviderDate")}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setInspectedInitialOrder(null);
-                                    setInspectedOrderId(item.orderId);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium inline-flex items-center gap-1"
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
+                                  {item.providerTransactionNo ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <span>{item.providerTransactionNo}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          copyToClipboard(item.providerTransactionNo!)
+                                        }
+                                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                      >
+                                        <Copy size={12} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                  {item.plan ? (
+                                    <div>
+                                      <span className="inline-flex items-center rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                                        {item.plan.code} (v{item.plan.version})
+                                      </span>
+                                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        {item.plan.name}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                                  {item.provider === "mock" ? (
+                                    <span className="inline-flex items-center rounded-full bg-purple-100 dark:bg-purple-950/60 px-2.5 py-0.5 text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+                                      {t("premiumManagement.refunds.mockProviderBadge")}
+                                    </span>
+                                  ) : (
+                                    `${(item.provider || "vnpay").toUpperCase()} • ${
+                                      item.bankCode || "—"
+                                    }`
+                                  )}
+                                </td>
+                                <td
+                                  className={`px-4 py-3.5 whitespace-nowrap font-bold ${
+                                    isRefundRow
+                                      ? "text-rose-600 dark:text-rose-400"
+                                      : "text-emerald-600 dark:text-emerald-400"
+                                  }`}
                                 >
-                                  <Eye size={11} />
-                                  <span>
-                                    {t("premiumManagement.receipts.viewOrder")}
-                                  </span>
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                                  {isRefundRow ? "-" : "+"}
+                                  {item.amount.toLocaleString(locale)} {item.currency}
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                  {txTimestamp ? (
+                                    <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                      {formatDateTime(txTimestamp)}
+                                    </span>
+                                  ) : !isRefundRow ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                                      <AlertTriangle size={11} />
+                                      {t("premiumManagement.receipts.missingProviderDate")}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInspectedInitialOrder(null);
+                                      setInspectedOrderId(item.orderId);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Eye size={11} />
+                                    <span>
+                                      {t("premiumManagement.receipts.viewOrder")}
+                                    </span>
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -1618,7 +1815,7 @@ export function PremiumManagement() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       {t("premiumManagement.orders.filters.orderStatus")}
@@ -1651,6 +1848,41 @@ export function PremiumManagement() {
                       ).map((st) => (
                         <option key={st} value={st}>
                           {t(`premiumManagement.payments.status.${st}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      {t("premiumManagement.orders.filters.refundStatus")}
+                    </label>
+                    <select
+                      value={orderRefundStatusFilter}
+                      onChange={(e) => {
+                        setOrderRefundStatusFilter(
+                          e.target.value as "all" | RefundStatus,
+                        );
+                        setOrdersPage(1);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand"
+                    >
+                      <option value="all">
+                        {t("premiumManagement.orders.filters.allRefundStatuses")}
+                      </option>
+                      {(
+                        [
+                          "requested",
+                          "approved",
+                          "processing",
+                          "succeeded",
+                          "failed",
+                          "rejected",
+                          "manual_review",
+                        ] as const
+                      ).map((rf) => (
+                        <option key={rf} value={rf}>
+                          {t(`premiumManagement.refunds.status.${rf}`)}
                         </option>
                       ))}
                     </select>
@@ -1994,7 +2226,21 @@ export function PremiumManagement() {
                                 {ord.amount.toLocaleString(locale)} {ord.currency}
                               </td>
                               <td className="px-4 py-3.5 whitespace-nowrap">
-                                {renderOrderStatusBadge(ord.status)}
+                                <div className="flex flex-col items-start gap-1">
+                                  {renderOrderStatusBadge(ord.status)}
+                                  {ord.refund && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {renderRefundStatusBadge(ord.refund.status)}
+                                      {ord.refund.provider === "mock" && (
+                                        <span className="inline-flex items-center rounded-full bg-purple-100 dark:bg-purple-950/60 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
+                                          {t(
+                                            "premiumManagement.refunds.mockProviderBadge",
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-4 py-3.5 whitespace-nowrap">
                                 <div className="flex flex-col items-start gap-1">
@@ -2099,7 +2345,7 @@ export function PremiumManagement() {
 
               {/* Plan Filters */}
               <div className="px-6 py-3 border-b border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-3 text-xs">
-                <div className="relative">
+                <div className="relative w-full sm:w-72">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -2109,7 +2355,7 @@ export function PremiumManagement() {
                       setPlanPage(1);
                     }}
                     placeholder={t("premiumManagement.catalog.filterCodePlaceholder")}
-                    className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono uppercase text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand w-52"
+                    className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono uppercase placeholder:normal-case placeholder:font-sans text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand w-full"
                   />
                 </div>
                 <select
@@ -2409,6 +2655,10 @@ export function PremiumManagement() {
           setInspectedInitialOrder(null);
         }}
         onViewReceiptsByOrderCode={handleViewReceiptsByOrderCode}
+        onOrderUpdated={() => {
+          void loadOrders();
+          void loadReceipts();
+        }}
       />
     </div>
   );
