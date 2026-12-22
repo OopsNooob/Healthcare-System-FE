@@ -3266,5 +3266,18 @@
   "mobile.care_alert_input_severity": "Mức độ",
   "mobile.care_alert_input_normal": "Bình thường",
   "mobile.care_alert_input_unit": "Đơn vị",
-  "mobile.care_alert_input_source": "Nguồn"
+  "mobile.care_alert_input_source": "Nguồn",
+  "mobile.chat_copy_content": "Sao chép nội dung",
+  "mobile.chat_copy_link": "Sao chép liên kết",
+  "mobile.chat_open_link": "Mở liên kết",
+  "mobile.chat_copied_content": "Đã sao chép nội dung tin nhắn",
+  "mobile.chat_copied_link": "Đã sao chép liên kết",
+  "mobile.chat_copy_failed": "Không thể sao chép vào bộ nhớ tạm",
+  "mobile.chat_invalid_link": "Liên kết không hợp lệ hoặc không được hỗ trợ",
+  "mobile.chat_open_link_failed": "Không thể mở liên kết này",
+  "mobile.chat_select_link": "Chọn liên kết ({{count}})",
+  "mobile.chat_delete_message_confirm_title": "Xóa tin nhắn?",
+  "mobile.chat_delete_message_confirm_desc": "Tin nhắn này sẽ bị xóa khỏi cuộc trò chuyện.",
+  "mobile.good_afternoon": "Chào buổi chiều,",
+  "mobile.good_evening": "Chào buổi tối,"
 }

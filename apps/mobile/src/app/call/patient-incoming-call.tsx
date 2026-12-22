@@ -26,6 +26,8 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { unwrapCallInvitationResponse } from '@/hooks/useConsultationCall';
+import { useIncomingCallRinger } from '@/hooks/useIncomingCallRinger';
+import { stopIncomingCallRinging } from '@/services/incomingCallRinger';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 function getInitials(name: string): string {
@@ -72,7 +74,11 @@ export default function PatientIncomingCallScreen() {
   const dismissedRef = useRef(false);
   const reconcilingExpiryRef = useRef(false);
 
+  const shouldRing = isFocused && !isLoading && !isBusy && Boolean(callId || consultationId);
+  const { stopImmediately: stopRinger } = useIncomingCallRinger(shouldRing);
+
   const dismissCallScreen = useCallback(() => {
+    stopRinger();
     if (dismissedRef.current) return;
     dismissedRef.current = true;
     setIsBusy(false);
@@ -81,7 +87,7 @@ export default function PatientIncomingCallScreen() {
     } else {
       router.replace('/(patient)/appointments');
     }
-  }, [router]);
+  }, [router, stopRinger]);
 
   useFocusEffect(
     useCallback(() => {
@@ -93,6 +99,7 @@ export default function PatientIncomingCallScreen() {
       setFocusCycle((c) => c + 1);
 
       return () => {
+        stopIncomingCallRinging();
         isFocusedRef.current = false;
         reconcilingExpiryRef.current = false;
         setIsFocused(false);
@@ -361,6 +368,7 @@ export default function PatientIncomingCallScreen() {
   }, [callId, consultationId, dismissCallScreen, isFocused, t, token]);
 
   const handleDecline = async () => {
+    stopRinger();
     if (isBusy) return;
     setIsBusy(true);
     try {
@@ -389,6 +397,7 @@ export default function PatientIncomingCallScreen() {
   };
 
   const handleAccept = async () => {
+    stopRinger();
     if (isBusy || isLoading) return;
     if (!consultationId) {
       dismissCallScreen();
@@ -520,6 +529,7 @@ export default function PatientIncomingCallScreen() {
           <TouchableOpacity
             disabled={isBusy}
             onPress={() => {
+              stopRinger();
               dismissedRef.current = true;
               setIsBusy(false);
               router.dismissTo(

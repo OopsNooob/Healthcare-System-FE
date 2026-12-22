@@ -4,9 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   RefreshControl,
   ScrollView,
   Text,
@@ -15,6 +13,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useScrollToEndOnKeyboardShow } from '@/hooks/useScrollToEndOnKeyboardShow';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ChevronLeft,
@@ -33,6 +33,8 @@ import {
 import Toast from 'react-native-toast-message';
 import { tw, twInstance } from '@/tw';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ChatMessageActionSheet } from '@/components/chat/ChatMessageActionSheet';
+import { LinkifiedText } from '@/components/chat/LinkifiedText';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import { useThemeContext } from '@/context/ThemeContext';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -135,6 +137,7 @@ export default function PatientDoctorChatScreen() {
   const doctorNameRef = useRef(doctorName);
   doctorNameRef.current = doctorName;
   const reqSeqRef = useRef(0);
+  useScrollToEndOnKeyboardShow(scrollViewRef, suppressAutoScrollRef);
 
   const [msgText, setMsgText] = useState('');
   const [sending, setSending] = useState(false);
@@ -152,6 +155,9 @@ export default function PatientDoctorChatScreen() {
     name?: string;
     size?: string;
   } | null>(null);
+
+  // Message action sheet
+  const [actionSheetMsg, setActionSheetMsg] = useState<ChatMessage | null>(null);
 
   // Edit message modal
   const [editTarget, setEditTarget] = useState<ChatMessage | null>(null);
@@ -610,26 +616,23 @@ export default function PatientDoctorChatScreen() {
   };
 
   const handleMessageLongPress = (msg: ChatMessage) => {
-    if (isChatLocked || msg.sender !== 'me' || msg.id.startsWith('tmp')) return;
+    const canMutate = !isChatLocked && msg.sender === 'me' && !msg.id.startsWith('tmp');
+    if (!msg.text.trim() && !canMutate) return;
+    setActionSheetMsg(msg);
+  };
+
+  const handleConfirmDeleteMessage = (msg: ChatMessage) => {
     Alert.alert(
-      t('mobile.message_actions', 'Message Options'),
-      undefined,
+      t('mobile.chat_delete_message_confirm_title', 'Delete message?'),
+      t(
+        'mobile.chat_delete_message_confirm_desc',
+        'This message will be removed from the conversation.',
+      ),
       [
         { text: t('mobile.cancel', 'Cancel'), style: 'cancel' },
-        ...(msg.type === 'text'
-          ? [
-              {
-                text: t('mobile.edit', 'Edit'),
-                onPress: () => {
-                  setEditTarget(msg);
-                  setEditDraft(msg.text);
-                },
-              },
-            ]
-          : []),
         {
           text: t('mobile.delete', 'Delete'),
-          style: 'destructive' as const,
+          style: 'destructive',
           onPress: async () => {
             try {
               await mobileApi.chatRemoveMessage({ params: { id: msg.id } });
@@ -873,13 +876,16 @@ export default function PatientDoctorChatScreen() {
 
       <KeyboardAvoidingView
         style={tw('flex-1')}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+        behavior="padding"
+        automaticOffset
+        keyboardVerticalOffset={0}
       >
         <ScrollView
           ref={scrollViewRef}
           style={tw('flex-1 px-4')}
           contentContainerStyle={tw('py-4 gap-3')}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           onContentSizeChange={() => {
             if (suppressAutoScrollRef.current) {
               suppressAutoScrollRef.current = false;
@@ -954,6 +960,7 @@ export default function PatientDoctorChatScreen() {
                   <View key={msg.id} style={tw(`${isMe ? 'items-end' : 'items-start'}`)}>
                     <TouchableOpacity
                       activeOpacity={0.9}
+                      delayLongPress={250}
                       onLongPress={() => handleMessageLongPress(msg)}
                       style={tw(
                         `max-w-[85%] rounded-2xl p-3 shadow-sm ${
@@ -973,6 +980,7 @@ export default function PatientDoctorChatScreen() {
                                 size: msg.attachment?.size,
                               })
                             }
+                            onLongPress={() => handleMessageLongPress(msg)}
                             style={tw('relative rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800')}
                           >
                             <Image
@@ -1018,6 +1026,7 @@ export default function PatientDoctorChatScreen() {
                                 size: msg.attachment?.size,
                               })
                             }
+                            onLongPress={() => handleMessageLongPress(msg)}
                             style={tw('flex-row items-center gap-2.5 flex-1 min-w-0')}
                           >
                             <View
@@ -1077,15 +1086,20 @@ export default function PatientDoctorChatScreen() {
                       ) : null}
 
                       {msg.text ? (
-                        <Text
+                        <LinkifiedText
+                          text={msg.text}
                           style={tw(
                             `text-sm leading-5 ${
                               isMe ? 'text-slate-900 font-medium' : 'text-slate-800 dark:text-slate-100'
                             }`,
                           )}
-                        >
-                          {msg.text}
-                        </Text>
+                          linkStyle={tw(
+                            isMe
+                              ? 'text-slate-900 font-bold'
+                              : 'text-indigo-600 dark:text-indigo-400 font-semibold',
+                          )}
+                          onLongPress={() => handleMessageLongPress(msg)}
+                        />
                       ) : null}
                     </TouchableOpacity>
                     {msg.time ? (
@@ -1177,10 +1191,15 @@ export default function PatientDoctorChatScreen() {
       <Modal
         visible={Boolean(editTarget)}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setEditTarget(null)}
       >
-        <View style={tw('flex-1 justify-center items-center bg-black/60 p-4')}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          automaticOffset
+          style={tw('flex-1 justify-center items-center bg-black/60 p-4')}
+        >
           <View style={tw('w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-5')}>
             <View style={tw('flex-row justify-between items-center mb-3')}>
               <Text style={tw('text-base font-bold text-slate-900 dark:text-white')}>
@@ -1209,18 +1228,20 @@ export default function PatientDoctorChatScreen() {
             </TouchableOpacity>
           </View>
           <AppModalToast visible={Boolean(editTarget)} />
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Report Violation Modal */}
       <Modal
         visible={reportModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setReportModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
+          automaticOffset
           style={tw('flex-1 justify-end bg-black/60')}
         >
           <View
@@ -1293,11 +1314,13 @@ export default function PatientDoctorChatScreen() {
       <Modal
         visible={reviewModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setReviewModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
+          automaticOffset
           style={tw('flex-1 justify-end bg-black/60')}
         >
           <View
@@ -1384,6 +1407,34 @@ export default function PatientDoctorChatScreen() {
         fileName={selectedDocPreview?.name}
         fileSize={selectedDocPreview?.size}
         fileUri={selectedDocPreview?.uri}
+      />
+
+      {/* Message Clipboard & Actions Bottom Sheet */}
+      <ChatMessageActionSheet
+        visible={Boolean(actionSheetMsg)}
+        onClose={() => setActionSheetMsg(null)}
+        content={actionSheetMsg?.text ?? ''}
+        canEdit={Boolean(
+          actionSheetMsg &&
+            !isChatLocked &&
+            actionSheetMsg.sender === 'me' &&
+            !actionSheetMsg.id.startsWith('tmp') &&
+            actionSheetMsg.type === 'text',
+        )}
+        onEdit={() => {
+          if (!actionSheetMsg) return;
+          setEditTarget(actionSheetMsg);
+          setEditDraft(actionSheetMsg.text);
+        }}
+        canDelete={Boolean(
+          actionSheetMsg &&
+            !isChatLocked &&
+            actionSheetMsg.sender === 'me' &&
+            !actionSheetMsg.id.startsWith('tmp'),
+        )}
+        onDelete={() => {
+          if (actionSheetMsg) handleConfirmDeleteMessage(actionSheetMsg);
+        }}
       />
     </SafeAreaView>
   );

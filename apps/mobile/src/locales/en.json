@@ -3266,5 +3266,18 @@
   "mobile.care_alert_input_severity": "Severity",
   "mobile.care_alert_input_normal": "Normal",
   "mobile.care_alert_input_unit": "Unit",
-  "mobile.care_alert_input_source": "Source"
+  "mobile.care_alert_input_source": "Source",
+  "mobile.chat_copy_content": "Copy content",
+  "mobile.chat_copy_link": "Copy link",
+  "mobile.chat_open_link": "Open link",
+  "mobile.chat_copied_content": "Message content copied",
+  "mobile.chat_copied_link": "Link copied",
+  "mobile.chat_copy_failed": "Unable to copy to clipboard",
+  "mobile.chat_invalid_link": "Invalid or unsupported link",
+  "mobile.chat_open_link_failed": "Unable to open this link",
+  "mobile.chat_select_link": "Choose link ({{count}})",
+  "mobile.chat_delete_message_confirm_title": "Delete message?",
+  "mobile.chat_delete_message_confirm_desc": "This message will be removed from the conversation.",
+  "mobile.good_afternoon": "Good afternoon,",
+  "mobile.good_evening": "Good evening,"
 }

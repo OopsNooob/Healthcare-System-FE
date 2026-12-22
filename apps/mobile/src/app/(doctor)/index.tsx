@@ -88,12 +88,21 @@ interface DoctorQueueEntry {
   isLate: boolean;
 }
 
+function getTimeOfDayGreetingKey(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'mobile.good_morning';
+  if (hour >= 12 && hour < 18) return 'mobile.good_afternoon';
+  return 'mobile.good_evening';
+}
+
 export default function DoctorHomeScreen() {
   const { t, i18n } = useTranslation();
   useThemeContext();
   const router = useRouter();
   const dateLocale = t('mobile.date_locale', 'vi-VN');
 
+  const [greetingKey, setGreetingKey] = useState(() =>
+    getTimeOfDayGreetingKey(new Date().getHours())
+  );
   const [doctorName, setDoctorName] = useState('');
   const [isOnline, setIsOnline] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
@@ -333,6 +342,7 @@ export default function DoctorHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      setGreetingKey(getTimeOfDayGreetingKey(new Date().getHours()));
       void refreshUnreadCount();
       if (!didMountFocusRef.current) {
         didMountFocusRef.current = true;
@@ -632,18 +642,21 @@ export default function DoctorHomeScreen() {
       >
         {/* Header */}
         <View style={tw('flex-row justify-between items-center px-6 pt-5 pb-4')}>
-          <View style={tw('flex-1 mr-3')}>
+          <View style={tw('flex-1 min-w-0 mr-2.5')}>
             <Text style={tw('text-slate-500 dark:text-slate-400 text-xs')}>
-              {t('mobile.good_morning')}
+              {t(greetingKey)}
             </Text>
-            <Text numberOfLines={1} style={tw('text-2xl font-bold text-slate-900 dark:text-white')}>
+            <Text
+              numberOfLines={2}
+              style={tw('text-xl leading-7 font-bold text-slate-900 dark:text-white')}
+            >
               {doctorName || t('mobile.doctor_role_label')}
             </Text>
           </View>
-          <View style={tw('flex-row items-center gap-2')}>
+          <View style={tw('flex-row items-center gap-2 shrink-0')}>
             <View
               style={tw(
-                'flex-row items-center bg-white dark:bg-slate-900 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-800 shadow-sm'
+                'flex-row items-center bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-800 shadow-sm'
               )}
             >
               <Power color={isOnline ? '#10b981' : '#94a3b8'} size={15} style={tw('mr-1.5')} />
@@ -817,7 +830,7 @@ export default function DoctorHomeScreen() {
                   <View style={tw('flex-row items-center flex-1')}>
                     <Clock color={twInstance.color('text-slate-400')} size={18} style={tw('mr-2.5 shrink-0')} />
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={2}
                       style={tw('flex-1 text-xs text-slate-500 dark:text-slate-400 leading-4')}
                     >
                       {t('mobile.queue_empty_msg')}
