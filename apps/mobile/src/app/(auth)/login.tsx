@@ -130,11 +130,18 @@ export default function LoginScreen() {
         verifier,
         beginRes.expiresInSeconds,
       );
-      const origin = resolveOriginFromApiBaseUrl(resolveMobileOAuthBaseUrl());
       const authPath = beginRes.authorizationPath.startsWith('/')
         ? beginRes.authorizationPath
         : `/${beginRes.authorizationPath}`;
-      await Linking.openURL(`${origin}${authPath}`);
+      const backendAuthUrl =
+        typeof beginRes.authorizationUrl === 'string' &&
+        /^https?:\/\//i.test(beginRes.authorizationUrl.trim())
+          ? beginRes.authorizationUrl.trim()
+          : '';
+      const targetUrl =
+        backendAuthUrl ||
+        `${resolveOriginFromApiBaseUrl(resolveMobileOAuthBaseUrl())}${authPath}`;
+      await Linking.openURL(targetUrl);
     } catch (err) {
       await clearPendingGoogleOAuthAttempt();
       const msg = extractApiErrorMessage(err, 'mobile.oauth_open_browser_failed');

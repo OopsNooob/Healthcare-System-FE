@@ -220,6 +220,7 @@ export interface BeginGoogleMobileOAuthRequest {
 export interface BeginGoogleMobileOAuthResponse {
   attemptId: string;
   authorizationPath: string;
+  authorizationUrl?: string;
   expiresInSeconds: number;
 }
 

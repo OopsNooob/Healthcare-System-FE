@@ -89,13 +89,25 @@ function main() {
     return;
   }
 
+  const host = parsed.hostname.toLowerCase();
   const localHosts = new Set(['10.0.2.2', 'localhost', '127.0.0.1']);
-  if (!localHosts.has(parsed.hostname)) {
+  const privateLanIpv4Re =
+    /^(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
+  const ephemeralTunnelRe =
+    /\.(trycloudflare\.com|ngrok-free\.app|ngrok\.io|loca\.lt)$/i;
+
+  const isLocalHost = localHosts.has(host);
+  const isPrivateLan = privateLanIpv4Re.test(host);
+  const isDevTunnel = ephemeralTunnelRe.test(host);
+
+  if (!isLocalHost && !isPrivateLan && !isDevTunnel) {
     console.log(`[adb-reverse] Remote API (${parsed.origin}) detected — skipping adb reverse.`);
     return;
   }
 
-  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  const apiPort = isDevTunnel ? '3000' : parsed.port || '3000';
+  const metroPort = process.env.RCT_METRO_PORT?.trim() || '8081';
+  const ports = Array.from(new Set([apiPort, metroPort]));
   const adbPath = findAdbExecutable();
 
   let devicesOutput;
@@ -119,14 +131,16 @@ function main() {
   }
 
   for (const serial of serials) {
-    try {
-      execFileSync(adbPath, ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], {
-        encoding: 'utf8',
-      });
-      console.log(`[adb-reverse] Forwarded ${serial}: tcp:${port} -> tcp:${port}`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.warn(`[adb-reverse] Failed to forward ${serial} port ${port}: ${msg}`);
+    for (const port of ports) {
+      try {
+        execFileSync(adbPath, ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], {
+          encoding: 'utf8',
+        });
+        console.log(`[adb-reverse] Forwarded ${serial}: tcp:${port} -> tcp:${port}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[adb-reverse] Failed to forward ${serial} port ${port}: ${msg}`);
+      }
     }
   }
 }
