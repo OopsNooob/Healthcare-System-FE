@@ -1,6 +1,12 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { tw } from '@/tw';
+import {
+  normalizeChatUrl,
+  openChatExternalLink,
+  splitTrailingPunctuation,
+  tokenizeChatLinks,
+} from '@/utils/chatLinks';
 
 type MarkdownTextProps = {
   content: string;
@@ -8,39 +14,75 @@ type MarkdownTextProps = {
   inverse?: boolean;
   size?: 'sm' | 'xs';
   textClassName?: string;
+  enableLinks?: boolean;
+  onLinkLongPress?: () => void;
 };
 
 type InlineToken =
   | { kind: 'text'; value: string }
   | { kind: 'bold'; value: string }
   | { kind: 'italic'; value: string }
-  | { kind: 'code'; value: string };
+  | { kind: 'code'; value: string }
+  | { kind: 'link'; label: string; url: string };
 
-function tokenizeInline(line: string): InlineToken[] {
+function pushPlainWithLinks(
+  tokens: InlineToken[],
+  chunk: string,
+  enableLinks: boolean,
+): void {
+  if (!chunk) return;
+  if (!enableLinks) {
+    tokens.push({ kind: 'text', value: chunk });
+    return;
+  }
+  const segments = tokenizeChatLinks(chunk);
+  for (const seg of segments) {
+    if (seg.kind === 'link') {
+      tokens.push({ kind: 'link', label: seg.display, url: seg.url });
+    } else {
+      tokens.push({ kind: 'text', value: seg.value });
+    }
+  }
+}
+
+function tokenizeInline(line: string, enableLinks: boolean): InlineToken[] {
   const tokens: InlineToken[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  const pattern =
+    /(`[^`]+`|\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*[^*]+\*\*|\*[^*\n]+\*)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = pattern.exec(line)) !== null) {
     if (match.index > lastIndex) {
-      tokens.push({ kind: 'text', value: line.slice(lastIndex, match.index) });
+      pushPlainWithLinks(tokens, line.slice(lastIndex, match.index), enableLinks);
     }
     const raw = match[0];
-    if (raw.startsWith('**') && raw.endsWith('**')) {
-      tokens.push({ kind: 'bold', value: raw.slice(2, -2) });
-    } else if (raw.startsWith('`') && raw.endsWith('`')) {
+    if (raw.startsWith('`') && raw.endsWith('`')) {
       tokens.push({ kind: 'code', value: raw.slice(1, -1) });
+    } else if (match[2] !== undefined && match[3] !== undefined) {
+      if (enableLinks) {
+        const { core } = splitTrailingPunctuation(match[3]);
+        const normalized = normalizeChatUrl(core);
+        if (normalized) {
+          tokens.push({ kind: 'link', label: match[2], url: normalized });
+        } else {
+          tokens.push({ kind: 'text', value: raw });
+        }
+      } else {
+        tokens.push({ kind: 'text', value: match[2] });
+      }
+    } else if (raw.startsWith('**') && raw.endsWith('**')) {
+      tokens.push({ kind: 'bold', value: raw.slice(2, -2) });
     } else if (raw.startsWith('*') && raw.endsWith('*')) {
       tokens.push({ kind: 'italic', value: raw.slice(1, -1) });
     } else {
-      tokens.push({ kind: 'text', value: raw });
+      pushPlainWithLinks(tokens, raw, enableLinks);
     }
     lastIndex = pattern.lastIndex;
   }
 
   if (lastIndex < line.length) {
-    tokens.push({ kind: 'text', value: line.slice(lastIndex) });
+    pushPlainWithLinks(tokens, line.slice(lastIndex), enableLinks);
   }
 
   return tokens.length > 0 ? tokens : [{ kind: 'text', value: line }];
@@ -50,10 +92,13 @@ function renderInlineTokens(
   line: string,
   baseColorClass: string,
   codeColorClass: string,
+  linkColorClass: string,
   keyPrefix: string,
+  enableLinks: boolean,
+  onLinkLongPress?: () => void,
   codeSizeClass = 'text-[13px]',
 ) {
-  const tokens = tokenizeInline(line);
+  const tokens = tokenizeInline(line, enableLinks);
   return tokens.map((token, idx) => {
     const key = `${keyPrefix}-${idx}`;
     if (token.kind === 'bold') {
@@ -80,6 +125,18 @@ function renderInlineTokens(
         </Text>
       );
     }
+    if (token.kind === 'link') {
+      return (
+        <Text
+          key={key}
+          style={tw(`underline font-medium ${linkColorClass}`)}
+          onPress={() => void openChatExternalLink(token.url)}
+          onLongPress={onLinkLongPress}
+        >
+          {token.label}
+        </Text>
+      );
+    }
     return <Text key={key}>{token.value}</Text>;
   });
 }
@@ -89,6 +146,8 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
   inverse = false,
   size = 'sm',
   textClassName,
+  enableLinks = true,
+  onLinkLongPress,
 }) => {
   const baseTextClass = textClassName
     ? textClassName
@@ -104,6 +163,9 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
   const codeClass = inverse
     ? 'bg-indigo-700 text-white'
     : 'bg-slate-200/80 dark:bg-slate-700 text-slate-900 dark:text-slate-100';
+  const linkColorClass = inverse
+    ? 'text-indigo-100'
+    : 'text-indigo-600 dark:text-indigo-400';
   const bodySizeClass = size === 'xs' ? 'text-xs leading-5' : 'text-[14px] leading-5';
   const codeSizeClass = size === 'xs' ? 'text-[11px]' : 'text-[13px]';
 
@@ -149,7 +211,10 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
                 headingMatch[2],
                 headingClass,
                 codeClass,
+                linkColorClass,
                 `h-${index}`,
+                enableLinks,
+                onLinkLongPress,
                 codeSizeClass,
               )}
             </Text>
@@ -169,7 +234,10 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
                   bulletMatch[2],
                   baseTextClass,
                   codeClass,
+                  linkColorClass,
                   `li-${index}`,
+                  enableLinks,
+                  onLinkLongPress,
                   codeSizeClass,
                 )}
               </Text>
@@ -183,7 +251,10 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({
               line,
               baseTextClass,
               codeClass,
+              linkColorClass,
               `p-${index}`,
+              enableLinks,
+              onLinkLongPress,
               codeSizeClass,
             )}
           </Text>

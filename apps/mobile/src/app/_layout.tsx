@@ -39,6 +39,7 @@ import {
 } from '@repo/shared-hooks';
 import { setApiBaseUrl as setClientApiBaseUrl, setTokenGetter } from '@healthcare/api-client';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SessionExpiredModal } from '@/components/modals';
 import { AppToast } from '@/components/ui/AppToast';
 import { unwrapCallInvitationResponse } from '@/hooks/useConsultationCall';
@@ -418,12 +419,14 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AppThemeProvider>
-          <RootNavigator />
-          <AppToast />
-        </AppThemeProvider>
-      </QueryClientProvider>
+      <KeyboardProvider>
+        <QueryClientProvider client={queryClient}>
+          <AppThemeProvider>
+            <RootNavigator />
+            <AppToast />
+          </AppThemeProvider>
+        </QueryClientProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }

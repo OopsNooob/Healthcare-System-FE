@@ -1,0 +1,120 @@
+diff --git a/lib/commonjs/components/KeyboardAvoidingView/index.js b/lib/commonjs/components/KeyboardAvoidingView/index.js
+index cd3f692e09fecc5aae11cfd5bdc7bf4b9f9f618d..40ad966fc04f7029a1f8a3cbae1ea644207f6675 100644
+--- a/lib/commonjs/components/KeyboardAvoidingView/index.js
++++ b/lib/commonjs/components/KeyboardAvoidingView/index.js
+@@ -134,7 +134,7 @@ const KeyboardAvoidingView = /*#__PURE__*/(0, _react.forwardRef)(({
+       default:
+         return {};
+     }
+-  }, [behavior, enabled, interpolateToRelativeKeyboardHeight]);
++  }, _reactNative.Platform.OS === "web" ? [behavior, enabled, interpolateToRelativeKeyboardHeight] : undefined);
+   const combinedRef = (0, _useCombinedRef.default)(internalRef, ref);
+   const isPositionBehavior = behavior === "position";
+   const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/lib/commonjs/reanimated.native.js b/lib/commonjs/reanimated.native.js
+index c3c231502e214b4fc9aad3cd125c64ceacef4982..01a386dff007bb3c21fd552f0fc7d1b5d45c572c 100644
+--- a/lib/commonjs/reanimated.native.js
++++ b/lib/commonjs/reanimated.native.js
+@@ -9,7 +9,7 @@ const useAnimatedKeyboardHandler = (handlers, dependencies) => {
+   const {
+     context,
+     doDependenciesDiffer
+-  } = (0, _reactNativeReanimated.useHandler)(handlers, dependencies);
++  } = (0, _reactNativeReanimated.useHandler)(handlers);
+   return (0, _reactNativeReanimated.useEvent)(event => {
+     "worklet";
+ 
+@@ -38,7 +38,7 @@ const useFocusedInputLayoutHandler = (handlers, dependencies) => {
+   const {
+     context,
+     doDependenciesDiffer
+-  } = (0, _reactNativeReanimated.useHandler)(handlers, dependencies);
++  } = (0, _reactNativeReanimated.useHandler)(handlers);
+   return (0, _reactNativeReanimated.useEvent)(event => {
+     "worklet";
+ 
+diff --git a/lib/module/components/KeyboardAvoidingView/index.js b/lib/module/components/KeyboardAvoidingView/index.js
+index 60b803b285631bc25a03392d7b329658149c1249..6e7495a03ff3e9b1ddc85237d19c63988c3037f3 100644
+--- a/lib/module/components/KeyboardAvoidingView/index.js
++++ b/lib/module/components/KeyboardAvoidingView/index.js
+@@ -1,6 +1,6 @@
+ function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+ import React, { forwardRef, useCallback, useMemo } from "react";
+-import { View } from "react-native";
++import { Platform, View } from "react-native";
+ import Reanimated, { interpolate, runOnUI, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
+ import { KeyboardControllerNative } from "../../bindings";
+ import { useWindowDimensions } from "../../hooks";
+@@ -126,7 +126,7 @@ const KeyboardAvoidingView = /*#__PURE__*/forwardRef(({
+       default:
+         return {};
+     }
+-  }, [behavior, enabled, interpolateToRelativeKeyboardHeight]);
++  }, Platform.OS === "web" ? [behavior, enabled, interpolateToRelativeKeyboardHeight] : undefined);
+   const combinedRef = useCombinedRef(internalRef, ref);
+   const isPositionBehavior = behavior === "position";
+   const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/lib/module/reanimated.native.js b/lib/module/reanimated.native.js
+index 901ecb9a2ba68b2552c5c422b469b61286aef0a6..0febf9aa6c7bf144739099c647de34af97446d3f 100644
+--- a/lib/module/reanimated.native.js
++++ b/lib/module/reanimated.native.js
+@@ -3,7 +3,7 @@ export const useAnimatedKeyboardHandler = (handlers, dependencies) => {
+   const {
+     context,
+     doDependenciesDiffer
+-  } = useHandler(handlers, dependencies);
++  } = useHandler(handlers);
+   return useEvent(event => {
+     "worklet";
+ 
+@@ -31,7 +31,7 @@ export const useFocusedInputLayoutHandler = (handlers, dependencies) => {
+   const {
+     context,
+     doDependenciesDiffer
+-  } = useHandler(handlers, dependencies);
++  } = useHandler(handlers);
+   return useEvent(event => {
+     "worklet";
+ 
+diff --git a/src/components/KeyboardAvoidingView/index.tsx b/src/components/KeyboardAvoidingView/index.tsx
+index ec2ee2961c89f815bcd2a2b710df52ef898c8fe9..501ddbe7441ad1ccd2aec15a0a44468d09546bbc 100644
+--- a/src/components/KeyboardAvoidingView/index.tsx
++++ b/src/components/KeyboardAvoidingView/index.tsx
+@@ -1,5 +1,5 @@
+ import React, { forwardRef, useCallback, useMemo } from "react";
+-import { View } from "react-native";
++import { Platform, View } from "react-native";
+ import Reanimated, {
+   interpolate,
+   runOnUI,
+@@ -202,7 +202,7 @@ const KeyboardAvoidingView = forwardRef<
+         default:
+           return {};
+       }
+-    }, [behavior, enabled, interpolateToRelativeKeyboardHeight]);
++    }, Platform.OS === "web" ? [behavior, enabled, interpolateToRelativeKeyboardHeight] : undefined);
+     const combinedRef = useCombinedRef(internalRef, ref);
+     const isPositionBehavior = behavior === "position";
+     const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/src/reanimated.native.ts b/src/reanimated.native.ts
+index b5600e3d41b1e0553d32add3182254182f832bdf..92ed7d38d4d40305469272467974cc12f84f7611 100644
+--- a/src/reanimated.native.ts
++++ b/src/reanimated.native.ts
+@@ -14,7 +14,7 @@ export const useAnimatedKeyboardHandler: KeyboardHandlerHook<
+   EventContext,
+   EventWithName<NativeEvent>
+ > = (handlers, dependencies) => {
+-  const { context, doDependenciesDiffer } = useHandler(handlers, dependencies);
++  const { context, doDependenciesDiffer } = useHandler(handlers);
+ 
+   return useEvent(
+     (event) => {
+@@ -62,7 +62,7 @@ export const useFocusedInputLayoutHandler: FocusedInputLayoutHandlerHook<
+   EventContext,
+   EventWithName<FocusedInputLayoutChangedEvent>
+ > = (handlers, dependencies) => {
+-  const { context, doDependenciesDiffer } = useHandler(handlers, dependencies);
++  const { context, doDependenciesDiffer } = useHandler(handlers);
+ 
+   return useEvent(
+     (event) => {

@@ -26,6 +26,8 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useSafeRouter } from '@/utils/useSafeRouter';
 import { extractApiErrorMessage } from '@/utils/apiError';
 import { unwrapCallInvitationResponse } from '@/hooks/useConsultationCall';
+import { useIncomingCallRinger } from '@/hooks/useIncomingCallRinger';
+import { stopIncomingCallRinging } from '@/services/incomingCallRinger';
 import { Skeleton } from '@/components/ui/Skeleton';
 
 type RawRecord = Record<string, unknown>;
@@ -83,7 +85,11 @@ export default function DoctorIncomingCallScreen() {
   const dismissedRef = useRef(false);
   const reconcilingExpiryRef = useRef(false);
 
+  const shouldRing = isFocused && !isLoading && !isBusy && Boolean(callId || consultationId);
+  const { stopImmediately: stopRinger } = useIncomingCallRinger(shouldRing);
+
   const dismissCallScreen = useCallback(() => {
+    stopRinger();
     if (dismissedRef.current) return;
     dismissedRef.current = true;
     setIsBusy(false);
@@ -92,7 +98,7 @@ export default function DoctorIncomingCallScreen() {
     } else {
       router.replace('/(doctor)/consultations');
     }
-  }, [router]);
+  }, [router, stopRinger]);
 
   useFocusEffect(
     useCallback(() => {
@@ -104,6 +110,7 @@ export default function DoctorIncomingCallScreen() {
       setFocusCycle((c) => c + 1);
 
       return () => {
+        stopIncomingCallRinging();
         isFocusedRef.current = false;
         reconcilingExpiryRef.current = false;
         setIsFocused(false);
@@ -393,6 +400,7 @@ export default function DoctorIncomingCallScreen() {
   }, [callId, consultationId, dismissCallScreen, isFocused, t, token]);
 
   const handleDecline = useCallback(async () => {
+    stopRinger();
     if (isBusy) return;
     setIsBusy(true);
     try {
@@ -423,9 +431,10 @@ export default function DoctorIncomingCallScreen() {
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
       setIsBusy(false);
     }
-  }, [callId, consultationId, dismissCallScreen, isBusy, requestStatus]);
+  }, [callId, consultationId, dismissCallScreen, isBusy, requestStatus, stopRinger]);
 
   const handleAccept = useCallback(async () => {
+    stopRinger();
     if (isBusy || isLoading) return;
     if (!consultationId) {
       dismissCallScreen();
@@ -476,7 +485,7 @@ export default function DoctorIncomingCallScreen() {
       Toast.show({ type: 'error', text1: extractApiErrorMessage(err) });
       setIsBusy(false);
     }
-  }, [callId, callMode, consultationId, dismissCallScreen, isBusy, isLoading, requestStatus, router]);
+  }, [callId, callMode, consultationId, dismissCallScreen, isBusy, isLoading, requestStatus, router, stopRinger]);
 
   return (
     <SafeAreaView style={tw('flex-1 bg-slate-50 dark:bg-slate-950 justify-between px-6 py-10')}>
@@ -543,6 +552,7 @@ export default function DoctorIncomingCallScreen() {
           <TouchableOpacity
             disabled={isBusy}
             onPress={() => {
+              stopRinger();
               dismissedRef.current = true;
               setIsBusy(false);
               router.dismissTo(`/(doctor)/chat/${consultationId}`);

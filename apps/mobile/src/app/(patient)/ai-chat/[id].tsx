@@ -6,14 +6,14 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
   Modal,
   Image,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useScrollToEndOnKeyboardShow } from '@/hooks/useScrollToEndOnKeyboardShow';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeRouter as useRouter } from '@/utils/useSafeRouter';
 import Toast from 'react-native-toast-message';
@@ -40,6 +40,8 @@ import {
 import { tw, twInstance } from '@/tw';
 import { useThemeContext } from '@/context/ThemeContext';
 import { AppModalToast } from '@/components/ui/AppToast';
+import { ChatMessageActionSheet } from '@/components/chat/ChatMessageActionSheet';
+import { LinkifiedText } from '@/components/chat/LinkifiedText';
 import {
   mobileApi,
   generateIdempotencyKey,
@@ -208,6 +210,7 @@ export default function AiChatSessionScreen() {
   const suppressAutoScrollRef = useRef(false);
   const reqSeqRef = useRef(0);
   const feedbackLoadMoreLockRef = useRef(false);
+  useScrollToEndOnKeyboardShow(scrollViewRef, suppressAutoScrollRef);
 
   const [selectedImagePreview, setSelectedImagePreview] = useState<{
     uri: string;
@@ -215,6 +218,12 @@ export default function AiChatSessionScreen() {
     size: string;
   } | null>(null);
   const [downloadingMsgId, setDownloadingMsgId] = useState<string | null>(null);
+  const [actionSheetMsg, setActionSheetMsg] = useState<ChatMessage | null>(null);
+
+  const openMessageActions = useCallback((msg: ChatMessage) => {
+    if (!msg.text?.trim()) return;
+    setActionSheetMsg(msg);
+  }, []);
 
   const timeLocale = t('mobile.date_locale', 'vi-VN');
 
@@ -871,9 +880,10 @@ export default function AiChatSessionScreen() {
   return (
     <SafeAreaView style={tw('flex-1 bg-white dark:bg-slate-900')}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
+        automaticOffset
+        keyboardVerticalOffset={0}
         style={tw('flex-1')}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         {/* Header */}
         <View style={tw('flex-row items-center justify-between px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 z-10')}>
@@ -965,6 +975,8 @@ export default function AiChatSessionScreen() {
               scrollViewRef.current?.scrollToEnd({ animated: true });
             }}
             contentContainerStyle={tw('p-4 pb-8 flex-grow')}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
@@ -1062,7 +1074,10 @@ export default function AiChatSessionScreen() {
                 key={msg.id}
                 style={tw(`mb-4 max-w-[85%] ${msg.sender === 'user' ? 'self-end' : 'self-start'}`)}
               >
-                <View
+                <TouchableOpacity
+                  activeOpacity={0.92}
+                  delayLongPress={250}
+                  onLongPress={() => openMessageActions(msg)}
                   style={tw(
                     `p-3.5 rounded-2xl ${
                       msg.sender === 'user'
@@ -1088,6 +1103,7 @@ export default function AiChatSessionScreen() {
                                 : t('mobile.image_attachment', 'Image'),
                             })
                           }
+                          onLongPress={() => openMessageActions(msg)}
                           style={tw('w-full h-full')}
                         >
                           <Image source={{ uri: att.secureUrl }} style={tw('w-full h-full')} resizeMode="cover" />
@@ -1119,13 +1135,20 @@ export default function AiChatSessionScreen() {
                     ) : null
                   )}
                   {msg.sender === 'ai' ? (
-                    <MarkdownText content={msg.text} isDark={isDark} />
+                    <MarkdownText
+                      content={msg.text}
+                      isDark={isDark}
+                      onLinkLongPress={() => openMessageActions(msg)}
+                    />
                   ) : (
-                    <Text style={tw('text-base leading-6 text-white')}>
-                      {msg.text}
-                    </Text>
+                    <LinkifiedText
+                      text={msg.text}
+                      style={tw('text-base leading-6 text-white')}
+                      linkStyle={tw('text-indigo-100 font-semibold')}
+                      onLongPress={() => openMessageActions(msg)}
+                    />
                   )}
-                </View>
+                </TouchableOpacity>
 
                 {msg.sender === 'ai' && msg.groundedByRag === false && (
                   <View
@@ -1301,10 +1324,12 @@ export default function AiChatSessionScreen() {
         visible={reportModalVisible}
         animationType="slide"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setReportModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior="padding"
+          automaticOffset
           style={tw('flex-1 justify-end bg-black/60')}
         >
           <View style={tw('bg-white dark:bg-slate-900 rounded-t-3xl p-5 max-h-[85%]')}>
@@ -1317,7 +1342,11 @@ export default function AiChatSessionScreen() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={tw('gap-4 pb-4')}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={tw('gap-4 pb-4')}
+            >
               {!!activeConversationId && (
                 <View style={tw('bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 gap-3')}>
                   <Text style={tw('text-sm font-bold text-slate-900 dark:text-white')}>
@@ -1672,6 +1701,13 @@ export default function AiChatSessionScreen() {
         imageName={selectedImagePreview?.name}
         imageSize={selectedImagePreview?.size}
         onClose={() => setSelectedImagePreview(null)}
+      />
+
+      {/* Message Clipboard & Actions Bottom Sheet */}
+      <ChatMessageActionSheet
+        visible={Boolean(actionSheetMsg)}
+        onClose={() => setActionSheetMsg(null)}
+        content={actionSheetMsg?.text ?? ''}
       />
     </SafeAreaView>
   );
