@@ -1294,7 +1294,7 @@
   "mobile.sample_doc_chat_msg_2": "Thank you Doctor! Should I keep taking the 5mg dose after breakfast as usual?",
   "mobile.sample_doc_chat_msg_3": "Yes, please continue the current regimen and log your evening reading after resting for 10 minutes.",
   "mobile.scan_with_banking_app": "Scan with your phone camera to open the VNPAY checkout page",
-  "mobile.scheduled_slot_30m": "Scheduled Slot • 30 min",
+  "mobile.scheduled_slot_30m": "Scheduled Slot",
   "mobile.security_sessions_subtitle": "Manage signed-in devices and active login sessions",
   "mobile.severity_attention": "Attention",
   "mobile.severity_mild": "Routine",
@@ -3279,5 +3279,10 @@
   "mobile.chat_delete_message_confirm_title": "Delete message?",
   "mobile.chat_delete_message_confirm_desc": "This message will be removed from the conversation.",
   "mobile.good_afternoon": "Good afternoon,",
-  "mobile.good_evening": "Good evening,"
+  "mobile.good_evening": "Good evening,",
+  "mobile.push_devices_permission_missing": "Permission not granted",
+  "mobile.push_devices_not_registered": "Not registered yet",
+  "mobile.push_devices_open_settings_btn": "Open Notification Settings",
+  "mobile.push_devices_permission_needed_hint": "Notification permission is not granted yet, so push alerts and incoming calls cannot be delivered.",
+  "mobile.push_devices_ready_hint": "This device has permission granted and is ready to receive medical alerts and incoming calls."
 }

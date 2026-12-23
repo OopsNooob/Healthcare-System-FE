@@ -273,7 +273,10 @@ function RootNavigator() {
       void connectNotificationsSocket(token);
       void connectPresenceSocket(token);
       void connectConsultationsSocket(token);
-      void syncCurrentDevicePushToken({ requestPermission: false });
+      void syncCurrentDevicePushToken({
+        requestPermission: false,
+        promptOnceIfUndetermined: true,
+      });
     } else {
       if (notificationsSocket.connected) notificationsSocket.disconnect();
       if (presenceSocket.connected) presenceSocket.disconnect();

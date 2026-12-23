@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -31,8 +33,11 @@ import { extractApiErrorMessage } from '@/utils/apiError';
 import {
   clearCachedRegisteredDevice,
   getCachedRegisteredDevice,
+  getPushNotificationPermissionStatus,
   isNativePushAvailable,
+  requestPushNotificationPermissionDetailed,
   syncCurrentDevicePushToken,
+  type PushPermissionStatus,
 } from '@/services/pushNotifications';
 
 interface PushDevicesModalProps {
@@ -61,6 +66,9 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
 
   const dateLocale = t('mobile.date_locale', 'vi-VN');
   const nativePushReady = isNativePushAvailable();
+  const [permissionStatus, setPermissionStatus] = useState<PushPermissionStatus>(
+    nativePushReady ? 'denied' : 'unavailable',
+  );
   const reqSeqRef = useRef(0);
   const loadMoreLockRef = useRef(false);
   const pageRef = useRef(1);
@@ -98,15 +106,17 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
       const targetPage = mode === 'more' ? currentPage + 1 : 1;
 
       try {
-        const [res, cached] = await Promise.all([
+        const [res, cached, perm] = await Promise.all([
           mobileApi.notificationDevicesList({
             query: { page: targetPage, limit: PAGE_LIMIT },
           }),
           getCachedRegisteredDevice(),
+          getPushNotificationPermissionStatus(),
         ]);
 
         if (seq !== reqSeqRef.current) return;
 
+        setPermissionStatus(perm);
         setCurrentDeviceId(cached?.id ?? null);
         const rows = Array.isArray(res?.data) ? res.data : [];
         const remoteHasNext = Boolean(res?.pagination?.hasNextPage);
@@ -155,9 +165,16 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
   );
 
   useEffect(() => {
-    if (visible) {
-      void loadDevices('initial', 1);
-    }
+    if (!visible) return;
+    void loadDevices('initial', 1);
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void loadDevices('refresh', 1);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
   }, [loadDevices, visible]);
 
   const handleRegisterCurrent = async () => {
@@ -177,7 +194,21 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
 
     setIsRegistering(true);
     try {
-      const synced = await syncCurrentDevicePushToken({ requestPermission: true });
+      const perm = await requestPushNotificationPermissionDetailed();
+      setPermissionStatus(perm);
+      if (perm !== 'granted') {
+        Toast.show({
+          type: 'error',
+          text1: t('mobile.push_devices_sync_failed_title', 'Could Not Register Device'),
+          text2: t(
+            'mobile.push_devices_permission_denied',
+            'Please grant notification permission and make sure this account can use push alerts.',
+          ),
+        });
+        return;
+      }
+
+      const synced = await syncCurrentDevicePushToken({ requestPermission: false });
       if (!synced) {
         Toast.show({
           type: 'error',
@@ -292,6 +323,53 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
     return t('mobile.push_devices_platform_web', 'Web browser');
   };
 
+  const isPermissionGranted = permissionStatus === 'granted';
+  const isCurrentDeviceRegistered = Boolean(
+    currentDeviceId && devices.some((d) => d.id === currentDeviceId),
+  );
+  const isPushFullyActive =
+    nativePushReady && isPermissionGranted && isCurrentDeviceRegistered;
+
+  const deviceStatusBadge = !nativePushReady
+    ? {
+        bg: 'bg-amber-100 dark:bg-amber-900/40',
+        text: 'text-amber-700 dark:text-amber-300',
+        label: t('mobile.push_devices_native_missing', 'Unsupported build'),
+        hint: t(
+          'mobile.push_devices_unavailable_desc',
+          'Push alerts require a native Android or iOS app build.',
+        ),
+      }
+    : !isPermissionGranted
+      ? {
+          bg: 'bg-rose-100 dark:bg-rose-900/40',
+          text: 'text-rose-700 dark:text-rose-300',
+          label: t('mobile.push_devices_permission_missing', 'Permission not granted'),
+          hint: t(
+            'mobile.push_devices_permission_needed_hint',
+            'Notification permission is not granted yet, so push alerts and incoming calls cannot be delivered.',
+          ),
+        }
+      : !isCurrentDeviceRegistered
+        ? {
+            bg: 'bg-amber-100 dark:bg-amber-900/40',
+            text: 'text-amber-700 dark:text-amber-300',
+            label: t('mobile.push_devices_not_registered', 'Not registered yet'),
+            hint: t(
+              'mobile.push_devices_sync_hint',
+              'Tap below to grant notification permissions and sync this device with the server.',
+            ),
+          }
+        : {
+            bg: 'bg-emerald-100 dark:bg-emerald-900/40',
+            text: 'text-emerald-700 dark:text-emerald-300',
+            label: t('mobile.push_devices_native_ready', 'Push alerts ready'),
+            hint: t(
+              'mobile.push_devices_ready_hint',
+              'This device has permission granted and is ready to receive medical alerts and incoming calls.',
+            ),
+          };
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={tw('flex-1 justify-end bg-black/60')}>
@@ -357,41 +435,15 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
                 <Text style={tw('text-sm font-bold text-slate-900 dark:text-white flex-1 mr-2')}>
                   {t('mobile.push_devices_this_device_title', 'This Device')}
                 </Text>
-                <View
-                  style={tw(
-                    `px-2.5 py-1 rounded-full ${
-                      nativePushReady
-                        ? 'bg-emerald-100 dark:bg-emerald-900/40'
-                        : 'bg-amber-100 dark:bg-amber-900/40'
-                    }`,
-                  )}
-                >
-                  <Text
-                    style={tw(
-                      `text-[11px] font-bold ${
-                        nativePushReady
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-amber-700 dark:text-amber-300'
-                      }`,
-                    )}
-                  >
-                    {nativePushReady
-                      ? t('mobile.push_devices_native_ready', 'Push alerts ready')
-                      : t('mobile.push_devices_native_missing', 'Unsupported build')}
+                <View style={tw(`px-2.5 py-1 rounded-full ${deviceStatusBadge.bg}`)}>
+                  <Text style={tw(`text-[11px] font-bold ${deviceStatusBadge.text}`)}>
+                    {deviceStatusBadge.label}
                   </Text>
                 </View>
               </View>
 
               <Text style={tw('text-xs text-slate-600 dark:text-slate-300 leading-5')}>
-                {nativePushReady
-                  ? t(
-                      'mobile.push_devices_sync_hint',
-                      'Tap below to grant notification permissions and sync this device with the server.',
-                    )
-                  : t(
-                      'mobile.push_devices_unavailable_desc',
-                      'Push alerts require a native Android or iOS app build.',
-                    )}
+                {deviceStatusBadge.hint}
               </Text>
 
               <TouchableOpacity
@@ -414,6 +466,19 @@ export const PushDevicesModal: React.FC<PushDevicesModalProps> = ({ visible, onC
                     : t('mobile.push_devices_sync_btn', 'Register / Refresh This Device')}
                 </Text>
               </TouchableOpacity>
+
+              {nativePushReady && !isPermissionGranted && !isPushFullyActive ? (
+                <TouchableOpacity
+                  onPress={() => void Linking.openSettings()}
+                  style={tw(
+                    'py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 flex-row items-center justify-center',
+                  )}
+                >
+                  <Text style={tw('text-slate-700 dark:text-slate-200 font-semibold text-xs')}>
+                    {t('mobile.push_devices_open_settings_btn', 'Open Notification Settings')}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             {/* Devices List */}
