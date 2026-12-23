@@ -443,20 +443,12 @@ export default function PatientVideoCallScreen() {
     }
   })();
 
-  const isAudioStage = call.callMode === 'audio' && !showRemoteVideoStream;
-
   return (
-    <View style={tw(isAudioStage ? 'flex-1 bg-slate-50 dark:bg-slate-950' : 'flex-1 bg-slate-950')}>
-      <StatusBar barStyle={isAudioStage && !isDark ? 'dark-content' : 'light-content'} />
+    <View style={tw('flex-1 bg-slate-950')}>
+      <StatusBar barStyle="light-content" />
 
       {/* Remote Stage */}
-      <View
-        style={tw(
-          isAudioStage
-            ? 'w-full h-full bg-slate-50 dark:bg-slate-950 items-center justify-center'
-            : 'w-full h-full bg-slate-900 items-center justify-center',
-        )}
-      >
+      <View style={tw('w-full h-full bg-slate-900 items-center justify-center')}>
         {loading ? (
           <View style={tw('items-center gap-4')}>
             <Skeleton className="w-28 h-28 rounded-full" />
@@ -474,46 +466,36 @@ export default function PatientVideoCallScreen() {
             {doctorAvatar ? (
               <Image
                 source={{ uri: doctorAvatar }}
-                style={tw('w-32 h-32 rounded-full border-4 border-brand/50 mb-4 bg-slate-200 dark:bg-slate-800')}
+                style={tw('w-32 h-32 rounded-full border-4 border-brand/50 mb-4 bg-slate-800')}
               />
             ) : (
               <View
                 style={tw(
-                  'w-32 h-32 rounded-full border-4 border-brand/50 mb-4 bg-slate-200 dark:bg-slate-800 items-center justify-center',
+                  'w-32 h-32 rounded-full border-4 border-brand/50 mb-4 bg-slate-800 items-center justify-center',
                 )}
               >
-                <Text style={tw('text-3xl font-bold text-slate-800 dark:text-white')}>
+                <Text style={tw('text-3xl font-bold text-white')}>
                   {getInitials(displayDoctorName)}
                 </Text>
               </View>
             )}
 
             {call.callMode === 'audio' ? (
-              <View style={tw('flex-row items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 mb-2')}>
-                <Phone size={12} color="#059669" />
-                <Text style={tw('text-xs font-bold text-emerald-700 dark:text-emerald-300')}>
+              <View style={tw('flex-row items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 mb-2')}>
+                <Phone size={12} color="#34d399" />
+                <Text style={tw('text-xs font-bold text-emerald-300')}>
                   {t('mobile.call_mode_audio', 'Audio Call')}
                 </Text>
               </View>
             ) : null}
 
-            <Text
-              style={tw(
-                `text-xl font-bold text-center ${
-                  isAudioStage ? 'text-slate-900 dark:text-white' : 'text-white'
-                }`,
-              )}
-            >
+            <Text style={tw('text-xl font-bold text-center text-white')}>
               {displayDoctorName}
             </Text>
             <Text
               style={tw(
                 `text-sm mt-1.5 text-center ${
-                  call.phase === 'error'
-                    ? 'text-rose-500'
-                    : isAudioStage
-                      ? 'text-slate-500 dark:text-slate-400'
-                      : 'text-slate-300'
+                  call.phase === 'error' ? 'text-rose-400' : 'text-slate-300'
                 }`,
               )}
             >
@@ -551,18 +533,8 @@ export default function PatientVideoCallScreen() {
       <SafeAreaView style={tw('absolute inset-0 justify-between pointer-events-box-none')}>
         {/* Top Overlay */}
         <View style={tw('p-5 flex-row justify-between items-start')}>
-          <View
-            style={tw(
-              isAudioStage
-                ? 'bg-white/90 dark:bg-slate-900/90 px-4 py-2 rounded-2xl border border-slate-200 dark:border-slate-800'
-                : 'bg-black/55 px-4 py-2 rounded-2xl border border-white/15',
-            )}
-          >
-            <Text
-              style={tw(
-                `font-bold text-base ${isAudioStage ? 'text-slate-900 dark:text-white' : 'text-white'}`,
-              )}
-            >
+          <View style={tw('bg-black/55 px-4 py-2 rounded-2xl border border-white/15')}>
+            <Text style={tw('font-bold text-base text-white')}>
               {displayDoctorName}
             </Text>
             <View style={tw('flex-row items-center mt-1 gap-2')}>
@@ -577,13 +549,7 @@ export default function PatientVideoCallScreen() {
                   }`,
                 )}
               />
-              <Text
-                style={tw(
-                  `text-xs font-medium ${
-                    isAudioStage ? 'text-slate-600 dark:text-slate-300' : 'text-slate-200'
-                  }`,
-                )}
-              >
+              <Text style={tw('text-xs font-medium text-slate-200')}>
                 {call.phase === 'connected' ? formatElapsed(call.elapsedSeconds) : statusLabel}
               </Text>
             </View>

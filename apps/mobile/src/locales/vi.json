@@ -1294,7 +1294,7 @@
   "mobile.sample_doc_chat_msg_2": "Cảm ơn bác sĩ ạ! Tôi vẫn duy trì uống liều 5mg sau bữa sáng như bình thường đúng không bác sĩ?",
   "mobile.sample_doc_chat_msg_3": "Đúng rồi, bạn tiếp tục duy trì phác đồ hiện tại và nhớ ngồi nghỉ 10 phút trước khi đo buổi tối nhé.",
   "mobile.scan_with_banking_app": "Quét mã bằng camera điện thoại để mở cổng thanh toán VNPAY",
-  "mobile.scheduled_slot_30m": "Khám theo lịch hẹn • 30 phút",
+  "mobile.scheduled_slot_30m": "Khám theo lịch hẹn",
   "mobile.security_sessions_subtitle": "Quản lý danh sách thiết bị và các phiên đăng nhập đang hoạt động",
   "mobile.severity_attention": "Cần chú ý",
   "mobile.severity_mild": "Thông thường",
@@ -3279,5 +3279,10 @@
   "mobile.chat_delete_message_confirm_title": "Xóa tin nhắn?",
   "mobile.chat_delete_message_confirm_desc": "Tin nhắn này sẽ bị xóa khỏi cuộc trò chuyện.",
   "mobile.good_afternoon": "Chào buổi chiều,",
-  "mobile.good_evening": "Chào buổi tối,"
+  "mobile.good_evening": "Chào buổi tối,",
+  "mobile.push_devices_permission_missing": "Chưa cấp quyền thông báo",
+  "mobile.push_devices_not_registered": "Chưa đăng ký thiết bị này",
+  "mobile.push_devices_open_settings_btn": "Mở Cài đặt thông báo",
+  "mobile.push_devices_permission_needed_hint": "Thiết bị chưa cấp quyền thông báo cho ứng dụng nên chưa thể nhận thông báo đẩy hoặc cuộc gọi đến.",
+  "mobile.push_devices_ready_hint": "Thiết bị này đã cấp quyền và sẵn sàng nhận cảnh báo y tế, cuộc gọi đến."
 }

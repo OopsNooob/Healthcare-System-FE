@@ -4,6 +4,7 @@ import {
   getInitialNotification,
   getMessaging,
   getToken,
+  hasPermission,
   isDeviceRegisteredForRemoteMessages,
   onMessage,
   onNotificationOpenedApp,
@@ -19,6 +20,9 @@ import { mobileApi, type FeTypes } from '@repo/shared-hooks';
 import i18n from '@/i18n';
 
 const PUSH_DEVICE_CACHE_KEY = 'push_device_registration_v1';
+const PUSH_PERMISSION_PROMPTED_KEY = 'push_permission_prompted_v1';
+
+export type PushPermissionStatus = 'granted' | 'denied' | 'blocked' | 'unavailable';
 
 export interface CachedPushDevice {
   id: string;
@@ -107,30 +111,63 @@ export async function clearCachedRegisteredDevice(): Promise<void> {
   await AsyncStorage.removeItem(PUSH_DEVICE_CACHE_KEY).catch(() => {});
 }
 
-export async function requestPushNotificationPermission(): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+export async function getPushNotificationPermissionStatus(): Promise<PushPermissionStatus> {
+  if (Platform.OS === 'web') return 'unavailable';
+  const messaging = getSafeMessaging();
+  if (!messaging) return 'unavailable';
   try {
     if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
       const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
       if (permission) {
-        const result = await PermissionsAndroid.request(permission);
-        if (result !== PermissionsAndroid.RESULTS.GRANTED) {
-          return false;
+        const granted = await PermissionsAndroid.check(permission);
+        return granted ? 'granted' : 'denied';
+      }
+    }
+    const status = await hasPermission(messaging);
+    return status === AuthorizationStatus.AUTHORIZED ||
+      status === AuthorizationStatus.PROVISIONAL
+      ? 'granted'
+      : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+export async function requestPushNotificationPermissionDetailed(): Promise<PushPermissionStatus> {
+  if (Platform.OS === 'web') return 'unavailable';
+  try {
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (permission) {
+        const alreadyGranted = await PermissionsAndroid.check(permission);
+        if (!alreadyGranted) {
+          const result = await PermissionsAndroid.request(permission);
+          await AsyncStorage.setItem(PUSH_PERMISSION_PROMPTED_KEY, '1').catch(() => {});
+          if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+            return 'blocked';
+          }
+          if (result !== PermissionsAndroid.RESULTS.GRANTED) {
+            return 'denied';
+          }
         }
       }
     }
 
     const messaging = getSafeMessaging();
-    if (!messaging) return false;
+    if (!messaging) return 'unavailable';
 
     const status = await requestPermission(messaging);
-    return (
-      status === AuthorizationStatus.AUTHORIZED ||
+    return status === AuthorizationStatus.AUTHORIZED ||
       status === AuthorizationStatus.PROVISIONAL
-    );
+      ? 'granted'
+      : 'denied';
   } catch {
-    return false;
+    return 'denied';
   }
+}
+
+export async function requestPushNotificationPermission(): Promise<boolean> {
+  return (await requestPushNotificationPermissionDetailed()) === 'granted';
 }
 
 async function resolveDeviceLocale(explicit?: 'vi' | 'en'): Promise<'vi' | 'en'> {
@@ -142,6 +179,7 @@ async function resolveDeviceLocale(explicit?: 'vi' | 'en'): Promise<'vi' | 'en'>
 
 export async function syncCurrentDevicePushToken(opts?: {
   requestPermission?: boolean;
+  promptOnceIfUndetermined?: boolean;
   locale?: 'vi' | 'en';
 }): Promise<FeTypes.DeviceTokenResponse | null> {
   if (syncInFlight) {
@@ -158,6 +196,24 @@ export async function syncCurrentDevicePushToken(opts?: {
     if (opts?.requestPermission) {
       const granted = await requestPushNotificationPermission();
       if (!granted) return null;
+    } else {
+      const currentStatus = await getPushNotificationPermissionStatus();
+      if (currentStatus !== 'granted') {
+        if (opts?.promptOnceIfUndetermined) {
+          const alreadyPrompted = await AsyncStorage.getItem(
+            PUSH_PERMISSION_PROMPTED_KEY,
+          ).catch(() => null);
+          if (!alreadyPrompted) {
+            await AsyncStorage.setItem(PUSH_PERMISSION_PROMPTED_KEY, '1').catch(() => {});
+            const granted = await requestPushNotificationPermission();
+            if (!granted) return null;
+          } else {
+            return null;
+          }
+        } else {
+          return null;
+        }
+      }
     }
 
     try {

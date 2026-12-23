@@ -11,6 +11,168 @@ index cd3f692e09fecc5aae11cfd5bdc7bf4b9f9f618d..40ad966fc04f7029a1f8a3cbae1ea644
    const combinedRef = (0, _useCombinedRef.default)(internalRef, ref);
    const isPositionBehavior = behavior === "position";
    const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/lib/commonjs/components/KeyboardAwareScrollView/index.js b/lib/commonjs/components/KeyboardAwareScrollView/index.js
+index 034a22f341a130aaa1d2b5b6c6c5aaf5abe64acd..726f529f1afede1942c005ca81925435c052ddb1 100644
+--- a/lib/commonjs/components/KeyboardAwareScrollView/index.js
++++ b/lib/commonjs/components/KeyboardAwareScrollView/index.js
+@@ -1,3 +1,4 @@
++var _reactNative = require("react-native");
+ "use strict";
+ 
+ Object.defineProperty(exports, "__esModule", {
+@@ -407,15 +408,15 @@ const KeyboardAwareScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+       // fired earlier than text actually changes its layout
+       scrollFromCurrentPosition();
+     }
+-  }, []);
+-  const padding = (0, _reactNativeReanimated.useDerivedValue)(() => enabled ? currentKeyboardFrameHeight.value : 0, [enabled]);
++  }, _reactNative.Platform.OS === "web" ? [] : undefined);
++  const padding = (0, _reactNativeReanimated.useDerivedValue)(() => enabled ? currentKeyboardFrameHeight.value : 0, _reactNative.Platform.OS === "web" ? [enabled] : undefined);
+   // layout mode only: a spacer view whose paddingBottom grows with the keyboard.
+   // The `+ 1` ensures the scroll view never reaches its absolute end during animation,
+   // avoiding the layout recalculation that triggers on every frame at the boundary.
+   // see: https://github.com/kirillzyusko/react-native-keyboard-controller/pull/342
+   const layoutSpacerStyle = (0, _reactNativeReanimated.useAnimatedStyle)(() => enabled && mode === "layout" ? {
+     paddingBottom: currentKeyboardFrameHeight.value + 1
+-  } : {}, [enabled, mode]);
++  } : {}, _reactNative.Platform.OS === "web" ? [enabled, mode] : undefined);
+   if (mode === "layout") {
+     return /*#__PURE__*/_react.default.createElement(ScrollViewComponent, _extends({
+       ref: onRef
+diff --git a/lib/commonjs/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js b/lib/commonjs/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
+index 74141008745eac218c246bbc78fb9ee2ad2c3a3e..32a9e25700e4c4fc94c44938c7cd3dcebb9c94a1 100644
+--- a/lib/commonjs/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
++++ b/lib/commonjs/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
+@@ -74,7 +74,7 @@ const useSmoothKeyboardHandler = (handler, deps) => {
+     }
+   },
+   // create shallow copy (if deps specified) since `useAnimatedReaction` modifies them
+-  deps ? [...deps] : deps);
++  _reactNative.Platform.OS === "web" ? deps ? [...deps] : deps : undefined);
+   (0, _hooks.useKeyboardHandler)({
+     onStart: e => {
+       "worklet";
+diff --git a/lib/commonjs/components/KeyboardChatScrollView/index.js b/lib/commonjs/components/KeyboardChatScrollView/index.js
+index 17a26a6fd62c82374216f57c0e0906051a627a4a..505d1e06460c50f47a5a046674bd4a95f5a4f360 100644
+--- a/lib/commonjs/components/KeyboardChatScrollView/index.js
++++ b/lib/commonjs/components/KeyboardChatScrollView/index.js
+@@ -95,7 +95,7 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+     transform: [{
+       translateY: -currentHeight.value
+     }]
+-  }), []);
++  }), _reactNative.Platform.OS === "web" ? [] : undefined);
+   const commit = (0, _react.useMemo)(() => [styles.commitView, commitStyle], [commitStyle]);
+   return /*#__PURE__*/_react.default.createElement(_react.default.Fragment, null, /*#__PURE__*/_react.default.createElement(_ScrollViewWithBottomPadding.default, _extends({
+     ref: onRef
+diff --git a/lib/commonjs/components/KeyboardChatScrollView/useEndVisible.js b/lib/commonjs/components/KeyboardChatScrollView/useEndVisible.js
+index 88e64f18022c18fbbc43eea5e19e32c492591c0d..fea2014828da6937b0821e7eb8b4fedd62d62107 100644
+--- a/lib/commonjs/components/KeyboardChatScrollView/useEndVisible.js
++++ b/lib/commonjs/components/KeyboardChatScrollView/useEndVisible.js
+@@ -1,3 +1,4 @@
++var _reactNative = require("react-native");
+ "use strict";
+ 
+ Object.defineProperty(exports, "__esModule", {
+@@ -34,7 +35,7 @@ const useEndVisible = ({
+     } else {
+       (0, _reactNativeReanimated.runOnJS)(onEndVisible)(current);
+     }
+-  }, [onEndVisible, isWorklet, inverted]);
++  }, _reactNative.Platform.OS === "web" ? [onEndVisible, isWorklet, inverted] : undefined);
+ };
+ exports.useEndVisible = useEndVisible;
+ //# sourceMappingURL=useEndVisible.js.map
+\ No newline at end of file
+diff --git a/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js b/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
+index c9d946fe0feace937c7f840d30692d1f8508775e..feb0535f0f75f3d119800d5ca79d528f7e42e951 100644
+--- a/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
++++ b/lib/commonjs/components/KeyboardChatScrollView/useExtraContentPadding/index.js
+@@ -87,6 +87,6 @@ function useExtraContentPadding(options) {
+       const target = Math.min(scroll.value + effectiveDelta, maxScroll);
+       scrollToTarget(target);
+     }
+-  }, [inverted, keyboardLiftBehavior]);
++  }, _reactNative.Platform.OS === "web" ? [inverted, keyboardLiftBehavior] : undefined);
+ }
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/lib/commonjs/components/KeyboardStickyView/index.js b/lib/commonjs/components/KeyboardStickyView/index.js
+index adef158405f287e9476025508a9281b6d0546d52..a8d5c6d9886fbbfa8006102127b694e6fe944cbc 100644
+--- a/lib/commonjs/components/KeyboardStickyView/index.js
++++ b/lib/commonjs/components/KeyboardStickyView/index.js
+@@ -1,3 +1,4 @@
++var _reactNative = require("react-native");
+ "use strict";
+ 
+ Object.defineProperty(exports, "__esModule", {
+@@ -43,7 +44,7 @@ const KeyboardStickyView = /*#__PURE__*/(0, _react.forwardRef)(({
+         translateY: enabled ? height.value + offset : closed
+       }]
+     };
+-  }, [closed, opened, enabled]);
++  }, _reactNative.Platform.OS === "web" ? [closed, opened, enabled] : undefined);
+   const styles = (0, _react.useMemo)(() => [style, stickyViewStyle], [style, stickyViewStyle]);
+   return /*#__PURE__*/_react.default.createElement(_reactNativeReanimated.default.View, _extends({
+     ref: ref,
+diff --git a/lib/commonjs/components/ScrollViewWithBottomPadding/index.js b/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
+index dd165927f442a0ef3fecd12235e7a9b2dbb019ee..21e3aa441c01ae905de6a79285be612218482b8b 100644
+--- a/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
++++ b/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
+@@ -43,7 +43,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/(0, _react.forwardRef)(({
+         right: (contentInset === null || contentInset === void 0 ? void 0 : contentInset.right) || 0
+       }
+     };
+-  }, [inverted, contentInset === null || contentInset === void 0 ? void 0 : contentInset.top, contentInset === null || contentInset === void 0 ? void 0 : contentInset.bottom, contentInset === null || contentInset === void 0 ? void 0 : contentInset.left, contentInset === null || contentInset === void 0 ? void 0 : contentInset.right]);
++  }, _reactNative.Platform.OS === "web" ? [inverted, contentInset === null || contentInset === void 0 ? void 0 : contentInset.top, contentInset === null || contentInset === void 0 ? void 0 : contentInset.bottom, contentInset === null || contentInset === void 0 ? void 0 : contentInset.left, contentInset === null || contentInset === void 0 ? void 0 : contentInset.right] : undefined);
+   (0, _reactNativeReanimated.useAnimatedReaction)(() => insets.value.effective, (current, previous) => {
+     if (!onContentInsetChange) {
+       return;
+@@ -52,7 +52,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/(0, _react.forwardRef)(({
+       return;
+     }
+     (0, _reactNativeReanimated.runOnJS)(onContentInsetChange)(current);
+-  }, [onContentInsetChange]);
++  }, _reactNative.Platform.OS === "web" ? [onContentInsetChange] : undefined);
+   const animatedProps = (0, _reactNativeReanimated.useAnimatedProps)(() => {
+     const {
+       dynamic,
+@@ -86,7 +86,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/(0, _react.forwardRef)(({
+       }
+     }
+     return result;
+-  }, [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY]);
++  }, _reactNative.Platform.OS === "web" ? [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY] : undefined);
+   return /*#__PURE__*/_react.default.createElement(ReanimatedClippingScrollView, {
+     animatedProps: animatedProps,
+     applyWorkaroundForContentInsetHitTestBug: applyWorkaroundForContentInsetHitTestBug,
+diff --git a/lib/commonjs/hooks/index.js b/lib/commonjs/hooks/index.js
+index a7ec90e5780061f8b8aad05ed96194ee5657b097..fe9b992acd576ffb90a445788fc6ed35bae07a1a 100644
+--- a/lib/commonjs/hooks/index.js
++++ b/lib/commonjs/hooks/index.js
+@@ -1,3 +1,4 @@
++var _reactNative = require("react-native");
+ "use strict";
+ 
+ Object.defineProperty(exports, "__esModule", {
+@@ -148,7 +149,7 @@ function useGenericKeyboardHandler(handler, deps) {
+   const context = (0, _context.useKeyboardContext)();
+   const {
+     doDependenciesDiffer
+-  } = (0, _reactNativeReanimated.useHandler)(handler, deps);
++  } = (0, _reactNativeReanimated.useHandler)(handler, _reactNative.Platform.OS === "web" ? deps : undefined);
+   const eventHandler = (0, _reactNativeReanimated.useEvent)(event => {
+     "worklet";
+ 
+@@ -284,7 +285,7 @@ function useFocusedInputHandler(handler, deps) {
+   const context = (0, _context.useKeyboardContext)();
+   const {
+     doDependenciesDiffer
+-  } = (0, _reactNativeReanimated.useHandler)(handler, deps);
++  } = (0, _reactNativeReanimated.useHandler)(handler, _reactNative.Platform.OS === "web" ? deps : undefined);
+   const eventHandler = (0, _reactNativeReanimated.useEvent)(event => {
+     "worklet";
+ 
 diff --git a/lib/commonjs/reanimated.native.js b/lib/commonjs/reanimated.native.js
 index c3c231502e214b4fc9aad3cd125c64ceacef4982..01a386dff007bb3c21fd552f0fc7d1b5d45c572c 100644
 --- a/lib/commonjs/reanimated.native.js
@@ -54,6 +216,176 @@ index 60b803b285631bc25a03392d7b329658149c1249..6e7495a03ff3e9b1ddc85237d19c6398
    const combinedRef = useCombinedRef(internalRef, ref);
    const isPositionBehavior = behavior === "position";
    const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/lib/module/components/KeyboardAwareScrollView/index.js b/lib/module/components/KeyboardAwareScrollView/index.js
+index a90f0e85a67af7c0a4bf99746d36368bb53059ee..3006f374aef8f81013b1122d955bebf2b32bc494 100644
+--- a/lib/module/components/KeyboardAwareScrollView/index.js
++++ b/lib/module/components/KeyboardAwareScrollView/index.js
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo } from "react";
+ import Reanimated, { clamp, interpolate, runOnUI, scrollTo, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
+@@ -399,15 +400,15 @@ const KeyboardAwareScrollView = /*#__PURE__*/forwardRef(({
+       // fired earlier than text actually changes its layout
+       scrollFromCurrentPosition();
+     }
+-  }, []);
+-  const padding = useDerivedValue(() => enabled ? currentKeyboardFrameHeight.value : 0, [enabled]);
++  }, Platform.OS === "web" ? [] : undefined);
++  const padding = useDerivedValue(() => enabled ? currentKeyboardFrameHeight.value : 0, Platform.OS === "web" ? [enabled] : undefined);
+   // layout mode only: a spacer view whose paddingBottom grows with the keyboard.
+   // The `+ 1` ensures the scroll view never reaches its absolute end during animation,
+   // avoiding the layout recalculation that triggers on every frame at the boundary.
+   // see: https://github.com/kirillzyusko/react-native-keyboard-controller/pull/342
+   const layoutSpacerStyle = useAnimatedStyle(() => enabled && mode === "layout" ? {
+     paddingBottom: currentKeyboardFrameHeight.value + 1
+-  } : {}, [enabled, mode]);
++  } : {}, Platform.OS === "web" ? [enabled, mode] : undefined);
+   if (mode === "layout") {
+     return /*#__PURE__*/React.createElement(ScrollViewComponent, _extends({
+       ref: onRef
+diff --git a/lib/module/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js b/lib/module/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
+index b8f927205662d482488a6aaf805f964d3a6c79c2..08245e51df4bb85b76d998efc61ca6b09fa65c6f 100644
+--- a/lib/module/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
++++ b/lib/module/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.js
+@@ -68,7 +68,7 @@ export const useSmoothKeyboardHandler = (handler, deps) => {
+     }
+   },
+   // create shallow copy (if deps specified) since `useAnimatedReaction` modifies them
+-  deps ? [...deps] : deps);
++  Platform.OS === "web" ? deps ? [...deps] : deps : undefined);
+   useKeyboardHandler({
+     onStart: e => {
+       "worklet";
+diff --git a/lib/module/components/KeyboardChatScrollView/index.js b/lib/module/components/KeyboardChatScrollView/index.js
+index 2cb18522d1dc47e7dee7b00c436b3b5c36e19b7c..e5ed24e1e71c35b5266fe30c23532068572aa6dc 100644
+--- a/lib/module/components/KeyboardChatScrollView/index.js
++++ b/lib/module/components/KeyboardChatScrollView/index.js
+@@ -1,6 +1,6 @@
+ function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+ import React, { forwardRef, useCallback, useMemo } from "react";
+-import { StyleSheet } from "react-native";
++import { Platform, StyleSheet } from "react-native";
+ import { makeMutable, useAnimatedRef, useAnimatedStyle, useDerivedValue } from "react-native-reanimated";
+ import Reanimated from "react-native-reanimated";
+ import useCombinedRef from "../hooks/useCombinedRef";
+@@ -88,7 +88,7 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+     transform: [{
+       translateY: -currentHeight.value
+     }]
+-  }), []);
++  }), Platform.OS === "web" ? [] : undefined);
+   const commit = useMemo(() => [styles.commitView, commitStyle], [commitStyle]);
+   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(ScrollViewWithBottomPadding, _extends({
+     ref: onRef
+diff --git a/lib/module/components/KeyboardChatScrollView/useEndVisible.js b/lib/module/components/KeyboardChatScrollView/useEndVisible.js
+index 10edb169a84b0f7021d7eac150e8f2f4d836312d..6b07ae5e24d734f6225e6b79c67e206702083711 100644
+--- a/lib/module/components/KeyboardChatScrollView/useEndVisible.js
++++ b/lib/module/components/KeyboardChatScrollView/useEndVisible.js
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import { useMemo } from "react";
+ import { runOnJS, useAnimatedReaction, useDerivedValue } from "react-native-reanimated";
+ import { isScrollAtEnd } from "./useChatKeyboard/helpers";
+@@ -28,6 +29,6 @@ export const useEndVisible = ({
+     } else {
+       runOnJS(onEndVisible)(current);
+     }
+-  }, [onEndVisible, isWorklet, inverted]);
++  }, Platform.OS === "web" ? [onEndVisible, isWorklet, inverted] : undefined);
+ };
+ //# sourceMappingURL=useEndVisible.js.map
+\ No newline at end of file
+diff --git a/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js b/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
+index 8e06f177c3817deb5ded106335c61e0c060da4ab..1caa14686cac424b82429a89c25ca3a74f145a74 100644
+--- a/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
++++ b/lib/module/components/KeyboardChatScrollView/useExtraContentPadding/index.js
+@@ -81,7 +81,7 @@ function useExtraContentPadding(options) {
+       const target = Math.min(scroll.value + effectiveDelta, maxScroll);
+       scrollToTarget(target);
+     }
+-  }, [inverted, keyboardLiftBehavior]);
++  }, Platform.OS === "web" ? [inverted, keyboardLiftBehavior] : undefined);
+ }
+ export { useExtraContentPadding };
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/lib/module/components/KeyboardStickyView/index.js b/lib/module/components/KeyboardStickyView/index.js
+index 465569776624830f650e1549a9be9a31117e9bf1..b4447964f31b5592e3f391f09a8e33faf72e1f50 100644
+--- a/lib/module/components/KeyboardStickyView/index.js
++++ b/lib/module/components/KeyboardStickyView/index.js
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+ import React, { forwardRef, useMemo } from "react";
+ import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
+@@ -36,7 +37,7 @@ const KeyboardStickyView = /*#__PURE__*/forwardRef(({
+         translateY: enabled ? height.value + offset : closed
+       }]
+     };
+-  }, [closed, opened, enabled]);
++  }, Platform.OS === "web" ? [closed, opened, enabled] : undefined);
+   const styles = useMemo(() => [style, stickyViewStyle], [style, stickyViewStyle]);
+   return /*#__PURE__*/React.createElement(Reanimated.View, _extends({
+     ref: ref,
+diff --git a/lib/module/components/ScrollViewWithBottomPadding/index.js b/lib/module/components/ScrollViewWithBottomPadding/index.js
+index beac075893130a0879574c7da36ea87dcf1b0eff..8849e189a65d6f6787618a545e02ce36d3df61b2 100644
+--- a/lib/module/components/ScrollViewWithBottomPadding/index.js
++++ b/lib/module/components/ScrollViewWithBottomPadding/index.js
+@@ -35,7 +35,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/forwardRef(({
+         right: (contentInset === null || contentInset === void 0 ? void 0 : contentInset.right) || 0
+       }
+     };
+-  }, [inverted, contentInset === null || contentInset === void 0 ? void 0 : contentInset.top, contentInset === null || contentInset === void 0 ? void 0 : contentInset.bottom, contentInset === null || contentInset === void 0 ? void 0 : contentInset.left, contentInset === null || contentInset === void 0 ? void 0 : contentInset.right]);
++  }, Platform.OS === "web" ? [inverted, contentInset === null || contentInset === void 0 ? void 0 : contentInset.top, contentInset === null || contentInset === void 0 ? void 0 : contentInset.bottom, contentInset === null || contentInset === void 0 ? void 0 : contentInset.left, contentInset === null || contentInset === void 0 ? void 0 : contentInset.right] : undefined);
+   useAnimatedReaction(() => insets.value.effective, (current, previous) => {
+     if (!onContentInsetChange) {
+       return;
+@@ -44,7 +44,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/forwardRef(({
+       return;
+     }
+     runOnJS(onContentInsetChange)(current);
+-  }, [onContentInsetChange]);
++  }, Platform.OS === "web" ? [onContentInsetChange] : undefined);
+   const animatedProps = useAnimatedProps(() => {
+     const {
+       dynamic,
+@@ -78,7 +78,7 @@ const ScrollViewWithBottomPadding = /*#__PURE__*/forwardRef(({
+       }
+     }
+     return result;
+-  }, [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY]);
++  }, Platform.OS === "web" ? [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY] : undefined);
+   return /*#__PURE__*/React.createElement(ReanimatedClippingScrollView, {
+     animatedProps: animatedProps,
+     applyWorkaroundForContentInsetHitTestBug: applyWorkaroundForContentInsetHitTestBug,
+diff --git a/lib/module/hooks/index.js b/lib/module/hooks/index.js
+index e1a211cecfd27cdc58417817e19b32bbfec45b46..ca99cefa60df4aee2365b7c652f4e66f527c69cb 100644
+--- a/lib/module/hooks/index.js
++++ b/lib/module/hooks/index.js
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import { useEffect, useLayoutEffect } from "react";
+ import { useEvent, useHandler } from "react-native-reanimated";
+ import { AndroidSoftInputModes } from "../constants";
+@@ -99,7 +100,7 @@ export function useGenericKeyboardHandler(handler, deps) {
+   const context = useKeyboardContext();
+   const {
+     doDependenciesDiffer
+-  } = useHandler(handler, deps);
++  } = useHandler(handler, Platform.OS === "web" ? deps : undefined);
+   const eventHandler = useEvent(event => {
+     "worklet";
+ 
+@@ -235,7 +236,7 @@ export function useFocusedInputHandler(handler, deps) {
+   const context = useKeyboardContext();
+   const {
+     doDependenciesDiffer
+-  } = useHandler(handler, deps);
++  } = useHandler(handler, Platform.OS === "web" ? deps : undefined);
+   const eventHandler = useEvent(event => {
+     "worklet";
+ 
 diff --git a/lib/module/reanimated.native.js b/lib/module/reanimated.native.js
 index 901ecb9a2ba68b2552c5c422b469b61286aef0a6..0febf9aa6c7bf144739099c647de34af97446d3f 100644
 --- a/lib/module/reanimated.native.js
@@ -96,6 +428,193 @@ index ec2ee2961c89f815bcd2a2b710df52ef898c8fe9..501ddbe7441ad1ccd2aec15a0a44468d
      const combinedRef = useCombinedRef(internalRef, ref);
      const isPositionBehavior = behavior === "position";
      const containerStyle = isPositionBehavior ? contentContainerStyle : style;
+diff --git a/src/components/KeyboardAwareScrollView/index.tsx b/src/components/KeyboardAwareScrollView/index.tsx
+index 90586e84b3dda6aa39cddb32925e657ba49769ce..469184890d81a2c8aa9d3e98da90d6f4580f9935 100644
+--- a/src/components/KeyboardAwareScrollView/index.tsx
++++ b/src/components/KeyboardAwareScrollView/index.tsx
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import React, {
+   forwardRef,
+   useCallback,
+@@ -573,12 +574,12 @@ const KeyboardAwareScrollView = forwardRef<
+           scrollFromCurrentPosition();
+         }
+       },
+-      [],
++      Platform.OS === "web" ? [] : undefined,
+     );
+ 
+     const padding = useDerivedValue(
+       () => (enabled ? currentKeyboardFrameHeight.value : 0),
+-      [enabled],
++      Platform.OS === "web" ? [enabled] : undefined,
+     );
+     // layout mode only: a spacer view whose paddingBottom grows with the keyboard.
+     // The `+ 1` ensures the scroll view never reaches its absolute end during animation,
+@@ -589,7 +590,7 @@ const KeyboardAwareScrollView = forwardRef<
+         enabled && mode === "layout"
+           ? { paddingBottom: currentKeyboardFrameHeight.value + 1 }
+           : {},
+-      [enabled, mode],
++      Platform.OS === "web" ? [enabled, mode] : undefined,
+     );
+ 
+     if (mode === "layout") {
+diff --git a/src/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.ts b/src/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.ts
+index 24fbf9ea7f3883326699e7a927037cf6c8b29842..e515894d622e9ab5c6877b43c7a0f85c33528524 100644
+--- a/src/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.ts
++++ b/src/components/KeyboardAwareScrollView/useSmoothKeyboardHandler.ts
+@@ -87,7 +87,7 @@ export const useSmoothKeyboardHandler: typeof useKeyboardHandler = (
+       }
+     },
+     // create shallow copy (if deps specified) since `useAnimatedReaction` modifies them
+-    deps ? [...deps] : deps,
++    Platform.OS === "web" ? deps ? [...deps] : deps : undefined,
+   );
+ 
+   useKeyboardHandler(
+diff --git a/src/components/KeyboardChatScrollView/index.tsx b/src/components/KeyboardChatScrollView/index.tsx
+index c8fc69b9cd5882980173025e34ebc429dcda7660..8300392f5d7ddb20da9ffedbd4b62e1a61793bcc 100644
+--- a/src/components/KeyboardChatScrollView/index.tsx
++++ b/src/components/KeyboardChatScrollView/index.tsx
+@@ -1,5 +1,5 @@
+ import React, { forwardRef, useCallback, useMemo } from "react";
+-import { StyleSheet } from "react-native";
++import { Platform, StyleSheet } from "react-native";
+ import {
+   makeMutable,
+   useAnimatedRef,
+@@ -123,7 +123,7 @@ const KeyboardChatScrollView = forwardRef<
+       () => ({
+         transform: [{ translateY: -currentHeight.value }],
+       }),
+-      [],
++      Platform.OS === "web" ? [] : undefined,
+     );
+     const commit = useMemo(
+       () => [styles.commitView, commitStyle],
+diff --git a/src/components/KeyboardChatScrollView/useEndVisible.ts b/src/components/KeyboardChatScrollView/useEndVisible.ts
+index e961117c4257b8054abb3e8f7b60f08734865d08..d8f84639a10a4892c5a7b9fd5ece93fc5525e479 100644
+--- a/src/components/KeyboardChatScrollView/useEndVisible.ts
++++ b/src/components/KeyboardChatScrollView/useEndVisible.ts
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import { useMemo } from "react";
+ import {
+   runOnJS,
+@@ -61,6 +62,6 @@ export const useEndVisible = ({
+         runOnJS(onEndVisible)(current);
+       }
+     },
+-    [onEndVisible, isWorklet, inverted],
++    Platform.OS === "web" ? [onEndVisible, isWorklet, inverted] : undefined,
+   );
+ };
+diff --git a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
+index 0f6d7c67a307885310ab184fdf9e7a5c7b296825..7b625d3f2227598e7c40781d3aecc908f37366cf 100644
+--- a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
++++ b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
+@@ -141,7 +141,7 @@ function useExtraContentPadding(options: UseExtraContentPaddingOptions): void {
+         scrollToTarget(target);
+       }
+     },
+-    [inverted, keyboardLiftBehavior],
++    Platform.OS === "web" ? [inverted, keyboardLiftBehavior] : undefined,
+   );
+ }
+ 
+diff --git a/src/components/KeyboardStickyView/index.tsx b/src/components/KeyboardStickyView/index.tsx
+index 798981ba3cae93f66743f8996de7b7bbf1d76b7d..4d1a61948c4e48797a5681724a84721d4142944b 100644
+--- a/src/components/KeyboardStickyView/index.tsx
++++ b/src/components/KeyboardStickyView/index.tsx
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import React, { forwardRef, useMemo } from "react";
+ import Reanimated, {
+   interpolate,
+@@ -62,7 +63,7 @@ const KeyboardStickyView = forwardRef<
+       return {
+         transform: [{ translateY: enabled ? height.value + offset : closed }],
+       };
+-    }, [closed, opened, enabled]);
++    }, Platform.OS === "web" ? [closed, opened, enabled] : undefined);
+ 
+     const styles = useMemo(
+       () => [style, stickyViewStyle],
+diff --git a/src/components/ScrollViewWithBottomPadding/index.tsx b/src/components/ScrollViewWithBottomPadding/index.tsx
+index 89243e4b792f01052070031754c393a650bc730e..08dfee44a1be97212634a62290a20aaefb8ee266 100644
+--- a/src/components/ScrollViewWithBottomPadding/index.tsx
++++ b/src/components/ScrollViewWithBottomPadding/index.tsx
+@@ -92,13 +92,13 @@ const ScrollViewWithBottomPadding = forwardRef<
+           right: contentInset?.right || 0,
+         } as ScrollViewContentInsets,
+       };
+-    }, [
++    }, Platform.OS === "web" ? [
+       inverted,
+       contentInset?.top,
+       contentInset?.bottom,
+       contentInset?.left,
+       contentInset?.right,
+-    ]);
++    ] : undefined);
+ 
+     useAnimatedReaction(
+       () => insets.value.effective,
+@@ -117,7 +117,7 @@ const ScrollViewWithBottomPadding = forwardRef<
+         }
+         runOnJS(onContentInsetChange)(current);
+       },
+-      [onContentInsetChange],
++      Platform.OS === "web" ? [onContentInsetChange] : undefined,
+     );
+ 
+     const animatedProps = useAnimatedProps(() => {
+@@ -156,14 +156,14 @@ const ScrollViewWithBottomPadding = forwardRef<
+       }
+ 
+       return result;
+-    }, [
++    }, Platform.OS === "web" ? [
+       scrollIndicatorInsets?.bottom,
+       scrollIndicatorInsets?.top,
+       scrollIndicatorInsets?.right,
+       scrollIndicatorInsets?.left,
+       inverted,
+       contentOffsetY,
+-    ]);
++    ] : undefined);
+ 
+     return (
+       <ReanimatedClippingScrollView
+diff --git a/src/hooks/index.ts b/src/hooks/index.ts
+index 5e458ea5251fcc9ba72ca270d987e55272ac4f5a..a0c2f40cc23cacb66ee3bff36d03d1aeabcf65d8 100644
+--- a/src/hooks/index.ts
++++ b/src/hooks/index.ts
+@@ -1,3 +1,4 @@
++import { Platform } from "react-native";
+ import { useEffect, useLayoutEffect } from "react";
+ import { useEvent, useHandler } from "react-native-reanimated";
+ 
+@@ -117,7 +118,7 @@ export function useGenericKeyboardHandler(
+ ) {
+   const context = useKeyboardContext();
+ 
+-  const { doDependenciesDiffer } = useHandler(handler, deps);
++  const { doDependenciesDiffer } = useHandler(handler, Platform.OS === "web" ? deps : undefined);
+ 
+   const eventHandler = useEvent<NativeEvent>(
+     (event) => {
+@@ -265,7 +266,7 @@ export function useFocusedInputHandler(
+ ) {
+   const context = useKeyboardContext();
+ 
+-  const { doDependenciesDiffer } = useHandler<never, never>(handler, deps);
++  const { doDependenciesDiffer } = useHandler<never, never>(handler, Platform.OS === "web" ? deps : undefined);
+ 
+   const eventHandler = useEvent<
+     FocusedInputSelectionChangedEvent | FocusedInputTextChangedEvent
 diff --git a/src/reanimated.native.ts b/src/reanimated.native.ts
 index b5600e3d41b1e0553d32add3182254182f832bdf..92ed7d38d4d40305469272467974cc12f84f7611 100644
 --- a/src/reanimated.native.ts
