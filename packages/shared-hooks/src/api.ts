@@ -61,24 +61,52 @@ type MutableSocketManager = {
   };
 };
 
+const SOCKET_CONNECT_OPTIONS = {
+  autoConnect: false,
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 10_000,
+  randomizationFactor: 0.5,
+} as const;
+
+const desiredConnectedSockets = new Set<Socket>();
+
 export function setApiBaseUrl(url: string) {
   const normalizedUrl = url.trim().replace(/\/+$/, "");
   API_BASE_URL = normalizedUrl;
   api.defaults.baseURL = normalizedUrl;
   refreshApi.defaults.baseURL = normalizedUrl;
-  SOCKET_BASE_URL = normalizedUrl.replace(/\/api(\/.*)?$/, "");
+  const nextSocketBaseUrl = normalizedUrl.replace(/\/api(\/.*)?$/, "");
+
+  const allSockets = [socket, consultationsSocket, notificationsSocket, presenceSocket];
+  const needsUpdate =
+    nextSocketBaseUrl !== SOCKET_BASE_URL ||
+    allSockets.some((s) => (s.io as unknown as MutableSocketManager).uri !== nextSocketBaseUrl);
+
+  if (!needsUpdate) return;
+
+  const activeSockets = allSockets.filter((s) => s.connected || s.active);
+  for (const s of activeSockets) {
+    s.disconnect();
+  }
 
   const managers = new Set<MutableSocketManager>();
-  for (const s of [socket, consultationsSocket, notificationsSocket, presenceSocket]) {
+  for (const s of allSockets) {
     managers.add(s.io as unknown as MutableSocketManager);
   }
   for (const manager of managers) {
-    manager.uri = SOCKET_BASE_URL;
+    manager.uri = nextSocketBaseUrl;
     if (manager.opts) {
       delete manager.opts.hostname;
       delete manager.opts.port;
       delete manager.opts.secure;
     }
+  }
+  SOCKET_BASE_URL = nextSocketBaseUrl;
+
+  for (const s of activeSockets) {
+    s.connect();
   }
 }
 
@@ -87,33 +115,21 @@ async function getAccessToken(): Promise<string> {
   return storeToken || "";
 }
 
-const socket: Socket = io(`${SOCKET_BASE_URL}${SOCKET_NAMESPACES.chat}`, {
-  autoConnect: false,
-  reconnectionAttempts: 3,
-});
+const socket: Socket = io(`${SOCKET_BASE_URL}${SOCKET_NAMESPACES.chat}`, SOCKET_CONNECT_OPTIONS);
 
 const consultationsSocket: Socket = io(
   `${SOCKET_BASE_URL}${SOCKET_NAMESPACES.consultations}`,
-  {
-    autoConnect: false,
-    reconnectionAttempts: 3,
-  },
+  SOCKET_CONNECT_OPTIONS,
 );
 
 const sessionSocket: Socket = consultationsSocket;
 
 const notificationsSocket: Socket = io(
   `${SOCKET_BASE_URL}${SOCKET_NAMESPACES.notifications}`,
-  {
-    autoConnect: false,
-    reconnectionAttempts: 3,
-  },
+  SOCKET_CONNECT_OPTIONS,
 );
 
-const presenceSocket: Socket = io(`${SOCKET_BASE_URL}`, {
-  autoConnect: false,
-  reconnectionAttempts: 3,
-});
+const presenceSocket: Socket = io(`${SOCKET_BASE_URL}`, SOCKET_CONNECT_OPTIONS);
 
 function updateSocketAuth(token: string) {
   socket.auth = { token };
@@ -122,48 +138,56 @@ function updateSocketAuth(token: string) {
   presenceSocket.auth = { token };
 }
 
-export async function connectSocket(token?: string): Promise<boolean> {
-  if (!token) {
-    if (socket.connected) socket.disconnect();
+async function connectManagedSocket(
+  target: Socket,
+  hasExplicitToken: boolean,
+  token?: string,
+): Promise<boolean> {
+  const effectiveToken = hasExplicitToken ? (token ?? "") : await getAccessToken();
+  if (!effectiveToken) {
+    desiredConnectedSockets.delete(target);
+    if (target.connected || target.active) target.disconnect();
     return false;
   }
-  updateSocketAuth(token);
-  if (!socket.connected) socket.connect();
+  desiredConnectedSockets.add(target);
+  updateSocketAuth(effectiveToken);
+  if (!target.connected && !target.active) target.connect();
   return true;
 }
 
-export async function connectConsultationsSocket(
-  token?: string,
-): Promise<boolean> {
-  if (!token) {
-    if (consultationsSocket.connected) consultationsSocket.disconnect();
-    return false;
-  }
-  updateSocketAuth(token);
-  if (!consultationsSocket.connected) consultationsSocket.connect();
-  return true;
+export async function connectSocket(...args: [token?: string]): Promise<boolean> {
+  return connectManagedSocket(socket, args.length > 0, args[0]);
+}
+
+export async function connectConsultationsSocket(...args: [token?: string]): Promise<boolean> {
+  return connectManagedSocket(consultationsSocket, args.length > 0, args[0]);
 }
 
 export const connectSessionSocket = connectConsultationsSocket;
 
-export async function connectNotificationsSocket(token?: string): Promise<boolean> {
-  if (!token) {
-    if (notificationsSocket.connected) notificationsSocket.disconnect();
-    return false;
-  }
-  updateSocketAuth(token);
-  if (!notificationsSocket.connected) notificationsSocket.connect();
-  return true;
+export async function connectNotificationsSocket(...args: [token?: string]): Promise<boolean> {
+  return connectManagedSocket(notificationsSocket, args.length > 0, args[0]);
 }
 
-export async function connectPresenceSocket(token?: string): Promise<boolean> {
-  if (!token) {
-    if (presenceSocket.connected) presenceSocket.disconnect();
-    return false;
+export async function connectPresenceSocket(...args: [token?: string]): Promise<boolean> {
+  return connectManagedSocket(presenceSocket, args.length > 0, args[0]);
+}
+
+export async function reconnectActiveSockets(token?: string): Promise<void> {
+  const trimmed = token?.trim();
+  const effectiveToken = trimmed || (await getAccessToken());
+  if (!effectiveToken) return;
+  updateSocketAuth(effectiveToken);
+  if (trimmed) {
+    desiredConnectedSockets.add(notificationsSocket);
+    desiredConnectedSockets.add(presenceSocket);
+    desiredConnectedSockets.add(consultationsSocket);
   }
-  updateSocketAuth(token);
-  if (!presenceSocket.connected) presenceSocket.connect();
-  return true;
+  for (const s of desiredConnectedSockets) {
+    if (!s.connected && !s.active) {
+      s.connect();
+    }
+  }
 }
 
 const api = axios.create({
@@ -288,6 +312,7 @@ export async function triggerSessionRevoked(): Promise<void> {
 }
 
 export function disconnectAllSockets(): void {
+  desiredConnectedSockets.clear();
   for (const s of [socket, consultationsSocket, notificationsSocket, presenceSocket]) {
     s.auth = {};
     if (s.connected || s.active) {
@@ -447,6 +472,11 @@ api.interceptors.response.use(
         setUserCallback(nextUser, nextAccessToken, nextRefreshToken);
       }
       updateSocketAuth(nextAccessToken);
+      for (const s of desiredConnectedSockets) {
+        if (!s.connected && !s.active) {
+          s.connect();
+        }
+      }
 
       resolveRefreshQueue(nextAccessToken);
       originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;

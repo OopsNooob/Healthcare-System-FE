@@ -29,6 +29,7 @@ import {
   presenceSocket,
   socket,
   SOCKET_EVENTS,
+  useSharedAuthStore,
   type FeTypes,
 } from '@repo/shared-hooks';
 import { tw } from '@/tw';
@@ -97,6 +98,7 @@ export default function DoctorChatListScreen() {
   const { t } = useTranslation();
   const { isDark } = useThemeContext();
   const router = useSafeRouter();
+  const token = useSharedAuthStore((s) => s.token);
 
   const [threads, setThreads] = useState<ChatThreadItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -367,9 +369,11 @@ export default function DoctorChatListScreen() {
   );
 
   useEffect(() => {
-    connectSocket();
-    connectPresenceSocket();
-    connectNotificationsSocket();
+    if (token) {
+      void connectSocket(token);
+      void connectPresenceSocket(token);
+      void connectNotificationsSocket(token);
+    }
 
     const onPresence = (event: FeTypes.RealtimePresenceChanged) => {
       const uid = String(event?.userId ?? '');
@@ -390,6 +394,32 @@ export default function DoctorChatListScreen() {
       }, 400);
     };
 
+    let shouldRefetchOnChatConnect = socket.connected;
+    let shouldRefetchOnNotifConnect = notificationsSocket.connected;
+
+    const onChatConnect = () => {
+      if (shouldRefetchOnChatConnect) {
+        onNewMessage();
+      }
+      shouldRefetchOnChatConnect = true;
+    };
+    const onChatDisconnect = () => {
+      shouldRefetchOnChatConnect = true;
+    };
+    const onNotifConnect = () => {
+      if (shouldRefetchOnNotifConnect) {
+        onNewMessage();
+      }
+      shouldRefetchOnNotifConnect = true;
+    };
+    const onNotifDisconnect = () => {
+      shouldRefetchOnNotifConnect = true;
+    };
+
+    socket.on('connect', onChatConnect);
+    socket.on('disconnect', onChatDisconnect);
+    notificationsSocket.on('connect', onNotifConnect);
+    notificationsSocket.on('disconnect', onNotifDisconnect);
     presenceSocket.on(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
     socket.on(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
     notificationsSocket.on(SOCKET_EVENTS.CONSULTATION_MESSAGE_NOTIFICATION, onNewMessage);
@@ -399,11 +429,15 @@ export default function DoctorChatListScreen() {
         clearTimeout(reloadTimerRef.current);
         reloadTimerRef.current = null;
       }
+      socket.off('connect', onChatConnect);
+      socket.off('disconnect', onChatDisconnect);
+      notificationsSocket.off('connect', onNotifConnect);
+      notificationsSocket.off('disconnect', onNotifDisconnect);
       presenceSocket.off(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
       socket.off(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
       notificationsSocket.off(SOCKET_EVENTS.CONSULTATION_MESSAGE_NOTIFICATION, onNewMessage);
     };
-  }, [loadThreads]);
+  }, [loadThreads, token]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
