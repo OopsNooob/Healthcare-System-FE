@@ -11,6 +11,7 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +32,7 @@ import {
   notificationsSocket,
   onSessionExpired,
   presenceSocket,
+  reconnectActiveSockets,
   setApiBaseUrl as setSharedHooksApiBaseUrl,
   setStorageProvider,
   triggerSessionRevoked,
@@ -114,6 +116,7 @@ function RootNavigator() {
   const incomingUrl = Linking.useURL();
   const handledDeepLinkRef = useRef<string | null>(null);
   const handledIncomingCallIdsRef = useRef<Set<string>>(new Set());
+  const appStateRef = useRef(AppState.currentState);
   const [sessionExpiredVisible, setSessionExpiredVisible] = useState(false);
   const token = useSharedAuthStore((s) => s.token);
   const user = useSharedAuthStore((s) => s.user);
@@ -278,10 +281,26 @@ function RootNavigator() {
         promptOnceIfUndetermined: true,
       });
     } else {
-      if (notificationsSocket.connected) notificationsSocket.disconnect();
-      if (presenceSocket.connected) presenceSocket.disconnect();
-      if (consultationsSocket.connected) consultationsSocket.disconnect();
+      void connectNotificationsSocket(undefined);
+      void connectPresenceSocket(undefined);
+      void connectConsultationsSocket(undefined);
     }
+  }, [isAuthenticated, token]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !token) return;
+    appStateRef.current = AppState.currentState;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+      if ((prevState === 'background' || prevState === 'inactive') && nextState === 'active') {
+        void reconnectActiveSockets(token);
+        void queryClient.invalidateQueries();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
   }, [isAuthenticated, token]);
 
   useEffect(() => {

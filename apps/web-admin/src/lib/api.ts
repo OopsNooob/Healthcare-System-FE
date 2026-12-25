@@ -37,22 +37,29 @@ function getAccessToken(): string {
   );
 }
 
-const socket = io(`${SOCKET_BASE_URL}${SOCKET_NAMESPACES.chat}`, {
+const SOCKET_CONNECT_OPTIONS = {
   autoConnect: false,
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 10_000,
+  randomizationFactor: 0.5,
+} as const;
+
+const socket = io(`${SOCKET_BASE_URL}${SOCKET_NAMESPACES.chat}`, {
+  ...SOCKET_CONNECT_OPTIONS,
   auth: {
     token: getAccessToken(),
   },
-  reconnectionAttempts: 3,
 });
 
 const consultationsSocket = io(
   `${SOCKET_BASE_URL}${SOCKET_NAMESPACES.consultations}`,
   {
-    autoConnect: false,
+    ...SOCKET_CONNECT_OPTIONS,
     auth: {
       token: getAccessToken(),
     },
-    reconnectionAttempts: 3,
   },
 );
 
@@ -61,21 +68,21 @@ const sessionSocket = consultationsSocket;
 const notificationsSocket = io(
   `${SOCKET_BASE_URL}${SOCKET_NAMESPACES.notifications}`,
   {
-    autoConnect: false,
+    ...SOCKET_CONNECT_OPTIONS,
     auth: {
       token: getAccessToken(),
     },
-    reconnectionAttempts: 3,
   },
 );
 
 const presenceSocket = io(`${SOCKET_BASE_URL}`, {
-  autoConnect: false,
+  ...SOCKET_CONNECT_OPTIONS,
   auth: {
     token: getAccessToken(),
   },
-  reconnectionAttempts: 3,
 });
+
+const desiredSockets = new Set<typeof socket>();
 
 function updateSocketAuth(token: string) {
   socket.auth = { token };
@@ -84,17 +91,41 @@ function updateSocketAuth(token: string) {
   presenceSocket.auth = { token };
 }
 
-function connectNotificationsSocket(token?: string): boolean {
+function connectManagedSocket(target: typeof socket, token?: string): boolean {
   if (!token) {
-    if (notificationsSocket.connected) {
-      notificationsSocket.disconnect();
+    desiredSockets.delete(target);
+    if (target.connected || target.active) {
+      target.disconnect();
     }
-    console.log("Cannot connect notification socket");
     return false;
   }
+  desiredSockets.add(target);
   updateSocketAuth(token);
-  if (!notificationsSocket.connected) {
-    notificationsSocket.connect();
+  if (!target.connected && !target.active) {
+    target.connect();
+  }
+  return true;
+}
+
+function reconnectDesiredSockets() {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return;
+  }
+  const token = getAccessToken();
+  if (!token) return;
+  updateSocketAuth(token);
+  for (const s of desiredSockets) {
+    if (!s.connected && !s.active) {
+      s.connect();
+    }
+  }
+}
+
+function connectNotificationsSocket(token?: string): boolean {
+  const connected = connectManagedSocket(notificationsSocket, token);
+  if (!connected) {
+    console.log("Cannot connect notification socket");
+    return false;
   }
   console.log("Notification socket connected successfully");
   return true;
@@ -102,6 +133,10 @@ function connectNotificationsSocket(token?: string): boolean {
 
 // Listen for account_banned event and dispatch browser event
 if (typeof window !== "undefined") {
+  window.addEventListener("online", reconnectDesiredSockets);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", reconnectDesiredSockets);
+  }
   notificationsSocket.on("account_banned", (payload?: { message?: string }) => {
     window.dispatchEvent(
       new CustomEvent("auth:account-banned", {
@@ -213,6 +248,13 @@ function normalizeAxiosError(error: AxiosError): AxiosError {
 }
 
 function clearAuthStorage() {
+  desiredSockets.clear();
+  for (const s of [socket, consultationsSocket, notificationsSocket, presenceSocket]) {
+    s.auth = {};
+    if (s.connected || s.active) {
+      s.disconnect();
+    }
+  }
   useAuthStore.getState().logout();
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
@@ -336,6 +378,11 @@ api.interceptors.response.use(
           );
       }
       updateSocketAuth(nextAccessToken);
+      for (const s of desiredSockets) {
+        if (!s.connected && !s.active) {
+          s.connect();
+        }
+      }
 
       resolveRefreshQueue(nextAccessToken);
       originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
@@ -368,13 +415,7 @@ client.instance.interceptors.response.use(
 const webAdminApi = createFeApiSdk(api as unknown as ApiExecutor);
 
 function connectConsultationsSocket(token?: string): boolean {
-  if (!token) {
-    if (consultationsSocket.connected) consultationsSocket.disconnect();
-    return false;
-  }
-  updateSocketAuth(token);
-  if (!consultationsSocket.connected) consultationsSocket.connect();
-  return true;
+  return connectManagedSocket(consultationsSocket, token);
 }
 
 export type * from "@healthcare/api-client";

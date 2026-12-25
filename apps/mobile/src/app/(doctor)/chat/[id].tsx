@@ -396,7 +396,37 @@ export default function DoctorChatSessionScreen() {
       void connectConsultationsSocket(token);
     }
 
-    socket.emit(SOCKET_EVENTS.JOIN_CONSULTATION, { consultationId });
+    let shouldRefetchChatOnConnect = socket.connected;
+    let shouldRefetchConsultationsOnConnect = consultationsSocket.connected;
+
+    if (socket.connected) {
+      socket.emit(SOCKET_EVENTS.JOIN_CONSULTATION, consultationId);
+    }
+
+    const onChatConnect = () => {
+      socket.emit(SOCKET_EVENTS.JOIN_CONSULTATION, consultationId);
+      if (shouldRefetchChatOnConnect) {
+        preserveEarlierRef.current = true;
+        void loadSession();
+      }
+      shouldRefetchChatOnConnect = true;
+    };
+
+    const onChatDisconnect = () => {
+      shouldRefetchChatOnConnect = true;
+    };
+
+    const onConsultationsConnect = () => {
+      if (shouldRefetchConsultationsOnConnect) {
+        preserveEarlierRef.current = true;
+        void loadSession();
+      }
+      shouldRefetchConsultationsOnConnect = true;
+    };
+
+    const onConsultationsDisconnect = () => {
+      shouldRefetchConsultationsOnConnect = true;
+    };
 
     const onNewMessage = (event: unknown) => {
       if (!event || typeof event !== 'object') return;
@@ -442,13 +472,23 @@ export default function DoctorChatSessionScreen() {
       }
     };
 
+    socket.on('connect', onChatConnect);
+    socket.on('disconnect', onChatDisconnect);
+    consultationsSocket.on('connect', onConsultationsConnect);
+    consultationsSocket.on('disconnect', onConsultationsDisconnect);
     socket.on(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
     presenceSocket.on(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
     consultationsSocket.on(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationChanged);
     consultationsSocket.on(SOCKET_EVENTS.QUEUE_CALLED, onConsultationChanged);
 
     return () => {
-      socket.emit(SOCKET_EVENTS.LEAVE_CONSULTATION, { consultationId });
+      if (socket.connected) {
+        socket.emit(SOCKET_EVENTS.LEAVE_CONSULTATION, consultationId);
+      }
+      socket.off('connect', onChatConnect);
+      socket.off('disconnect', onChatDisconnect);
+      consultationsSocket.off('connect', onConsultationsConnect);
+      consultationsSocket.off('disconnect', onConsultationsDisconnect);
       socket.off(SOCKET_EVENTS.CONSULTATION_MESSAGE, onNewMessage);
       presenceSocket.off(SOCKET_EVENTS.USER_STATUS_CHANGED, onPresence);
       consultationsSocket.off(SOCKET_EVENTS.CONSULTATIONS_CHANGED, onConsultationChanged);
